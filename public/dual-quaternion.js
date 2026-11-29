@@ -81,7 +81,10 @@ export const dqScrew = (nx, ny, nz, theta, pitch = 0) => {
   const L = Math.hypot(nx, ny, nz) || 1, ux = nx / L, uy = ny / L, uz = nz / L;
   const u = su2(ux, uy, uz, theta);              // the rotation part
   const d = pitch * theta;                       // translation distance along the screw axis
-  return dqFromRotTrans(u, d * ux, d * uy, d * uz);
+  //   (2026-11-19 — THE AXIS CONVENTION FIXED: su2 puts the axis's (x, y, z) on the quaternion's (j, k, i) — z0 = cos + n_z·sin·i, z1 = (n_x + i·n_y)·sin — while
+  //   fromWXYZ (the translation) reads (x, y, z) as (i, j, k). Passing the axis straight made the translation PERPENDICULAR to the rotation: a rotation about a
+  //   displaced axis, bounded, not a screw (MEASURED: |d_A|² = pitch²·|r_B|², d_B 0). The translation now goes along the rotation's OWN quaternion direction)
+  return dqFromRotTrans(u, d * uz, d * ux, d * uy);
 };
 
 // ═══════════════════════════════════════════════════════════════════════════

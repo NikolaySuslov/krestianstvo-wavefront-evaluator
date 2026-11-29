@@ -1153,6 +1153,15 @@ export class IFSGpu {
     const o = new Float64Array(N); for (let i = 0; i < N; i++) o[i] = out[i*2]; return o;
   }
 
+  //   applyEyeMulTex(tex, s) — ψ ← s·tex·ψ (a real per-cell / per-mode FACTOR, not its exponential; 2026-11-19, inert unless called): with tex = Ω(k)
+  //   after fftEye it is the generator's kinetic part applied to a field — a matrix-free product, as an app's eigen-tracker needs.
+  applyEyeMulTex(tex, s) { if (!tex) return; const gl = this._gl;
+    if (!this._progMulTex) { this._progMulTex = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_psi, u_t; uniform float u_s; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 v = texelFetch(u_psi, q, 0).xy; o = vec4(u_s * texelFetch(u_t, q, 0).r * v, 0.0, 1.0); }`);
+      const ul = (n) => gl.getUniformLocation(this._progMulTex, n); this._uMulTex = { psi: ul('u_psi'), t: ul('u_t'), s: ul('u_s') }; }
+    const u = this._uMulTex; this._scB(); this._eyePass(this._progMulTex, [tex], () => { gl.uniform1i(u.psi, 0); gl.uniform1i(u.t, 1); gl.uniform1f(u.s, +s); }); this._scE(); }
   setEyePsi(psi64) {
     const gl = this._gl, G = this._G, N = G * G;
     const f32 = new Float32Array(N * 2);
@@ -1739,12 +1748,69 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
     return V.stats; }
   //   ⚛ THE STIRRER (2026-11-09, inert — the app's ⚛ ⑧): applyEyeStir(phi, cx, cy, w) on the SELECTED eye: ψ ← ψ·e^{−i·phi·exp(−d²/w²)}, d the torus distance to
   //   (cx, cy) — a repulsive Gaussian obstacle for one sub-step (phi = V·dt); the app moves (cx, cy) on a circle per sub-step, by the beat.
+  //   applyEyeHutch(maps) — THE HUTCHINSON OPERATOR ON A FIELD (optional, 2026-11-22; inert unless called): (Wψ)(x) = Σ_i ψ(w_i⁻¹x), each map given by its INVERSE
+  //   linear part inv = [a, b, c, d] and its translation t (cell coordinates: w_i(y) = A_i·y + t_i, so y = inv·(x − t)); ψ sampled bilinearly where y lies inside the grid,
+  //   0 outside (a copy is the parent pulled through one map). Up to 16 maps; degenerate maps are left out by the caller
+  applyEyeHutch(maps) { const gl = this._gl, K = Math.min(16, maps.length | 0); if (!K) return; if (!this._hutP) { this._hutP = this._compileStep(GLSL_HUTCH); this._hutU = Object.fromEntries(['x', 'G', 'K', 'inv', 't'].map((n) => [n, gl.getUniformLocation(this._hutP, 'u_' + n + (n === 'inv' || n === 't' ? '[0]' : ''))])); } const U = this._hutU;
+    const inv = new Float32Array(64), tr = new Float32Array(32); for (let k = 0; k < K; k++) { for (let j = 0; j < 4; j++) inv[4 * k + j] = +maps[k].inv[j]; tr[2 * k] = +maps[k].t[0]; tr[2 * k + 1] = +maps[k].t[1]; }
+    this._eyePass(this._hutP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.G, this._G); gl.uniform1i(U.K, K); gl.uniform4fv(U.inv, inv); gl.uniform2fv(U.t, tr); }); }
+  //   applyEyeStirAmp(s, cx, cy, w) — the stirrer's Gaussian as an AMPLITUDE (optional, 2026-11-22; inert unless called): ψ ← ψ·e^{−s·e^{−|x − c|²/w²}} (torus distance) —
+  //   a STATIC post's energy inside a damping (imaginary-time) step; a moving stirrer is a drive and stays out of it
+  //   applyEyeStimGain(g, nb, kap, dt) — A RESERVOIR's GAIN, stimulated and saturating (optional, 2026-11-23; inert unless called): per cell r(n) = g·n·(1 − n/nb) − kap (n = |ψ|²),
+  //   ψ ← ψ·e^{r·dt/2} — empty space and a vortex's core lose (−kap), a cloud above the threshold n ≈ kap/g gains up to its balance nb (gain = loss), denser cells lose
+  applyEyeStimGain(g, nb, kap, dt) { const gl = this._gl; if (!dt) return; if (!this._sgP) { this._sgP = this._compileStep(GLSL_STIM_GAIN); this._sgU = Object.fromEntries(['x', 'g', 'nb', 'k', 'dt'].map((n) => [n, gl.getUniformLocation(this._sgP, 'u_' + n)])); } const U = this._sgU;
+    this._scB(); this._eyePass(this._sgP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1f(U.g, g); gl.uniform1f(U.nb, Math.max(1e-9, nb)); gl.uniform1f(U.k, kap); gl.uniform1f(U.dt, dt); }); this._scE(); }
+  applyEyeStirAmp(s, cx, cy, w) { const gl = this._gl; if (!s) return; if (!this._stirAP) { this._stirAP = this._compileStep(GLSL_STIR_AMP); this._stirAU = Object.fromEntries(['x', 'G', 'c', 'w', 's'].map((n) => [n, gl.getUniformLocation(this._stirAP, 'u_' + n)])); } const U = this._stirAU;
+    this._eyePass(this._stirAP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.G, this._G); gl.uniform2f(U.c, cx, cy); gl.uniform1f(U.w, w); gl.uniform1f(U.s, s); }); }
   applyEyeStir(phi, cx, cy, w) { const gl = this._gl; if (!this._stirP) { this._stirP = this._compileStep(GLSL_STIR); this._stirU = Object.fromEntries(['x', 'G', 'c', 'w', 'phi'].map((n) => [n, gl.getUniformLocation(this._stirP, 'u_' + n)])); } const U = this._stirU;
     this._eyePass(this._stirP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.G, this._G); gl.uniform2f(U.c, cx, cy); gl.uniform1f(U.w, w); gl.uniform1f(U.phi, phi); }); }
   //   applyEyeLz(a, cx, cy) — ψ ← ψ + a·L_z ψ, L_z = −i(X∂_Y − Y∂_X) about (cx, cy) (central differences, wrapped): one Euler step of the ROTATING-FRAME
   //   term in an imaginary-time (damping) step — e^{a·L_z} to first order, a = γd·dt·Ω small (inert unless called); R > 0: only within r < R (tapered over 6 cells)
   applyEyeLz(a, cx, cy, R = 0) { if (!a) return; const gl = this._gl; if (!this._lzP) { this._lzP = this._compileStep(GLSL_LZ); this._lzU = Object.fromEntries(['x', 'G', 'c', 'a', 'R'].map((n) => [n, gl.getUniformLocation(this._lzP, 'u_' + n)])); } const U = this._lzU;
     this._eyePass(this._lzP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.G, this._G); gl.uniform2f(U.c, cx, cy); gl.uniform1f(U.a, a); gl.uniform1f(U.R, +R || 0); }); }
+  //   applyEyeLzSpec(a, cx, cy, R, only) — applyEyeLz with THE MEDIUM's OWN MOMENTUM (2026-11-20, inert unless called): L_z = −i(X·p_Y − Y·p_X), p the
+  //   spectral derivative (ik in the transform, the Nyquist line 0) — the generator of the medium's exact translations, so L is the generator of its exact
+  //   rotation (rotateEyeShear) — instead of central differences (sin k for k: ⑩'s array read 5.96 against 6.86). The same window m(r) (r < R, tapered
+  //   over 6 cells: the bath's declared region) and the same Euler form ψ ← ψ + a·m·L_zψ; only = true writes a·m·L_zψ alone. One forward FFT into a
+  //   scratch pair (read from the eye, which is untouched), ik_x·ψ̂ and ik_y·ψ̂, two inverse FFTs, one combine — ~1.5 FFT pairs. Needs the Stockham driver.
+  applyEyeLzSpec(a, cx, cy, R = 0, only = false) { if (!a || !this._fftStockham) return false; const gl = this._gl, G = this._G;
+    if (!this._lzS) { const mk = () => { const [A, fA] = this._makePsiTex(), [B, fB] = this._makePsiTex(); return { A, fA, B, fB, src: 'A' }; };
+      const pd = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G, u_axis; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 v = texelFetch(u_x, q, 0).xy; int m = u_axis == 0 ? q.x : q.y, ms = m >= u_G / 2 ? m - u_G : m; float k = m == u_G / 2 ? 0.0 : 6.283185307179586 * float(ms) / float(u_G); o = vec4(-k * v.y, k * v.x, 0.0, 1.0); }`);
+      const pc = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_dx, u_dy; uniform int u_G, u_only; uniform vec2 u_c; uniform float u_a, u_R; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 z = texelFetch(u_x, q, 0).xy, dx = texelFetch(u_dx, q, 0).xy, dy = texelFetch(u_dy, q, 0).xy; vec2 d = vec2(q) - u_c; d -= float(u_G) * floor(d / float(u_G) + 0.5);
+  vec2 w = d.x * dy - d.y * dx; float r = length(d), m = u_R > 0.0 ? clamp(1.0 - (r - u_R) / 6.0, 0.0, 1.0) : 1.0; vec2 l = m * u_a * vec2(w.y, -w.x); o = vec4(u_only == 1 ? l : z + l, 0.0, 1.0); }`);
+      this._lzS = { S1: mk(), S2: mk(), pd, pc, ud: Object.fromEntries(['x', 'G', 'axis'].map((n) => [n, gl.getUniformLocation(pd, 'u_' + n)])), uc: Object.fromEntries(['x', 'dx', 'dy', 'G', 'only', 'c', 'a', 'R'].map((n) => [n, gl.getUniformLocation(pc, 'u_' + n)])) }; }
+    const Z = this._lzS, S1 = Z.S1, S2 = Z.S2, cur = (S) => (S.src === 'A' ? S.A : S.B), oth = (S) => (S.src === 'A' ? S.fB : S.fA), flip = (S) => { S.src = S.src === 'A' ? 'B' : 'A'; };
+    const keep = this._stkAxes; this._stkAxes = null; const eyeTex = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+    try { const D = { _s: 'A', get src() { return this._s; }, set src(v) { this._s = v; this.k++; }, k: 0, get A() { return this.k === 0 ? eyeTex : S1.A; }, get B() { return S1.B; }, get fA() { return S1.fA; }, get fB() { return S1.fB; } };   /* (the forward FFT reads the eye on its first pass — the eye untouched) */
+      this._fft2dStockham(D, false); S1.src = D.src;
+      this._nlPass(Z.pd, S2.fA, [cur(S1)], () => { gl.uniform1i(Z.ud.x, 0); gl.uniform1i(Z.ud.G, G); gl.uniform1i(Z.ud.axis, 1); }); S2.src = 'A';   /* ik_y·ψ̂ */
+      this._nlPass(Z.pd, oth(S1), [cur(S1)], () => { gl.uniform1i(Z.ud.x, 0); gl.uniform1i(Z.ud.G, G); gl.uniform1i(Z.ud.axis, 0); }); flip(S1);   /* ik_x·ψ̂ */
+      this._fft2dS(S1, true); this._fft2dS(S2, true);
+      this._eyePass(Z.pc, [cur(S1), cur(S2)], () => { gl.uniform1i(Z.uc.x, 0); gl.uniform1i(Z.uc.dx, 1); gl.uniform1i(Z.uc.dy, 2); gl.uniform1i(Z.uc.G, G); gl.uniform1i(Z.uc.only, only ? 1 : 0); gl.uniform2f(Z.uc.c, cx, cy); gl.uniform1f(Z.uc.a, a); gl.uniform1f(Z.uc.R, +R || 0); });
+    } finally { this._stkAxes = keep; } return true; }
+  //   rotateEyeShear(theta, cx, cy) — THE EXACT ROTATION of the eye's field (2026-11-20, inert unless called): the content turned by +θ about (cx, cy),
+  //   ψ′(r) = ψ(R(−θ)(r − c) + c), as THREE SHEARS — S_x(−tan θ/2)·S_y(sin θ)·S_x(−tan θ/2), R(θ) = [[cos, −sin], [sin, cos]] (Paeth / Unser) — each
+  //   shear a pure phase in the transform along its own axis, ψ̂(k, w) ← ψ̂(k, w)·e^{−i·k·a·(w − c)}: UNITARY and exact for a band-limited field on the
+  //   torus (the field must lie inside the torus as it turns — a rotation of the whole torus is not defined). Its generator is L = X·p_Y − Y·p_X with p
+  //   the medium's own spectral momentum (the one qLaws reads) — no finite differences, no window on the operator. Needs the Stockham driver (axis
+  //   subset _stkAxes); returns false otherwise. The 1-D inverse's scale: axis 0 alone applies none, axis 1 alone 1/G² — set right in the phase pass.
+  rotateEyeShear(theta, cx, cy) { if (!theta || !this._fftStockham) return false; const gl = this._gl, G = this._G;
+    if (!this._shP) { this._shP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G, u_axis; uniform float u_a, u_c, u_sc; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 v = texelFetch(u_x, q, 0).xy; int m = u_axis == 0 ? q.x : q.y, w = u_axis == 0 ? q.y : q.x, ms = m >= u_G / 2 ? m - u_G : m;
+  float t = u_a * (float(w) - u_c), e = fract(-float(ms) * t / float(u_G)), ph = 6.283185307179586 * e, cs = cos(ph), sn = sin(ph); o = vec4(u_sc * vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs), 0.0, 1.0); }`);
+      this._shU = Object.fromEntries(['x', 'G', 'axis', 'a', 'c', 'sc'].map((n) => [n, gl.getUniformLocation(this._shP, 'u_' + n)])); }
+    const U = this._shU, keep = this._stkAxes, sh = (axis, a, c) => { if (!a) return; this._stkAxes = [axis]; this.fftEye(false);
+      this._eyePass(this._shP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.G, G); gl.uniform1i(U.axis, axis); gl.uniform1f(U.a, a); gl.uniform1f(U.c, c); gl.uniform1f(U.sc, axis === 0 ? 1 / G : G); });
+      this.fftEye(true); this._stkAxes = keep; };
+    try { const t = -Math.tan(theta / 2), s = Math.sin(theta); sh(0, t, cy); sh(1, s, cx); sh(0, t, cy); } finally { this._stkAxes = keep; } return true; }
   //   applyEyeEos(lut, L, Imax, s, amp) — a declared EQUATION OF STATE f(I), I = |ψ|², tabulated (L entries over [0, Imax], packed row-major in a G×G R32F
   //   texture from makePhaseTex; linear between entries, clamped past Imax): ψ ← ψ·e^{i·s·f(I)} (the unitary step), or with amp ψ ← ψ·e^{s·f(I)} (a damping
   //   step in imaginary time) — inert unless called
@@ -2787,6 +2853,253 @@ void main() { ivec2 c = ivec2(gl_FragCoord.xy); int G = u_G, m = int(texelFetch(
     return true;
   }
 
+  //   ⚛ THE BOSONS' ANDREEV EDGE (2026-11-21, inert unless called): pairSqueezeEyeSlots with the coupling a third slot's FIELD squared — the condensate ψ₀ as the
+  //   pump of a two-mode parametric amplifier: ψ_i′ = cosh θ·ψ_i + i·sinh θ·n·ψ̄_j, ψ_j′ = cosh θ·ψ_j + i·sinh θ·n·ψ̄_i, θ = s·|ψ₀|², n = ψ₀²/|ψ₀|² — the lab-frame
+  //   Bogoliubov coupling g′ψ₀²δψ̄ of a particle layer i and a hole layer j (held conjugated), the condensate's own clock (ψ₀² turns at 2μ) in n. SU(1,1): it keeps
+  //   |ψ_i|² − |ψ_j|². The fermions' Andreev coupler (quatLeftFieldEyeSlots) is its SU(2) twin.
+  pairSqueezeFieldEyeSlots(i, j, d, s) { const gl = this._gl, G = this._G, si = this._slotEye[i], sj = this._slotEye[j], sd = this._slotEye[d]; if (!si || !sj || !sd || !s) return false;
+    if (!this._psfP) { this._psfP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b, u_d; uniform float u_s; uniform int u_which; out vec4 o;
+vec2 cm(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 a = texelFetch(u_a, c, 0).xy, b = texelFetch(u_b, c, 0).xy, D = texelFetch(u_d, c, 0).xy; float I = dot(D, D), th = u_s * I, ch = cosh(th), sh = sinh(th);
+  vec2 n = I > 1e-30 ? cm(D, D) / I : vec2(0.0), p = u_which == 0 ? a : b, q = u_which == 0 ? b : a, x = cm(n, vec2(q.x, -q.y)); o = vec4(ch * p + sh * vec2(-x.y, x.x), 0.0, 1.0); }`); this._psfU = Object.fromEntries(['a', 'b', 'd', 's', 'which'].map((n) => [n, gl.getUniformLocation(this._psfP, 'u_' + n)])); }
+    const U = this._psfU, srcI = si.src === 'A' ? si.A : si.B, dstI = si.src === 'A' ? si.fB : si.fA, srcJ = sj.src === 'A' ? sj.A : sj.B, dstJ = sj.src === 'A' ? sj.fB : sj.fA, srcD = sd.src === 'A' ? sd.A : sd.B;
+    for (const w of [0, 1]) this._nlPass(this._psfP, w ? dstJ : dstI, [srcI, srcJ, srcD], () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.b, 1); gl.uniform1i(U.d, 2); gl.uniform1f(U.s, +s); gl.uniform1i(U.which, w); });
+    si.src = si.src === 'A' ? 'B' : 'A'; sj.src = sj.src === 'A' ? 'B' : 'A'; this.dropFilm(i); this.dropFilm(j); return true; }
+  //   ⚛ THE DIRAC EDGE IN THE DUAL (2026-11-21, inert unless called): two slots i, j holding their SPECTRA (the caller's fftEye) as one 2-spinor, stepped by the exact
+  //   per-mode unitary of H_k = [[m, c(k_x − i k_y)], [c(k_x + i k_y), −m]] — k the medium's own translation generator (the spectral momentum, natural FFT order):
+  //   ψ′ = [cos(Eδτ) − i·sin(Eδτ)·H_k/E]ψ, E = √(m² + c²|k|²). Massless: every mode at speed c in every direction — a Lorentz cone, built, not the medium's own
+  //   scalar kinetic (|k|^1.35); massive: E² = m² + c²k², the relativistic shell. Both outputs written (the pair discipline), parities flipped after.
+  diracKEyeSlots(i, j, m, c, dt, dTex = null) { const gl = this._gl, G = this._G, si = this._slotEye[i], sj = this._slotEye[j]; if (!si || !sj || !dt) return false;   /* (dTex, optional: |D(k)| per mode — the off-diagonal's modulus from a table (the medium's NATIVE Dirac: |D| = √(2m·ε(k)), so E² = m² + 2m·ε — the medium's own kinetic its non-relativistic limit), its phase the momentum's direction; c unused then) */
+    if (!this._dirP) { this._dirP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b, u_d; uniform float u_m, u_c, u_dt; uniform int u_which, u_G, u_nat; out vec4 o;
+vec2 cm(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 a = texelFetch(u_a, q, 0).xy, b = texelFetch(u_b, q, 0).xy; int mx = q.x >= u_G / 2 ? q.x - u_G : q.x, my = q.y >= u_G / 2 ? q.y - u_G : q.y;
+  float kx = 6.283185307179586 * float(mx) / float(u_G), ky = 6.283185307179586 * float(my) / float(u_G), kk = sqrt(kx * kx + ky * ky), dm = u_nat == 1 ? texelFetch(u_d, q, 0).r : u_c * kk, ux = kk > 0.0 ? kx / kk : 0.0, uy = kk > 0.0 ? ky / kk : 0.0, E = sqrt(u_m * u_m + dm * dm), cs = cos(E * u_dt), sn = E > 0.0 ? sin(E * u_dt) / E : u_dt;
+  vec2 offA = vec2(dm * ux, -dm * uy), offB = vec2(dm * ux, dm * uy);   /* c(k_x ∓ i k_y) */
+  vec2 res = u_which == 0 ? cs * a + vec2(sn * u_m * a.y, -sn * u_m * a.x) + cm(vec2(0.0, -sn), cm(offA, b)) : cs * b + vec2(-sn * u_m * b.y, sn * u_m * b.x) + cm(vec2(0.0, -sn), cm(offB, a));
+  o = vec4(res, 0.0, 1.0); }`); this._dirU = Object.fromEntries(['a', 'b', 'd', 'm', 'c', 'dt', 'which', 'G', 'nat'].map((n) => [n, gl.getUniformLocation(this._dirP, 'u_' + n)])); }
+    const U = this._dirU, srcI = si.src === 'A' ? si.A : si.B, dstI = si.src === 'A' ? si.fB : si.fA, srcJ = sj.src === 'A' ? sj.A : sj.B, dstJ = sj.src === 'A' ? sj.fB : sj.fA;
+    for (const w of [0, 1]) this._nlPass(this._dirP, w ? dstJ : dstI, [srcI, srcJ, dTex || srcI], () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.b, 1); gl.uniform1i(U.d, 2); gl.uniform1i(U.nat, dTex ? 1 : 0); gl.uniform1f(U.m, +m); gl.uniform1f(U.c, +c); gl.uniform1f(U.dt, +dt); gl.uniform1i(U.which, w); gl.uniform1i(U.G, G); });
+    si.src = si.src === 'A' ? 'B' : 'A'; sj.src = sj.src === 'A' ? 'B' : 'A'; return true; }
+  //   ⚛ THE BOSONS' PARTICLE–HOLE COUPLER (2026-11-20, inert unless called): the Andreev coupler's HYPERBOLIC twin — a non-degenerate two-mode squeezer between
+  //   a particle slot i and a hole slot j (the hole held CONJUGATED, so both step forward with one generator), through a real field w (R32F texture, makePhaseTex):
+  //   ψ_i′ = cosh θ·ψ_i + i·sinh θ·ψ̄_j, ψ_j′ = cosh θ·ψ_j + i·sinh θ·ψ̄_i, θ = s·w(x) — the exact solution of the Bogoliubov coupling ψ̇_i = i·w·ψ̄_j, ψ̇_j = i·w·ψ̄_i.
+  //   SU(1,1), not SU(2): it keeps |ψ_i|² − |ψ_j|² cell by cell (the Andreev coupler, cos/sin, keeps the SUM) — bosons and fermions differ by this one sign.
+  pairSqueezeEyeSlots(i, j, wTex, s) { const gl = this._gl, G = this._G, si = this._slotEye[i], sj = this._slotEye[j]; if (!si || !sj || !wTex || !s) return false;
+    if (!this._psqP) { this._psqP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b, u_w; uniform float u_s; uniform int u_which; out vec4 o;
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 a = texelFetch(u_a, c, 0).xy, b = texelFetch(u_b, c, 0).xy; float th = u_s * texelFetch(u_w, c, 0).r, ch = cosh(th), sh = sinh(th);
+  vec2 p = u_which == 0 ? a : b, q = u_which == 0 ? b : a; o = vec4(ch * p + sh * vec2(q.y, q.x), 0.0, 1.0); }`); this._psqU = Object.fromEntries(['a', 'b', 'w', 's', 'which'].map((n) => [n, gl.getUniformLocation(this._psqP, 'u_' + n)])); }
+    const U = this._psqU, srcI = si.src === 'A' ? si.A : si.B, dstI = si.src === 'A' ? si.fB : si.fA, srcJ = sj.src === 'A' ? sj.A : sj.B, dstJ = sj.src === 'A' ? sj.fB : sj.fA;
+    for (const w of [0, 1]) this._nlPass(this._psqP, w ? dstJ : dstI, [srcI, srcJ, wTex], () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.b, 1); gl.uniform1i(U.w, 2); gl.uniform1f(U.s, +s); gl.uniform1i(U.which, w); });
+    si.src = si.src === 'A' ? 'B' : 'A'; sj.src = sj.src === 'A' ? 'B' : 'A'; this.dropFilm(i); this.dropFilm(j); return true; }
+  //   ⚛F THE ANDREEV COUPLER (2026-11-14, inert unless called): the LEFT action of a unit-quaternion FIELD on the ℍ pair (i, j) — ψ_ℍ = ψ_A + ψ_B·j, the rotation
+  //   exp(θ·n̂·j), θ(x) = s·|D(x)|, n̂ = i·D/|D|, D the field of slot d: ψ_A′ = cos θ·ψ_A − i·sin θ·(D/|D|)·ψ̄_B, ψ_B′ = cos θ·ψ_B + i·sin θ·(D/|D|)·ψ̄_A. ANTILINEAR
+  //   (phase-conjugating — the reason quatMixEyeSlots acts on the RIGHT): exactly a particle layer and a hole layer exchanged through a pair field, unitary
+  //   (|ψ_A|² + |ψ_B|² kept cell by cell). Both halves of each slot are left holding the result, as quatMixEyeSlots does
+  quatLeftFieldEyeSlots(i, j, d, s) { const gl = this._gl, G = this._G, si = this._slotEye[i], sj = this._slotEye[j], sd = this._slotEye[d]; if (!si || !sj || !sd || !si.primed || !sj.primed || !s) return false;
+    if (!this._qlfP) { this._qlfP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b, u_d; uniform float u_s; uniform int u_which; out vec4 o;
+vec2 cmul(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 a = texelFetch(u_a, c, 0).xy, b = texelFetch(u_b, c, 0).xy, D = texelFetch(u_d, c, 0).xy; float m = length(D), th = u_s * m, cs = cos(th), sn = sin(th);
+  vec2 n = m > 1e-20 ? D / m : vec2(0.0), x = cmul(n, u_which == 0 ? vec2(b.x, -b.y) : vec2(a.x, -a.y)), ix = vec2(-x.y, x.x);
+  o = vec4(u_which == 0 ? cs * a - sn * ix : cs * b + sn * ix, 0.0, 1.0); }`); this._qlfU = Object.fromEntries(['a', 'b', 'd', 's', 'which'].map((n) => [n, gl.getUniformLocation(this._qlfP, 'u_' + n)])); }
+    const U = this._qlfU, srcI = si.src === 'A' ? si.A : si.B, dstI = si.src === 'A' ? si.fB : si.fA, srcJ = sj.src === 'A' ? sj.A : sj.B, dstJ = sj.src === 'A' ? sj.fB : sj.fA, srcD = sd.src === 'A' ? sd.A : sd.B;
+    for (const w of [0, 1]) this._nlPass(this._qlfP, w ? dstJ : dstI, [srcI, srcJ, srcD], () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.b, 1); gl.uniform1i(U.d, 2); gl.uniform1f(U.s, +s); gl.uniform1i(U.which, w); });
+    gl.useProgram(this._progFilmCopy); gl.uniform1i(gl.getUniformLocation(this._progFilmCopy, 'u_src'), 0); gl.viewport(0, 0, G, G); gl.bindVertexArray(this._vao); gl.activeTexture(gl.TEXTURE0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, si.src === 'A' ? si.fA : si.fB); gl.bindTexture(gl.TEXTURE_2D, si.src === 'A' ? si.B : si.A); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sj.src === 'A' ? sj.fA : sj.fB); gl.bindTexture(gl.TEXTURE_2D, sj.src === 'A' ? sj.B : sj.A); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dropFilm(i); this.dropFilm(j); return true; }
+
+  //   ⚛ THE LIGHT–ATOM EDGE WITH BACK-ACTION (2026-11-14, inert unless called): the same exchange as rabiFieldEyeSlots, but the light is a dynamical field too —
+  //   three waves per cell, i∂ψ_i = L̄·ψ_j, i∂ψ_j = L·ψ_i, i∂L = ψ_j·ψ̄_i (L = e^{i·ph}·D, or its conjugate read from the other end; times the coupling s per
+  //   sub-step): an atom going up takes a quantum from the light, going down gives one back — |ψ_i|² + |ψ_j|² and |D|² + |ψ_j|² kept. Integrated cell by cell with
+  //   the classical fourth-order Runge–Kutta step inside the shader (three passes from the same sources): not exactly unitary — the error is fifth order in s·|field|
+  threeWaveEyeSlots(i, j, d, s, ph = 0, cj = false) { const gl = this._gl, G = this._G, si = this._slotEye[i], sj = this._slotEye[j], sd = this._slotEye[d]; if (!si || !sj || !sd || !si.primed || !sj.primed || !sd.primed || !s) return false;
+    if (!this._twvP) { this._twvP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b, u_d; uniform float u_s, u_cj; uniform vec2 u_e; uniform int u_which; out vec4 o;
+vec2 cmul(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
+vec2 cj(vec2 p) { return vec2(p.x, -p.y); }
+vec2 mi(vec2 p) { return vec2(p.y, -p.x); }
+void f(in vec2 a, in vec2 b, in vec2 L, out vec2 da, out vec2 db, out vec2 dL) { da = mi(cmul(cj(L), b)); db = mi(cmul(L, a)); dL = (u_cj > 0.5 ? -1.0 : 1.0) * mi(cmul(b, cj(a))); }   // (read from the other end the drive is L = conj(D): i dD/dt = a conj(b), so i dL/dt = -b conj(a). 2026-11-15: the sign was missing — the exchange became GAIN on a reversed edge)
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 a = texelFetch(u_a, c, 0).xy, b = texelFetch(u_b, c, 0).xy, D = texelFetch(u_d, c, 0).xy; vec2 L = cmul(u_e, u_cj > 0.5 ? cj(D) : D); float h = u_s;
+  vec2 a1, b1, L1, a2, b2, L2, a3, b3, L3, a4, b4, L4; f(a, b, L, a1, b1, L1); f(a + 0.5 * h * a1, b + 0.5 * h * b1, L + 0.5 * h * L1, a2, b2, L2); f(a + 0.5 * h * a2, b + 0.5 * h * b2, L + 0.5 * h * L2, a3, b3, L3); f(a + h * a3, b + h * b3, L + h * L3, a4, b4, L4);
+  vec2 an = a + h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4), bn = b + h / 6.0 * (b1 + 2.0 * b2 + 2.0 * b3 + b4), Ln = L + h / 6.0 * (L1 + 2.0 * L2 + 2.0 * L3 + L4); vec2 Dn = cmul(cj(u_e), Ln); if (u_cj > 0.5) Dn = cj(Dn);
+  o = vec4(u_which == 0 ? an : u_which == 1 ? bn : Dn, 0.0, 1.0); }`); this._twvU = Object.fromEntries(['a', 'b', 'd', 's', 'cj', 'e', 'which'].map((n) => [n, gl.getUniformLocation(this._twvP, 'u_' + n)])); }
+    const U = this._twvU, S3 = [si, sj, sd], src = S3.map((x) => x.src === 'A' ? x.A : x.B), dst = S3.map((x) => x.src === 'A' ? x.fB : x.fA);
+    for (const w of [0, 1, 2]) this._nlPass(this._twvP, dst[w], src, () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.b, 1); gl.uniform1i(U.d, 2); gl.uniform1f(U.s, +s); gl.uniform1f(U.cj, cj ? 1 : 0); gl.uniform2f(U.e, Math.cos(+ph || 0), Math.sin(+ph || 0)); gl.uniform1i(U.which, w); });
+    gl.useProgram(this._progFilmCopy); gl.uniform1i(gl.getUniformLocation(this._progFilmCopy, 'u_src'), 0); gl.viewport(0, 0, G, G); gl.bindVertexArray(this._vao); gl.activeTexture(gl.TEXTURE0);
+    for (const x of S3) { gl.bindFramebuffer(gl.FRAMEBUFFER, x.src === 'A' ? x.fA : x.fB); gl.bindTexture(gl.TEXTURE_2D, x.src === 'A' ? x.B : x.A); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dropFilm(i); this.dropFilm(j); this.dropFilm(d); return true; }
+  //   ⚛ A LEVEL READ FROM ANOTHER SLOT's PHASE (2026-11-14, inert unless called): the selected slot's field turned by s·arg(Σ ψ_mem) — the mean field of a
+  //   MEMORY slot reduced on the GPU (two row passes: Σ Re, Σ Im → the 1×1 scalars, no readback). A flat free slot's phase is a number the medium keeps by
+  //   itself (snapshotted, replicated like any field): the clock's integrator
+  applyEyePhaseFromSlotArg(mem, s) { const sm = this._slotEye[mem]; if (!sm || !sm.primed || !s) return false; const gl = this._gl, G = this._G;
+    if (!this._psaR) { this._psaR = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a; uniform int u_G, u_c; out vec4 o;
+void main() { int y = int(gl_FragCoord.y); float s = 0.0; for (int x = 0; x < u_G; x++) { vec2 p = texelFetch(u_a, ivec2(x, y), 0).xy; s += u_c == 0 ? p.x : p.y; } o = vec4(s, 0.0, 0.0, 1.0); }`);
+      this._psaP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_ea, u_eb; uniform float u_g; out vec4 o;
+void main() { vec2 z = texelFetch(u_x, ivec2(gl_FragCoord.xy), 0).xy; float a = texelFetch(u_ea, ivec2(0, 0), 0).x, b = texelFetch(u_eb, ivec2(0, 0), 0).x, th = (abs(a) + abs(b) > 0.0) ? u_g * atan(b, a) : 0.0, c = cos(th), s = sin(th);
+  o = vec4(c * z.x - s * z.y, s * z.x + c * z.y, 0.0, 1.0); }`); this._psaU = { a: gl.getUniformLocation(this._psaR, 'u_a'), G: gl.getUniformLocation(this._psaR, 'u_G'), c: gl.getUniformLocation(this._psaR, 'u_c'), x: gl.getUniformLocation(this._psaP, 'u_x'), ea: gl.getUniformLocation(this._psaP, 'u_ea'), eb: gl.getUniformLocation(this._psaP, 'u_eb'), g: gl.getUniformLocation(this._psaP, 'u_g') }; }
+    this.opCycleInit(); const U = this._psaU;
+    for (const k of [0, 1]) { gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G); gl.useProgram(this._psaR); gl.uniform1i(U.a, 0); gl.uniform1i(U.G, G); gl.uniform1i(U.c, k);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._slotSrcTex(sm)); gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null); this._opColFinish(k === 0 ? 'A' : 'B'); }
+    this._eyePass(this._psaP, [this._opSclA, this._opSclB], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.ea, 1); gl.uniform1i(U.eb, 2); gl.uniform1f(U.g, +s); }); return true; }
+  //   ⚛ THE DISPERSIVE LIGHT EDGE (2026-11-14, inert unless called): a matter slot i and a light slot d joined WITHOUT an upper level — H = 2κ·Re(D)·|ψ|² per
+  //   cell (the pump taken as the frame): the light is driven by the atoms' density, Im D −= s·|ψ|², and the atoms see the light as a potential, ψ·e^{−i·2s·Re D}.
+  //   Both halves are exact (|ψ|² is untouched by the phase, Re D by the drive) and ψ's step is unitary; the light's own level (its detuning from the pump) and
+  //   leak — its slot's laws — turn the driven quadrature into the acting one with a DELAY: a retarded interaction of the atoms with themselves
+  dispersiveEyeSlots(i, d, s) { const gl = this._gl, G = this._G, si = this._slotEye[i], sd = this._slotEye[d]; if (!si || !sd || !si.primed || !sd.primed || !s) return false;
+    if (!this._dspP) { this._dspP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_d; uniform float u_s; uniform int u_which; out vec4 o;
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 a = texelFetch(u_a, c, 0).xy, D = texelFetch(u_d, c, 0).xy;
+  if (u_which == 0) { float th = -2.0 * u_s * D.x, cs = cos(th), sn = sin(th); o = vec4(cs * a.x - sn * a.y, sn * a.x + cs * a.y, 0.0, 1.0); }
+  else o = vec4(D.x, D.y - u_s * dot(a, a), 0.0, 1.0); }`); this._dspU = Object.fromEntries(['a', 'd', 's', 'which'].map((n) => [n, gl.getUniformLocation(this._dspP, 'u_' + n)])); }
+    const U = this._dspU, S2 = [si, sd], src = S2.map((x) => x.src === 'A' ? x.A : x.B), dst = S2.map((x) => x.src === 'A' ? x.fB : x.fA);
+    for (const w of [0, 1]) this._nlPass(this._dspP, dst[w], src, () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.d, 1); gl.uniform1f(U.s, +s); gl.uniform1i(U.which, w); });
+    gl.useProgram(this._progFilmCopy); gl.uniform1i(gl.getUniformLocation(this._progFilmCopy, 'u_src'), 0); gl.viewport(0, 0, G, G); gl.bindVertexArray(this._vao); gl.activeTexture(gl.TEXTURE0);
+    for (const x of S2) { gl.bindFramebuffer(gl.FRAMEBUFFER, x.src === 'A' ? x.fA : x.fB); gl.bindTexture(gl.TEXTURE_2D, x.src === 'A' ? x.B : x.A); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dropFilm(i); this.dropFilm(d); return true; }
+  //   ⚛ THE BOND WITH A DYNAMICAL LINK (2026-11-19, inert unless called): the matter slot i hops across the bonds (c, c + e) of one axis and one PARITY (the bonds
+  //   whose left end has an even / odd coordinate along e — they do not touch: each pass is a set of independent pairs), the bond's link U stored in slot d
+  //   at its LEFT cell. Three waves a bond (a = ψ(c), b = ψ(c + e), L = U(c), times the coupling s): i·da = L̄·b, i·db = L·a, i·dL = b·ā — the hop takes
+  //   its phase from the link and the coherence ACROSS THE BOND (its current) drives the link. |a|² + |b|² and |L|² + |b|² kept; RK4 in the shader
+  bondThreeWave(i, d, ax, par, s) { const gl = this._gl, G = this._G, si = this._slotEye[i], sd = this._slotEye[d]; if (!si || !sd || !si.primed || !sd.primed || !s) return false;
+    if (!this._bdwP) { this._bdwP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_d; uniform float u_s; uniform int u_ax, u_par, u_which, u_G; out vec4 o;
+vec2 cmul(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
+vec2 cj(vec2 p) { return vec2(p.x, -p.y); }
+vec2 mi(vec2 p) { return vec2(p.y, -p.x); }
+void f(in vec2 a, in vec2 b, in vec2 L, out vec2 da, out vec2 db, out vec2 dL) { da = mi(cmul(cj(L), b)); db = mi(cmul(L, a)); dL = mi(cmul(b, cj(a))); }
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); int u = u_ax == 0 ? c.x : c.y; bool left = ((u - u_par) % 2 + 2) % 2 == 0; ivec2 e = u_ax == 0 ? ivec2(1, 0) : ivec2(0, 1);
+  ivec2 cl = left ? c : ivec2((c.x - e.x + u_G) % u_G, (c.y - e.y + u_G) % u_G), cr = ivec2((cl.x + e.x) % u_G, (cl.y + e.y) % u_G);
+  if (u_which == 1 && !left) { o = vec4(texelFetch(u_d, c, 0).xy, 0.0, 1.0); return; }
+  vec2 a = texelFetch(u_a, cl, 0).xy, b = texelFetch(u_a, cr, 0).xy, L = texelFetch(u_d, cl, 0).xy; float h = u_s;
+  vec2 a1, b1, L1, a2, b2, L2, a3, b3, L3, a4, b4, L4; f(a, b, L, a1, b1, L1); f(a + 0.5 * h * a1, b + 0.5 * h * b1, L + 0.5 * h * L1, a2, b2, L2); f(a + 0.5 * h * a2, b + 0.5 * h * b2, L + 0.5 * h * L2, a3, b3, L3); f(a + h * a3, b + h * b3, L + h * L3, a4, b4, L4);
+  vec2 an = a + h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4), bn = b + h / 6.0 * (b1 + 2.0 * b2 + 2.0 * b3 + b4), Ln = L + h / 6.0 * (L1 + 2.0 * L2 + 2.0 * L3 + L4);
+  o = vec4(u_which == 1 ? Ln : (left ? an : bn), 0.0, 1.0); }`); this._bdwU = Object.fromEntries(['a', 'd', 's', 'ax', 'par', 'which', 'G'].map((n) => [n, gl.getUniformLocation(this._bdwP, 'u_' + n)])); }
+    const U = this._bdwU, S2 = [si, sd], src = S2.map((x) => x.src === 'A' ? x.A : x.B), dst = S2.map((x) => x.src === 'A' ? x.fB : x.fA);
+    for (const w of [0, 1]) this._nlPass(this._bdwP, dst[w], src, () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.d, 1); gl.uniform1f(U.s, +s); gl.uniform1i(U.ax, ax | 0); gl.uniform1i(U.par, par | 0); gl.uniform1i(U.which, w); gl.uniform1i(U.G, G); });
+    gl.useProgram(this._progFilmCopy); gl.uniform1i(gl.getUniformLocation(this._progFilmCopy, 'u_src'), 0); gl.viewport(0, 0, G, G); gl.bindVertexArray(this._vao); gl.activeTexture(gl.TEXTURE0);
+    for (const x of S2) { gl.bindFramebuffer(gl.FRAMEBUFFER, x.src === 'A' ? x.fA : x.fB); gl.bindTexture(gl.TEXTURE_2D, x.src === 'A' ? x.B : x.A); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dropFilm(i); this.dropFilm(d); return true; }
+  //   ⚛ THE BOND WITH A PHASE LINK AND ITS FIELD (2026-11-19, inert unless called): as bondThreeWave, but the link stored in slot d is (φ, E) — its phase and its
+  //   field (two reals in the texel), not an amplitude. Per bond and step h: φ += ½h·g·E; the hop EXACT at that phase (a′ = cos(κh)·a − i·sin(κh)·e^{−iφ}·b,
+  //   b′ = cos(κh)·b − i·sin(κh)·e^{iφ}·a); E −= |b′|² − |b|² (the field takes exactly the charge that crossed: Gauss kept bond by bond); φ += ½h·g·E. Unitary in
+  //   the matter; H = Σ ½g·E² − κ·Σ(ā·e^{−iφ}·b + c.c.) the conserved form. Only the CURRENT moves E (the bond's real coherence moves nothing)
+  bondGauge(i, d, ax, par, k, g, h) { const gl = this._gl, G = this._G, si = this._slotEye[i], sd = this._slotEye[d]; if (!si || !sd || !si.primed || !sd.primed || !h) return false;
+    if (!this._bdgP) { this._bdgP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_d; uniform float u_k, u_g, u_h; uniform int u_ax, u_par, u_which, u_G; out vec4 o;
+vec2 cmul(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); int u = u_ax == 0 ? c.x : c.y; bool left = ((u - u_par) % 2 + 2) % 2 == 0; ivec2 e = u_ax == 0 ? ivec2(1, 0) : ivec2(0, 1);
+  ivec2 cl = left ? c : ivec2((c.x - e.x + u_G) % u_G, (c.y - e.y + u_G) % u_G), cr = ivec2((cl.x + e.x) % u_G, (cl.y + e.y) % u_G);
+  if (u_which == 1 && !left) { o = vec4(texelFetch(u_d, c, 0).xy, 0.0, 1.0); return; }
+  vec2 a = texelFetch(u_a, cl, 0).xy, b = texelFetch(u_a, cr, 0).xy, F = texelFetch(u_d, cl, 0).xy; float ph = F.x + 0.5 * u_h * u_g * F.y, cs = cos(u_k * u_h), sn = sin(u_k * u_h);
+  vec2 em = vec2(cos(ph), -sin(ph)), ep = vec2(cos(ph), sin(ph)), x1 = cmul(em, b), x2 = cmul(ep, a), an = cs * a - sn * vec2(-x1.y, x1.x), bn = cs * b - sn * vec2(-x2.y, x2.x);
+  float En = F.y - (dot(bn, bn) - dot(b, b)), phn = ph + 0.5 * u_h * u_g * En;
+  o = vec4(u_which == 1 ? vec2(phn, En) : (left ? an : bn), 0.0, 1.0); }`); this._bdgU = Object.fromEntries(['a', 'd', 'k', 'g', 'h', 'ax', 'par', 'which', 'G'].map((n) => [n, gl.getUniformLocation(this._bdgP, 'u_' + n)])); }
+    const U = this._bdgU, S2 = [si, sd], src = S2.map((x) => x.src === 'A' ? x.A : x.B), dst = S2.map((x) => x.src === 'A' ? x.fB : x.fA);
+    for (const w of [0, 1]) this._nlPass(this._bdgP, dst[w], src, () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.d, 1); gl.uniform1f(U.k, +k); gl.uniform1f(U.g, +g); gl.uniform1f(U.h, +h); gl.uniform1i(U.ax, ax | 0); gl.uniform1i(U.par, par | 0); gl.uniform1i(U.which, w); gl.uniform1i(U.G, G); });
+    gl.useProgram(this._progFilmCopy); gl.uniform1i(gl.getUniformLocation(this._progFilmCopy, 'u_src'), 0); gl.viewport(0, 0, G, G); gl.bindVertexArray(this._vao); gl.activeTexture(gl.TEXTURE0);
+    for (const x of S2) { gl.bindFramebuffer(gl.FRAMEBUFFER, x.src === 'A' ? x.fA : x.fB); gl.bindTexture(gl.TEXTURE_2D, x.src === 'A' ? x.B : x.A); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dropFilm(i); this.dropFilm(d); return true; }
+  //   ⚛ THE PLAQUETTE KICK (2026-11-19, inert unless called): the links' magnetic energy (1/g_B)·Σ_p (1 − cos Φ_p), Φ_p the holonomy of the square at (x, y):
+  //   φx(x, y) + φy(x + 1, y) − φx(x, y + 1) − φy(x, y) — the links (φ, E) in slots lx (x-bonds) and ly (y-bonds), each at its left / lower cell. A kick of h:
+  //   Ex(x, y) −= (h/g_B)·[sin Φ(x, y) − sin Φ(x, y − 1)], Ey(x, y) −= (h/g_B)·[sin Φ(x − 1, y) − sin Φ(x, y)] (−∂H/∂φ); φ untouched. With it the links
+  //   carry WAVES (the field propagates); without it a link's field moves only by the charge crossing it. Both slots read from their sources, then written
+  plaqKick(lx, ly, h, gB) { const gl = this._gl, G = this._G, sx = this._slotEye[lx], sy = this._slotEye[ly]; if (!sx || !sy || !sx.primed || !sy.primed || !h || !(gB > 0)) return false;
+    if (!this._plqP) { this._plqP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_y; uniform float u_h; uniform int u_which, u_G; out vec4 o;
+float px(int x, int y) { return texelFetch(u_x, ivec2((x % u_G + u_G) % u_G, (y % u_G + u_G) % u_G), 0).x; }
+float py(int x, int y) { return texelFetch(u_y, ivec2((x % u_G + u_G) % u_G, (y % u_G + u_G) % u_G), 0).x; }
+float P(int x, int y) { return px(x, y) + py(x + 1, y) - px(x, y + 1) - py(x, y); }
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); int x = c.x, y = c.y;
+  if (u_which == 0) { vec2 F = texelFetch(u_x, c, 0).xy; o = vec4(F.x, F.y - u_h * (sin(P(x, y)) - sin(P(x, y - 1))), 0.0, 1.0); }
+  else { vec2 F = texelFetch(u_y, c, 0).xy; o = vec4(F.x, F.y - u_h * (sin(P(x - 1, y)) - sin(P(x, y))), 0.0, 1.0); } }`); this._plqU = Object.fromEntries(['x', 'y', 'h', 'which', 'G'].map((n) => [n, gl.getUniformLocation(this._plqP, 'u_' + n)])); }
+    const U = this._plqU, S2 = [sx, sy], src = S2.map((q) => q.src === 'A' ? q.A : q.B), dst = S2.map((q) => q.src === 'A' ? q.fB : q.fA);
+    for (const w of [0, 1]) this._nlPass(this._plqP, dst[w], src, () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.y, 1); gl.uniform1f(U.h, +h / +gB); gl.uniform1i(U.which, w); gl.uniform1i(U.G, G); });
+    gl.useProgram(this._progFilmCopy); gl.uniform1i(gl.getUniformLocation(this._progFilmCopy, 'u_src'), 0); gl.viewport(0, 0, G, G); gl.bindVertexArray(this._vao); gl.activeTexture(gl.TEXTURE0);
+    for (const q of S2) { gl.bindFramebuffer(gl.FRAMEBUFFER, q.src === 'A' ? q.fA : q.fB); gl.bindTexture(gl.TEXTURE_2D, q.src === 'A' ? q.B : q.A); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dropFilm(lx); this.dropFilm(ly); return true; }
+  //   applyEyePhaseTexU(tex, s) — applyEyePhaseTex with the rotation's (cos, sin) normalized to unit length (2026-11-19, inert unless called): the GPU's f32 cos/sin
+  //   need not give c² + s² = 1 exactly; a phase applied every sub-step then shrinks or grows the field systematically. The same rotation, made exactly orthogonal
+  applyEyePhaseTexU(tex, s) { if (!tex || !s) return; const gl = this._gl;
+    if (!this._progPhTexU) { this._progPhTexU = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_psi, u_th; uniform float u_s; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 v = texelFetch(u_psi, q, 0).xy; float a = u_s * texelFetch(u_th, q, 0).r, c = cos(a), n = sin(a), l = inversesqrt(c * c + n * n); c *= l; n *= l; o = vec4(c * v.x - n * v.y, n * v.x + c * v.y, 0.0, 1.0); }`);
+      const ul = (n) => gl.getUniformLocation(this._progPhTexU, n); this._uPhTexU = { psi: ul('u_psi'), th: ul('u_th'), s: ul('u_s') }; }
+    const u = this._uPhTexU; this._scB(); this._eyePass(this._progPhTexU, [tex], () => { gl.uniform1i(u.psi, 0); gl.uniform1i(u.th, 1); gl.uniform1f(u.s, +s); }); this._scE(); }
+  //   ⚛ THE SQUEEZER (2026-11-15, inert unless called): a degenerate parametric amplifier, cell by cell — the slot i's field driven by a PUMP slot d through its
+  //   own conjugate: ψ′ = cosh θ·ψ − i·n·sinh θ·ψ̄, θ = s·|P|, n = e^{i·ph}·P/|P| (the pump not depleted). ANTILINEAR and area-preserving in each cell's (Re, Im)
+  //   plane: one quadrature stretched by e^{θ}, the other shrunk by e^{−θ} — the Bogoliubov map of continuous-variable optics. Not norm-preserving: the pump pays
+  squeezeEyeSlot(i, d, s, ph = 0) { const gl = this._gl, G = this._G, si = this._slotEye[i], sd = this._slotEye[d]; if (!si || !sd || !si.primed || !sd.primed || !s) return false;
+    if (!this._sqzP) { this._sqzP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_d; uniform float u_s; uniform vec2 u_e; out vec4 o;
+vec2 cmul(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 a = texelFetch(u_a, c, 0).xy, P = texelFetch(u_d, c, 0).xy; float m = length(P), th = u_s * m, ch = cosh(th), sh = sinh(th);
+  vec2 n = m > 1e-20 ? cmul(u_e, P / m) : vec2(0.0), x = cmul(n, vec2(a.x, -a.y)); o = vec4(ch * a - sh * vec2(-x.y, x.x), 0.0, 1.0); }`); this._sqzU = Object.fromEntries(['a', 'd', 's', 'e'].map((n) => [n, gl.getUniformLocation(this._sqzP, 'u_' + n)])); }
+    const U = this._sqzU, src = si.src === 'A' ? si.A : si.B, dst = si.src === 'A' ? si.fB : si.fA;
+    this._nlPass(this._sqzP, dst, [src, sd.src === 'A' ? sd.A : sd.B], () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.d, 1); gl.uniform1f(U.s, +s); gl.uniform2f(U.e, Math.cos(+ph || 0), Math.sin(+ph || 0)); });
+    gl.useProgram(this._progFilmCopy); gl.uniform1i(gl.getUniformLocation(this._progFilmCopy, 'u_src'), 0); gl.viewport(0, 0, G, G); gl.bindVertexArray(this._vao); gl.activeTexture(gl.TEXTURE0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, si.src === 'A' ? si.fA : si.fB); gl.bindTexture(gl.TEXTURE_2D, si.src === 'A' ? si.B : si.A); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dropFilm(i); return true; }
+  //   ⚛ THE FEED-FORWARD (2026-11-15, inert unless called): the selected slot's field DISPLACED, cell by cell, by g × one quadrature of another slot's field —
+  //   ψ += g·Re(e^{−iθ}·ψ_src)·e^{iφ}: a quadrature of the source READ and acted on (a homodyne measurement's outcome used as a displacement — the
+  //   measurement-based step of continuous-variable optics). Real-linear in the source; the source is not changed here (the caller empties it: it is used up)
+  applyEyeFeedForward(src, g, th = 0, ph = 0) { const ss = this._slotEye[src]; if (!ss || !ss.primed || !g) return false; const gl = this._gl;
+    if (!this._ffwP) { this._ffwP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_a; uniform float u_g; uniform vec2 u_t, u_p; out vec4 o;
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 z = texelFetch(u_x, c, 0).xy, a = texelFetch(u_a, c, 0).xy; float q = a.x * u_t.x + a.y * u_t.y; o = vec4(z + u_g * q * u_p, 0.0, 1.0); }`); this._ffwU = Object.fromEntries(['x', 'a', 'g', 't', 'p'].map((n) => [n, gl.getUniformLocation(this._ffwP, 'u_' + n)])); }
+    const U = this._ffwU; this._eyePass(this._ffwP, [this._slotSrcTex(ss)], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.a, 1); gl.uniform1f(U.g, +g); gl.uniform2f(U.t, Math.cos(+th || 0), Math.sin(+th || 0)); gl.uniform2f(U.p, Math.cos(+ph || 0), Math.sin(+ph || 0)); }); return true; }
+  //   ⚛ THE CLOCK's SERVO STEP (2026-11-14, inert unless called): the selected slot's field turned by the phase gain·asin((E_up − E_lo)/(E_up + E_lo)) — the two
+  //   slots' atom numbers reduced on the GPU into the 1×1 scalars (as the cap does: no readback), their imbalance (a Ramsey read at the half-fringe: sin of the
+  //   phase the light gained on the atom) fed back onto the light's phase. Every peer computes it from its own fields
+  applyEyePhaseFromPair(lo, up, gain) { const sl = this._slotEye[lo], su = this._slotEye[up]; if (!sl || !su || !sl.primed || !su.primed || !gain) return false; const gl = this._gl, G = this._G;
+    if (!this._pfpP) { this._pfpP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_ea, u_eb; uniform float u_g; out vec4 o;
+void main() { vec2 z = texelFetch(u_x, ivec2(gl_FragCoord.xy), 0).xy; float a = texelFetch(u_ea, ivec2(0, 0), 0).x, b = texelFetch(u_eb, ivec2(0, 0), 0).x, t = a + b, e = t > 0.0 ? clamp((b - a) / t, -1.0, 1.0) : 0.0, th = u_g * asin(e), c = cos(th), s = sin(th);
+  o = vec4(c * z.x - s * z.y, s * z.x + c * z.y, 0.0, 1.0); }`); this._pfpU = Object.fromEntries(['x', 'ea', 'eb', 'g'].map((n) => [n, gl.getUniformLocation(this._pfpP, 'u_' + n)])); }
+    this.opCycleInit(); const ur = this._u.energyRows;
+    [sl, su].forEach((d, k) => { gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G); gl.useProgram(this._progEnergyRows); gl.uniform1i(ur.a, 0); gl.uniform1i(ur.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._slotSrcTex(d)); gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null); this._opColFinish(k === 0 ? 'A' : 'B'); });
+    const U = this._pfpU; this._eyePass(this._pfpP, [this._opSclA, this._opSclB], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.ea, 1); gl.uniform1i(U.eb, 2); gl.uniform1f(U.g, +gain); }); return true; }
+  //   ⚛ THE LIGHT-DRIVEN EDGE (2026-11-14, inert unless called): two slots (i the lower level, j the upper) exchanged through a THIRD slot's field D — the light:
+  //   ψ_i′ = cos θ·ψ_i − i·sin θ·n̄·ψ_j, ψ_j′ = cos θ·ψ_j − i·sin θ·n·ψ_i, θ(x) = s·|D(x)|, n = e^{i·ph}·D/|D| (cj: n̄ — the edge read from its other end). LINEAR and
+  //   unitary cell by cell (|ψ_i|² + |ψ_j|² kept): a Rabi rotation whose rate is the light's amplitude and whose PHASE is the light's phase at that cell and that
+  //   sub-step — the light is not depleted (no back-action on D). The same skeleton as quatLeftFieldEyeSlots (the Andreev edge), without the conjugation
+  rabiFieldEyeSlots(i, j, d, s, ph = 0, cj = false) { const gl = this._gl, G = this._G, si = this._slotEye[i], sj = this._slotEye[j], sd = this._slotEye[d]; if (!si || !sj || !sd || !si.primed || !sj.primed || !sd.primed || !s) return false;
+    if (!this._rbfP) { this._rbfP = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b, u_d; uniform float u_s, u_cj; uniform vec2 u_e; uniform int u_which; out vec4 o;
+vec2 cmul(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 a = texelFetch(u_a, c, 0).xy, b = texelFetch(u_b, c, 0).xy, D = texelFetch(u_d, c, 0).xy; float m = length(D), th = u_s * m, cs = cos(th), sn = sin(th);
+  vec2 n = m > 1e-20 ? D / m : vec2(0.0); if (u_cj > 0.5) n.y = -n.y; n = cmul(n, u_e);
+  vec2 x = u_which == 0 ? cmul(vec2(n.x, -n.y), b) : cmul(n, a), ix = vec2(-x.y, x.x);
+  o = vec4((u_which == 0 ? cs * a : cs * b) - sn * ix, 0.0, 1.0); }`); this._rbfU = Object.fromEntries(['a', 'b', 'd', 's', 'cj', 'e', 'which'].map((n) => [n, gl.getUniformLocation(this._rbfP, 'u_' + n)])); }
+    const U = this._rbfU, srcI = si.src === 'A' ? si.A : si.B, dstI = si.src === 'A' ? si.fB : si.fA, srcJ = sj.src === 'A' ? sj.A : sj.B, dstJ = sj.src === 'A' ? sj.fB : sj.fA, srcD = sd.src === 'A' ? sd.A : sd.B;
+    for (const w of [0, 1]) this._nlPass(this._rbfP, w ? dstJ : dstI, [srcI, srcJ, srcD], () => { gl.uniform1i(U.a, 0); gl.uniform1i(U.b, 1); gl.uniform1i(U.d, 2); gl.uniform1f(U.s, +s); gl.uniform1f(U.cj, cj ? 1 : 0); gl.uniform2f(U.e, Math.cos(+ph || 0), Math.sin(+ph || 0)); gl.uniform1i(U.which, w); });
+    gl.useProgram(this._progFilmCopy); gl.uniform1i(gl.getUniformLocation(this._progFilmCopy, 'u_src'), 0); gl.viewport(0, 0, G, G); gl.bindVertexArray(this._vao); gl.activeTexture(gl.TEXTURE0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, si.src === 'A' ? si.fA : si.fB); gl.bindTexture(gl.TEXTURE_2D, si.src === 'A' ? si.B : si.A); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sj.src === 'A' ? sj.fA : sj.fB); gl.bindTexture(gl.TEXTURE_2D, sj.src === 'A' ? sj.B : sj.A); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dropFilm(i); this.dropFilm(j); return true; }
+
   // FIELD-LEVEL dqedge, GPU-RESIDENT: apply the SE(3) screw U=(u_r,u_d) to the FOUR slots [ia,ib,ic,id] as ONE
   //   dual-quaternion field ψ̂ (dual-quaternion.js dqApplyField), entirely on the GPU — NO readback. (ia,ib)=q_r
   //   rotation pair, (ic,id)=q_d translation pair. The FOUR src textures are read STABLE across all four output
@@ -3024,6 +3337,35 @@ void main() { ivec2 c = ivec2(gl_FragCoord.xy); int G = u_G, m = int(texelFetch(
     this._scB(); this._nlPass(this._progNlSpmV, fbo, [psi, V], () => { gl.uniform1i(u.psi, 0); gl.uniform1i(u.v, 1); gl.uniform1f(u.gamma, gamma); gl.uniform1f(u.isat, isat); gl.uniform1f(u.dt, dt); }); this._scE();
     this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A'; }
 
+  //   applyEyeNlDampNonlocal(gamma, s) — the same V = K ⋆ |ψ|² (optional, 2026-11-22; inert unless called), as an AMPLITUDE: ψ ← ψ·e^{−gamma·V·s} — the nonlocal
+  //   energy term in a damping (imaginary-time) step, the partner of applyEyeNlSpmNonlocal's phase (gamma < 0: an attraction lowers the energy, the amplitude grows there)
+  //   THE MEDIATOR FIELD (optional, 2026-11-22; inert unless called) — a nonlocal attraction CARRIED by a slow real field φ living in slot b (held: nothing else steps it):
+  //   per mode, exactly over a step δ, τ·∂φ̂/∂t = −(1 + s2·L_k)·φ̂ + n̂ (n = |ψ_a|² of the ACTIVE eye, L_k ≥ 0 from Ltex: the medium's own "Laplacian"): φ̂ ← φ̂·E + n̂·(1 − E)/(1 + s2·L_k),
+  //   E = e^{−(1 + s2·L_k)·a}, a = δ/τ (a < 0: E = 0, the steady state K̂·n at once — the start). φ written back into slot b as (φ, 0). applyEyeSlotRe(b, g, s, amp): the active eye
+  //   ψ ← ψ·e^{i·g·φ_b·s} (amp: ψ·e^{g·φ_b·s} — the same energy in a damping step)
+  mediatorStepSlots(b, Ltex, s2, a) { const gl = this._gl, sb = this._slotEye[b]; if (!sb || !Ltex) return false;
+    const mk = () => { const [x, fx] = this._makePsiTex(), [y, fy] = this._makePsiTex(); return { A: x, fA: fx, B: y, fB: fy, src: 'A' }; }; if (!this._nlS) this._nlS = mk(); if (!this._mdS) this._mdS = mk();
+    if (!this._mdP) { this._mdP = this._compileStep(GLSL_MED_COMB); this._mdU = Object.fromEntries(['c', 'n', 'L', 's2', 'a'].map((k) => [k, gl.getUniformLocation(this._mdP, 'u_' + k)])); this._mdR = this._compileStep(GLSL_MED_RE); this._mdRU = gl.getUniformLocation(this._mdR, 'u_x'); }
+    const S = this._nlS, T = this._mdS, psi = this._eyeSrc === 'A' ? this._eyeA : this._eyeB, chi = sb.src === 'A' ? sb.A : sb.B;
+    S.src = 'A'; this._nlPass(this._progNlIntens, S.fA, [psi], () => gl.uniform1i(this._u.nlIntens.psi, 0)); this._fft2dS(S, false);
+    T.src = 'A'; this._nlPass(this._progCopy, T.fA, [chi], () => gl.uniform1i(this._u.copy.plate, 0)); this._fft2dS(T, false);
+    { const src = T.src === 'A' ? T.A : T.B, fbo = T.src === 'A' ? T.fB : T.fA, nS = S.src === 'A' ? S.A : S.B, U = this._mdU; this._nlPass(this._mdP, fbo, [src, nS, Ltex], () => { gl.uniform1i(U.c, 0); gl.uniform1i(U.n, 1); gl.uniform1i(U.L, 2); gl.uniform1f(U.s2, s2); gl.uniform1f(U.a, a); }); T.src = T.src === 'A' ? 'B' : 'A'; }
+    this._fft2dS(T, true);
+    { const out = T.src === 'A' ? T.A : T.B, fbo = sb.src === 'A' ? sb.fB : sb.fA; this._nlPass(this._mdR, fbo, [out], () => gl.uniform1i(this._mdRU, 0)); sb.src = sb.src === 'A' ? 'B' : 'A'; }
+    return true; }
+  applyEyeSlotRe(b, g, s, amp) { const gl = this._gl, sb = this._slotEye[b]; if (!sb || !s || !g) return; if (!this._srP) { this._srP = this._compileStep(GLSL_SLOT_RE); this._srU = Object.fromEntries(['x', 'c', 'g', 's', 'amp'].map((k) => [k, gl.getUniformLocation(this._srP, 'u_' + k)])); }
+    const chi = sb.src === 'A' ? sb.A : sb.B, U = this._srU; this._scB(); this._eyePass(this._srP, [chi], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.c, 1); gl.uniform1f(U.g, g); gl.uniform1f(U.s, s); gl.uniform1i(U.amp, amp ? 1 : 0); }); this._scE(); }
+  applyEyeNlDampNonlocal(gamma, s) { const gl = this._gl; if (!this._nlKTex || !s) return;
+    if (!this._nlS) { const [a, fa] = this._makePsiTex(), [b, fb] = this._makePsiTex(); this._nlS = { A: a, fA: fa, B: b, fB: fb, src: 'A' }; }
+    if (!this._nlAmpP) { this._nlAmpP = this._compileStep(GLSL_NL_AMP_V); this._nlAmpU = Object.fromEntries(['psi', 'v', 'g', 's'].map((n) => [n, gl.getUniformLocation(this._nlAmpP, 'u_' + n)])); }
+    const S = this._nlS, psi = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+    S.src = 'A'; this._nlPass(this._progNlIntens, S.fA, [psi], () => gl.uniform1i(this._u.nlIntens.psi, 0)); this._fft2dS(S, false);
+    { const src = S.src === 'A' ? S.A : S.B, fbo = S.src === 'A' ? S.fB : S.fA, u = this._u.mulK; this._nlPass(this._progMulK, fbo, [src, this._nlKTex], () => { gl.uniform1i(u.psi, 0); gl.uniform1i(u.k, 1); }); S.src = S.src === 'A' ? 'B' : 'A'; }
+    this._fft2dS(S, true);
+    const V = S.src === 'A' ? S.A : S.B, fbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA, U = this._nlAmpU;
+    this._scB(); this._nlPass(this._nlAmpP, fbo, [psi, V], () => { gl.uniform1i(U.psi, 0); gl.uniform1i(U.v, 1); gl.uniform1f(U.g, gamma); gl.uniform1f(U.s, s); }); this._scE();
+    this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A'; }
+
   // ── ⇋ DS-II EXACT (2026-10-16, the app's linMode 4 — module note at its _dsTables): one step = the exact spectral phase e^{+iλ(k)dt} (λ the
   //    hyperbolic table) then the mean field e^{+iγ·V·dt}, V = K ⋆ |ψ|² (K the DS-II kernel), signed, unsaturated — the CPU _dsStep's twin.
   //    setDs(L, K) uploads the two real tables once; dsStep(dt, γ) steps the selected eye slot.
@@ -3191,15 +3533,19 @@ void main() { ivec2 c = ivec2(gl_FragCoord.xy); int G = u_G, m = int(texelFetch(
     if ((1 << n) !== G || n === 0) return this._fftFactors(G);
     const p = Math.ceil(n / 5), f = []; let left = n; for (let i = p; i > 0; i--) { const b = Math.ceil(left / i); f.push(1 << b); left -= b; }
     this._stkFac = { G, f }; return f; }
+  //   (optional, 2026-11-19 — this._stkTwN; off unless an app sets it): the twiddles and the r-th roots NORMALIZED onto the unit circle in the shader.
+  //   The exact DFT's twiddles are unit; their f32 forms are not quite, and the error is one-signed: MEASURED at G 128 a forward+inverse pair
+  //   lost 1.8e-7 of the norm, 4.7e-8 normalized. Off: the same shader, the same bits as before.
   _fft2dStockham(st, inv) { const gl = this._gl, G = this._G, factors = this._stkFactors(G), sg = inv ? 1 : -1;
+    if (this._stkP && this._stkP.twn !== !!this._stkTwN) this._stkP = null;   /* (the twiddle option changed: rebuild) */
     if (!this._stkP) { const p = this._compileStep(this._stkSrc = `#version 300 es
 precision highp float;
 uniform sampler2D u_src; uniform int u_axis, u_r, u_m, u_s, u_n; uniform float u_sg, u_scale; uniform vec2 u_root[32]; out vec4 o;
 void main() { ivec2 c = ivec2(gl_FragCoord.xy); int oi = u_axis == 0 ? c.x : c.y, q = oi % u_s, t = oi / u_s, k = t % u_r, p = t / u_r; vec2 acc = vec2(0.0);
-  for (int j = 0; j < 32; j++) { if (j >= u_r) break; int ii = q + u_s * (p + j * u_m); vec2 x = texelFetch(u_src, u_axis == 0 ? ivec2(ii, c.y) : ivec2(c.x, ii), 0).xy; vec2 w = u_root[(j * k) % u_r]; w.y *= u_sg;
+  for (int j = 0; j < 32; j++) { if (j >= u_r) break; int ii = q + u_s * (p + j * u_m); vec2 x = texelFetch(u_src, u_axis == 0 ? ivec2(ii, c.y) : ivec2(c.x, ii), 0).xy; vec2 w = ${this._stkTwN ? "normalize(u_root[(j * k) % u_r])" : "u_root[(j * k) % u_r]"}; w.y *= u_sg;
     acc += vec2(x.x * w.x - x.y * w.y, x.x * w.y + x.y * w.x); }
-  float a = u_sg * 6.283185307179586 * float(p * k) / float(u_n); vec2 tw = vec2(cos(a), sin(a)); o = vec4(u_scale * vec2(acc.x * tw.x - acc.y * tw.y, acc.x * tw.y + acc.y * tw.x), 0.0, 1.0); }`), ul = (n) => gl.getUniformLocation(p, n);
-      this._stkP = { p, u: { src: ul('u_src'), axis: ul('u_axis'), r: ul('u_r'), m: ul('u_m'), s: ul('u_s'), n: ul('u_n'), sg: ul('u_sg'), scale: ul('u_scale'), root: ul('u_root') }, roots: {}, src: this._stkSrc }; }
+  float a = u_sg * 6.283185307179586 * float(p * k) / float(u_n); vec2 tw = ${this._stkTwN ? "normalize(vec2(cos(a), sin(a)))" : "vec2(cos(a), sin(a))"}; o = vec4(u_scale * vec2(acc.x * tw.x - acc.y * tw.y, acc.x * tw.y + acc.y * tw.x), 0.0, 1.0); }`), ul = (n) => gl.getUniformLocation(p, n);
+      this._stkP = { twn: !!this._stkTwN, p, u: { src: ul('u_src'), axis: ul('u_axis'), r: ul('u_r'), m: ul('u_m'), s: ul('u_s'), n: ul('u_n'), sg: ul('u_sg'), scale: ul('u_scale'), root: ul('u_root') }, roots: {}, src: this._stkSrc }; }
     const P = this._stkP, rootsOf = (r) => P.roots[r] || (P.roots[r] = Float32Array.from({ length: 64 }, (_, i) => { const j = i >> 1; if (j >= r) return 0; const a = 2 * Math.PI * j / r; return i & 1 ? Math.sin(a) : Math.cos(a); }));   // e^{+2πij/r} (the sign by u_sg)
     //   (optional, 2026-10-28 — this._stkPrecomp; off unless an app sets it): ONE program per pass configuration (axis, stage, direction, the last inverse's
     //   1/(G·G)) with its uniforms set ONCE — a program keeps its uniform state — so a pass only binds and draws: the same shader, the same values, the
@@ -4113,6 +4459,117 @@ void main() { vec4 s = vec4(0.0); for (int y = 0; y < u_G; y++) s += texelFetch(
   pairLogStart(k0, n) { const gl = this._gl, P = this._plg; if (!P) return null; const pbo = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, n * 16, gl.STREAM_READ);
     gl.bindFramebuffer(gl.FRAMEBUFFER, P.lF); gl.readPixels(k0 | 0, 0, n | 0, 1, gl.RGBA, gl.FLOAT, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return { pbo, fence, n: n * 4 }; }
   pairLogReady(h) { return this.readEyePsiReady(h); }
+  //   pairMomLog(idA, idB, k) — THE PAIR's MOMENTS (optional, 2026-11-19; inert unless called): for two slots' current eye textures, into pixel k (0…127)
+  //   of a 128×2 RGBA32F log — row 0 (Σ|a|², Σ|b|², Σ x·(|a|²+|b|²), Σ y·(|a|²+|b|²)), row 1 (Σ x·|a|², Σ x·|b|², 0, 0), x / y the cell indices — reduced on
+  //   the GPU (a row pass, a column finish), no readback. momLogStart(k0, n) — an ASYNC read of n log pixels of both rows (one round trip for many beats,
+  //   where a full-field read of both slots per beat cost two); finish with pairLogFinish (2·n RGBA: row 0, then row 1).
+  pairMomLog(idA, idB, k) { const gl = this._gl, G = this._G, sa = this._slotEye[idA], sb = this._slotEye[idB]; if (!sa || !sb) return false;
+    if (!this._pml) { const mk = (w, h) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null); return [t, f]; };
+      const [rT, rF] = mk(1, G), [lT, lF] = mk(128, 2);
+      const pr = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b; uniform int u_G, u_m; out vec4 o;
+void main() { int y = int(gl_FragCoord.y); vec4 s = vec4(0.0); for (int x = 0; x < u_G; x++) { vec2 a = texelFetch(u_a, ivec2(x, y), 0).xy, b = texelFetch(u_b, ivec2(x, y), 0).xy; float pa = dot(a, a), pb = dot(b, b), fx = float(x), fy = float(y);
+  s += u_m == 0 ? vec4(pa, pb, fx * (pa + pb), fy * (pa + pb)) : vec4(fx * pa, fx * pb, 0.0, 0.0); } o = s; }`);
+      const pf = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_r; uniform int u_G; out vec4 o;
+void main() { vec4 s = vec4(0.0); for (int y = 0; y < u_G; y++) s += texelFetch(u_r, ivec2(0, y), 0); o = s; }`);
+      this._pml = { rT, rF, lT, lF, pr, pf, ur: { a: gl.getUniformLocation(pr, 'u_a'), b: gl.getUniformLocation(pr, 'u_b'), G: gl.getUniformLocation(pr, 'u_G'), m: gl.getUniformLocation(pr, 'u_m') }, uf: { r: gl.getUniformLocation(pf, 'u_r'), G: gl.getUniformLocation(pf, 'u_G') } }; }
+    const P = this._pml, ta = sa.src === 'A' ? sa.A : sa.B, tb = sb.src === 'A' ? sb.A : sb.B;
+    const _sc = gl.isEnabled(gl.SCISSOR_TEST); if (_sc) gl.disable(gl.SCISSOR_TEST); gl.bindVertexArray(this._vao);
+    for (let m = 0; m < 2; m++) { gl.bindFramebuffer(gl.FRAMEBUFFER, P.rF); gl.viewport(0, 0, 1, G); gl.useProgram(P.pr); gl.uniform1i(P.ur.a, 0); gl.uniform1i(P.ur.b, 1); gl.uniform1i(P.ur.G, G); gl.uniform1i(P.ur.m, m);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ta); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tb); gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, P.lF); gl.viewport(k | 0, m, 1, 1); gl.useProgram(P.pf); gl.uniform1i(P.uf.r, 0); gl.uniform1i(P.uf.G, G); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, P.rT); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0); if (_sc) gl.enable(gl.SCISSOR_TEST); return true; }
+  //   eyeAtlasPut(id, x0, y0, w, h, cell, cells) — copy a w×h window of slot id's current field into cell `cell` of a (cells·w)×h RG32F atlas (a GPU blit,
+  //   no readback); atlasReadStart(w, h, cells) — ONE async read of the whole atlas (finish with pairLogFinish: cells·w·h RG pairs, row-major over the
+  //   atlas). For a caller that needs many windows (an eigen-tracker's products): one round trip for many, an eighth of the data each (optional, 2026-11-19).
+  eyeAtlasPut(id, x0, y0, w, h, cell, cells) { const gl = this._gl, s = this._slotEye[id]; if (!s) return false; const W = w * cells;
+    if (!this._atl || this._atl.W !== W || this._atl.h !== h) { if (this._atl) { gl.deleteTexture(this._atl.t); gl.deleteFramebuffer(this._atl.f); } const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, W, h); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.bindTexture(gl.TEXTURE_2D, null); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this._atl = { t, f, W, h }; }
+    const _sc = gl.isEnabled(gl.SCISSOR_TEST); if (_sc) gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, s.src === 'A' ? s.fA : s.fB); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._atl.f);
+    gl.blitFramebuffer(x0, y0, x0 + w, y0 + h, cell * w, 0, cell * w + w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); if (_sc) gl.enable(gl.SCISSOR_TEST); return true; }
+  atlasReadStart(w, h, cells) { const gl = this._gl, A = this._atl; if (!A) return null; const n = w * cells * h * 2, pbo = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, n * 4, gl.STREAM_READ);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, A.f); gl.readPixels(0, 0, w * cells, h, gl.RG, gl.FLOAT, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return { pbo, fence, n }; }
+  //   ── THE MODE ENGINE (optional, 2026-11-20; inert unless called) — a field held as coefficients c_k on M real modes φ_k over a w×h window (x0, y0):
+  //   modeSet(w, h, M, data[, slot]) — the modes into an R32F atlas (cols = ⌈√M⌉; slot 0 or 1: two atlases, for a basis change). modeCSet(name, f32 2M) /
+  //   modeCGet(name) (sync) / modeCReadStart(name) (async, finish with pairLogFinish → RGBA) — M×1 RG32F coefficient textures by name. modeNL(src, gam, is,
+  //   gd, plain[, slot]) — the window field ψ = Σ c_k φ_k rebuilt and, unless plain, f = (i + gd)·g(|ψ|²)ψ, g = gam·I/(1 + I/is) (into the window texture).
+  //   modeProj(dst[, slot]) — c_k = Σ_x φ_k(x)·f(x) (one texel per mode). modeLin(dst, srcs, coefs) — dst = Σ coefs_j·srcs_j (≤ 5, RG). modePhase(dst, src,
+  //   E (f32 M), dt, gd, mu, noise f32 2M | null) — c·e^{((i + gd)E − gd·mu)dt} + noise. modeCap(dst, src, e0) — Σ|c|² → e0. modeWriteEye(src, x0, y0
+  //   [, slot]) — the current eye written as Σ c_k φ_k inside the window, 0 outside. A projected Gross–Pitaevskii step in a basis with no readback.
+  _modeProg(key, body) { this._mp = this._mp || {}; if (this._mp[key]) return this._mp[key]; const p = this._compileStep(`#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D u_a, u_b, u_c, u_d, u_e, u_A; uniform int u_M, u_C, u_w, u_h, u_n, u_pl, u_x0, u_y0, u_G; uniform float u_s0, u_s1, u_s2, u_s3, u_s4, u_gam, u_is, u_gd, u_dt, u_mu, u_e0; out vec4 o;
+float phi(int k, int x, int y) { return texelFetch(u_A, ivec2((k % u_C) * u_w + x, (k / u_C) * u_h + y), 0).r; }
+vec2 cf(sampler2D t, int k) { return texelFetch(t, ivec2(k, 0), 0).xy; }
+${body}`); const cache = {}; this._mp[key] = { p, ul: (n) => (n in cache ? cache[n] : (cache[n] = this._gl.getUniformLocation(p, n))) }; return this._mp[key]; }
+  _modeTex(w, h, fmt) { const gl = this._gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, w, h); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.bindTexture(gl.TEXTURE_2D, null);
+    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, w, h }; }
+  modeSet(w, h, M, data, slot = 0) { const gl = this._gl, C = Math.ceil(Math.sqrt(M)), Rr = Math.ceil(M / C); this._me = this._me || { A: [null, null], c: {} }; const E = this._me, old = E.A[slot]; if (old) { gl.deleteTexture(old.t); gl.deleteFramebuffer(old.f); }
+    const A = this._modeTex(C * w, Rr * h, gl.R32F), buf = new Float32Array(C * w * Rr * h); for (let k = 0; k < M; k++) { const cx = (k % C) * w, cy = ((k / C) | 0) * h; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) buf[(cy + y) * C * w + cx + x] = data[k * w * h + y * w + x]; }
+    gl.bindTexture(gl.TEXTURE_2D, A.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, C * w, Rr * h, gl.RED, gl.FLOAT, buf); gl.bindTexture(gl.TEXTURE_2D, null); A.M = M; A.C = C; A.ww = w; A.hh = h; E.A[slot] = A;
+    if (!E.F || E.F.w !== w || E.F.h !== h) { if (E.F) { gl.deleteTexture(E.F.t); gl.deleteFramebuffer(E.F.f); } E.F = this._modeTex(w, h, gl.RG32F); } return true; }
+  _modeC(name, M) { const E = this._me; let c = E.c[name]; if (!c || c.w !== M) { if (c) { this._gl.deleteTexture(c.t); this._gl.deleteFramebuffer(c.f); } c = E.c[name] = this._modeTex(M, 1, this._gl.RG32F); } return c; }
+  modeCSet(name, f32) { const gl = this._gl, M = f32.length / 2, c = this._modeC(name, M); gl.bindTexture(gl.TEXTURE_2D, c.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M, 1, gl.RG, gl.FLOAT, f32); gl.bindTexture(gl.TEXTURE_2D, null); }
+  modeCGet(name) { const gl = this._gl, c = this._me.c[name], o = new Float32Array(c.w * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, c.f); gl.readPixels(0, 0, c.w, 1, gl.RGBA, gl.FLOAT, o); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return o; }
+  modeCReadStart(name) { const gl = this._gl, c = this._me.c[name], n = c.w * 4, pbo = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, n * 4, gl.STREAM_READ); gl.bindFramebuffer(gl.FRAMEBUFFER, c.f); gl.readPixels(0, 0, c.w, 1, gl.RGBA, gl.FLOAT, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return { pbo, fence, n }; }
+  _modeRun(P, fbo, w, h, texs, uni) { const gl = this._gl, _sc = gl.isEnabled(gl.SCISSOR_TEST); if (_sc) gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, w, h); gl.useProgram(P.p); const names = ["u_a", "u_b", "u_c", "u_d", "u_e", "u_A"];
+    texs.forEach((t, j) => { if (!t) return; gl.activeTexture(gl.TEXTURE0 + j); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(P.ul(names[j]), j); }); uni(P.ul); gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0); if (_sc) gl.enable(gl.SCISSOR_TEST); }
+  modeNL(src, gam, is, gd, plain, slot = 0) { const E = this._me, A = E.A[slot], c = E.c[src]; const P = this._modeProg("nl", `void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 p = vec2(0.0); for (int k = 0; k < 4096; k++) { if (k >= u_M) break; p += cf(u_a, k) * phi(k, q.x, q.y); }
+  if (u_pl == 1) { o = vec4(p, 0.0, 1.0); return; } float I = dot(p, p), g = u_gam * I / (1.0 + I / u_is); vec2 t = g * p; o = vec4(-t.y + u_gd * t.x, t.x + u_gd * t.y, 0.0, 1.0); }`);
+    this._modeRun(P, E.F.f, A.ww, A.hh, [c.t, null, null, null, null, A.t], (ul) => { const gl = this._gl; gl.uniform1i(ul("u_M"), A.M); gl.uniform1i(ul("u_C"), A.C); gl.uniform1i(ul("u_w"), A.ww); gl.uniform1i(ul("u_h"), A.hh); gl.uniform1i(ul("u_pl"), plain ? 1 : 0); gl.uniform1f(ul("u_gam"), gam); gl.uniform1f(ul("u_is"), is); gl.uniform1f(ul("u_gd"), gd); }); }
+  modeProj(dst, slot = 0) { const E = this._me, A = E.A[slot], d = this._modeC(dst, A.M); const P = this._modeProg("pj", `void main() { int k = int(gl_FragCoord.x); vec2 s = vec2(0.0); for (int y = 0; y < 512; y++) { if (y >= u_h) break; for (int x = 0; x < 512; x++) { if (x >= u_w) break; s += phi(k, x, y) * texelFetch(u_a, ivec2(x, y), 0).xy; } } o = vec4(s, 0.0, 1.0); }`);
+    this._modeRun(P, d.f, A.M, 1, [E.F.t, null, null, null, null, A.t], (ul) => { const gl = this._gl; gl.uniform1i(ul("u_C"), A.C); gl.uniform1i(ul("u_w"), A.ww); gl.uniform1i(ul("u_h"), A.hh); }); }
+  modeLin(dst, srcs, coefs) { const E = this._me, M = E.c[srcs[0]].w, d = this._modeC(dst, M); const P = this._modeProg("lin", `void main() { int k = int(gl_FragCoord.x); vec2 s = u_s0 * cf(u_a, k); if (u_n > 1) s += u_s1 * cf(u_b, k); if (u_n > 2) s += u_s2 * cf(u_c, k); if (u_n > 3) s += u_s3 * cf(u_d, k); if (u_n > 4) s += u_s4 * cf(u_e, k); o = vec4(s, 0.0, 1.0); }`);
+    this._modeRun(P, d.f, M, 1, srcs.map((n) => E.c[n].t), (ul) => { const gl = this._gl; gl.uniform1i(ul("u_n"), srcs.length); ["u_s0", "u_s1", "u_s2", "u_s3", "u_s4"].forEach((n, j) => gl.uniform1f(ul(n), +coefs[j] || 0)); }); }
+  modePhase(dst, src, Ef32, dt, gd, mu, noise) { const E = this._me, M = E.c[src].w, d = this._modeC(dst, M); this.modeCSet("_E", Float32Array.from({ length: 2 * M }, (_, j) => (j & 1 ? 0 : Ef32[j >> 1]))); this.modeCSet("_N", noise || new Float32Array(2 * M));
+    const P = this._modeProg("ph", `void main() { int k = int(gl_FragCoord.x); vec2 c = cf(u_a, k); float e = cf(u_b, k).x, am = exp(u_gd * (e - u_mu) * u_dt), a = e * u_dt; vec2 r = am * vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)); o = vec4(r + cf(u_c, k), 0.0, 1.0); }`);
+    this._modeRun(P, d.f, M, 1, [E.c[src].t, E.c._E.t, E.c._N.t], (ul) => { const gl = this._gl; gl.uniform1f(ul("u_dt"), dt); gl.uniform1f(ul("u_gd"), gd); gl.uniform1f(ul("u_mu"), mu); }); }
+  modeCap(dst, src, e0) { const E = this._me, M = E.c[src].w, d = this._modeC(dst, M); const P = this._modeProg("cap", `void main() { int k = int(gl_FragCoord.x); float s = 0.0; for (int j = 0; j < 4096; j++) { if (j >= u_M) break; vec2 c = cf(u_a, j); s += dot(c, c); } o = vec4(cf(u_a, k) * (s > 0.0 ? sqrt(u_e0 / s) : 1.0), 0.0, 1.0); }`);
+    this._modeRun(P, d.f, M, 1, [E.c[src].t], (ul) => { const gl = this._gl; gl.uniform1i(ul("u_M"), M); gl.uniform1f(ul("u_e0"), e0); }); }
+  modeWriteEye(src, x0, y0, slot = 0) { const E = this._me, A = E.A[slot], c = E.c[src], gl = this._gl; const P = this._modeProg("we", `void main() { ivec2 q = ivec2(gl_FragCoord.xy); int x = q.x - u_x0, y = q.y - u_y0; if (x < 0 || y < 0 || x >= u_w || y >= u_h) { o = vec4(0.0, 0.0, 0.0, 1.0); return; } vec2 p = vec2(0.0); for (int k = 0; k < 4096; k++) { if (k >= u_M) break; p += cf(u_a, k) * phi(k, x, y); } o = vec4(p, 0.0, 1.0); }`);
+    const fbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA; this._modeRun(P, fbo, this._G, this._G, [c.t, null, null, null, null, A.t], (ul) => { gl.uniform1i(ul("u_M"), A.M); gl.uniform1i(ul("u_C"), A.C); gl.uniform1i(ul("u_w"), A.ww); gl.uniform1i(ul("u_h"), A.hh); gl.uniform1i(ul("u_x0"), x0); gl.uniform1i(ul("u_y0"), y0); }); this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A'; }
+  //   modeGram(sa, sb) — the overlaps S_ij = Σ_x A_i(x)·B_j(x) of two atlases (modeSet slots sa, sb; same window, K vectors each) — one pass, a K×K table read
+  //   back (K ≤ 256). For a Rayleigh–Ritz step whose vectors live on the GPU's window (optional, 2026-11-20; inert unless called).
+  modeGram(sa, sb) { const gl = this._gl, E = this._me, A = E.A[sa], B = E.A[sb], K = A.M; const P = this._modeProg("gram", `uniform sampler2D u_B; float psi(int k, int x, int y) { return texelFetch(u_B, ivec2((k % u_C) * u_w + x, (k / u_C) * u_h + y), 0).r; }
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); float s = 0.0; for (int y = 0; y < 512; y++) { if (y >= u_h) break; for (int x = 0; x < 512; x++) { if (x >= u_w) break; s += phi(q.x, x, y) * psi(q.y, x, y); } } o = vec4(s, 0.0, 0.0, 1.0); }`);
+    if (!E.Gm || E.Gm.w !== K) { if (E.Gm) { gl.deleteTexture(E.Gm.t); gl.deleteFramebuffer(E.Gm.f); } E.Gm = this._modeTex(K, K, gl.RGBA32F); }
+    this._modeRun(P, E.Gm.f, K, K, [null, null, null, null, null, A.t], (ul) => { gl.uniform1i(ul("u_C"), A.C); gl.uniform1i(ul("u_w"), A.ww); gl.uniform1i(ul("u_h"), A.hh); gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, B.t); gl.uniform1i(ul("u_B"), 6); });
+    const o = new Float32Array(K * K * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, E.Gm.f); gl.readPixels(0, 0, K, K, gl.RGBA, gl.FLOAT, o); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0); const S = new Float64Array(K * K); for (let j = 0; j < K * K; j++) S[j] = o[4 * j]; return S; }   /* (S[j·K + i] = Σ A_i·B_j: i the A vector — the table's x, j the B vector — its y) */
+  //   modeFromEye(x0, y0) — the current eye's window (x0, y0, the atlas's w×h) into the mode engine's window texture, for modeProj: a field that other passes
+  //   changed, folded back onto the modes (optional, 2026-11-20; inert unless called).
+  modeFromEye(x0, y0, slot = 0) { const E = this._me, A = E.A[slot], src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB; const P = this._modeProg("fe", `void main() { ivec2 q = ivec2(gl_FragCoord.xy); o = vec4(texelFetch(u_a, ivec2(q.x + u_x0, q.y + u_y0), 0).xy, 0.0, 1.0); }`);
+    this._modeRun(P, E.F.f, A.ww, A.hh, [src], (ul) => { const gl = this._gl; gl.uniform1i(ul("u_x0"), x0); gl.uniform1i(ul("u_y0"), y0); }); }
+  //   THE BIORTHOGONAL FRAME (optional, 2026-11-20; inert unless called): makeRGTex(f32 2N) — a complex per-texel table. applyEyeMetricKC(gTex, dir) — in the
+  //   eye's k-space, with a COMPLEX γ per mode (RG): dir > 0: ψ_m(k) = A·ψ̂(k) + B·conj ψ̂(−k), A = (1 + γ)/2, B = (1 − γ)/2; dir < 0: the inverse,
+  //   ψ̂(k) = (A·ψ_m(k) − B·conj ψ_m(−k))/γ (λ(−k) = conj λ(k) ⇒ γ(−k) = conj γ(k)). applyEyeMulTexC(tex) — ψ ← ψ·tex (complex per texel).
+  makeRGTex(f32) { const gl = this._gl, G = this._G, t = this._makeRGF32Tex(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RG, gl.FLOAT, f32); gl.bindTexture(gl.TEXTURE_2D, null); return t; }
+  applyEyeMetricKC(gTex, dir) { if (!gTex) return; const gl = this._gl, G = this._G;
+    if (!this._progMetKC) { this._progMetKC = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_hat, u_g; uniform float u_s; uniform int u_G; out vec4 o;
+vec2 cm(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec2 cd(vec2 a, vec2 b) { float d = dot(b, b); return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / max(d, 1e-30); }
+void main() { ivec2 q = ivec2(gl_FragCoord.xy), m = ivec2((u_G - q.x) % u_G, (u_G - q.y) % u_G); vec2 h = texelFetch(u_hat, q, 0).xy, hm = vec2(texelFetch(u_hat, m, 0).x, -texelFetch(u_hat, m, 0).y), g = texelFetch(u_g, q, 0).xy;
+  vec2 A = 0.5 * vec2(1.0 + g.x, g.y), B = 0.5 * vec2(1.0 - g.x, -g.y);
+  o = vec4(u_s > 0.0 ? cm(A, h) + cm(B, hm) : cd(cm(A, h) - cm(B, hm), g), 0.0, 1.0); }`);
+      const ul = (n) => gl.getUniformLocation(this._progMetKC, n); this._uMetKC = { hat: ul('u_hat'), g: ul('u_g'), s: ul('u_s'), G: ul('u_G') }; }
+    const u = this._uMetKC; this._scB(); this._eyePass(this._progMetKC, [gTex], () => { gl.uniform1i(u.hat, 0); gl.uniform1i(u.g, 1); gl.uniform1f(u.s, +dir); gl.uniform1i(u.G, G); }); this._scE(); }
+  applyEyeMulTexC(tex) { if (!tex) return; const gl = this._gl;
+    if (!this._progMulC) { this._progMulC = this._compileStep(`#version 300 es
+precision highp float;
+uniform sampler2D u_psi, u_t; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 v = texelFetch(u_psi, q, 0).xy, m = texelFetch(u_t, q, 0).xy; o = vec4(v.x * m.x - v.y * m.y, v.x * m.y + v.y * m.x, 0.0, 1.0); }`);
+      const ul = (n) => gl.getUniformLocation(this._progMulC, n); this._uMulC = { psi: ul('u_psi'), t: ul('u_t') }; }
+    const u = this._uMulC; this._scB(); this._eyePass(this._progMulC, [tex], () => { gl.uniform1i(u.psi, 0); gl.uniform1i(u.t, 1); }); this._scE(); }
+  //   modeMatSet(f32 M·M) / modeLzStep(dst, src, a) — a real M×M matrix A in the mode engine, and dst = src + a·(−i)·A·src on the coefficients (the co-rotating
+  //   bath's L_z term in a basis of real modes: L_mn = −i·A_mn, A antisymmetric) — optional, 2026-11-20; inert unless called.
+  modeMatSet(f32) { const gl = this._gl, E = this._me, M = Math.round(Math.sqrt(f32.length)); if (!E.Mt || E.Mt.w !== M) { if (E.Mt) { gl.deleteTexture(E.Mt.t); gl.deleteFramebuffer(E.Mt.f); } E.Mt = this._modeTex(M, M, gl.R32F); } gl.bindTexture(gl.TEXTURE_2D, E.Mt.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M, M, gl.RED, gl.FLOAT, f32); gl.bindTexture(gl.TEXTURE_2D, null); }
+  modeLzStep(dst, src, a) { const E = this._me, M = E.c[src].w, d = this._modeC(dst, M); const P = this._modeProg("lz", `void main() { int k = int(gl_FragCoord.x); vec2 s = vec2(0.0); for (int j = 0; j < 4096; j++) { if (j >= u_M) break; s += texelFetch(u_b, ivec2(j, k), 0).r * cf(u_a, j); } o = vec4(cf(u_a, k) + u_s0 * vec2(s.y, -s.x), 0.0, 1.0); }`);
+    this._modeRun(P, d.f, M, 1, [E.c[src].t, E.Mt.t], (ul) => { const gl = this._gl; gl.uniform1i(ul("u_M"), M); gl.uniform1f(ul("u_s0"), a); }); }
+  momLogStart(k0, n) { const gl = this._gl, P = this._pml; if (!P) return null; const pbo = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, n * 2 * 16, gl.STREAM_READ);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, P.lF); gl.readPixels(k0 | 0, 0, n | 0, 2, gl.RGBA, gl.FLOAT, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return { pbo, fence, n: n * 2 * 4 }; }
   pairLogFinish(h) { const gl = this._gl, o = new Float32Array(h.n); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, h.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, o); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.readEyePsiDrop(h); return o; }
   //   applyEyeBath(sig, seed, slot, step) — ψ += sig·(ξ_r + i·ξ_i), ξ ~ N(0, 1) per cell from a uint hash of (seed, slot, step, cell) + Box–Muller:
   //   a REPLICATED Langevin force (the same draw on every peer and every replay of that step). Inert unless called.
@@ -7029,6 +7486,22 @@ uniform sampler2D u_psi;
 uniform sampler2D u_k;
 out vec4 fragColor;
 void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 v = texelFetch(u_psi, c, 0).xy; float k = texelFetch(u_k, c, 0).x; fragColor = vec4(v * k, 0.0, 1.0); }`;
+const GLSL_MED_COMB = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_c, u_n, u_L; uniform float u_s2, u_a; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 c = texelFetch(u_c, q, 0).xy, n = texelFetch(u_n, q, 0).xy; float m = 1.0 + u_s2 * max(0.0, texelFetch(u_L, q, 0).x), E = u_a < 0.0 ? 0.0 : exp(-m * u_a); o = vec4(c * E + n * (1.0 - E) / m, 0.0, 1.0); }`;
+const GLSL_MED_RE = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; out vec4 o;
+void main() { o = vec4(texelFetch(u_x, ivec2(gl_FragCoord.xy), 0).x, 0.0, 0.0, 1.0); }`;
+const GLSL_SLOT_RE = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_c; uniform float u_g, u_s; uniform int u_amp; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 z = texelFetch(u_x, q, 0).xy; float f = texelFetch(u_c, q, 0).x; if (u_amp == 1) { o = vec4(z * exp(u_g * f * u_s), 0.0, 1.0); return; } float ph = u_g * f * u_s, cs = cos(ph), sn = sin(ph); o = vec4(z.x * cs - z.y * sn, z.x * sn + z.y * cs, 0.0, 1.0); }`;
+const GLSL_NL_AMP_V = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_psi, u_v; uniform float u_g, u_s; out vec4 o;
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec2 psi = texelFetch(u_psi, c, 0).xy; float V = max(0.0, texelFetch(u_v, c, 0).x); o = vec4(psi * exp(-u_g * V * u_s), 0.0, 1.0); }`;
 const GLSL_NL_SPM_V = /* glsl */`#version 300 es
 precision highp float;
 uniform sampler2D u_psi;
@@ -8019,6 +8492,23 @@ void main() { float dmx = 0.0; for (int j = 0; j < u_NP * u_NP; j++) dmx = max(d
     if (v.z >= 0.05 * dmx && v.y >= 0.6 && v.x > 0.0) { sl += w * log2(v.x / ref); sw += w; } else sb += w; }
   if (sd < 0.05 * dmx) { o = vec4(0.08, 0.094, 0.118, 0.55); return; } if (sw < 0.5 * (sw + sb)) { o = vec4(0.43, 0.46, 0.5, 0.6); return; }
   float t = clamp((sl / sw) / 1.5, -1.0, 1.0), w = 1.0 - abs(t); o = t >= 0.0 ? vec4(1.0, (90.0 + 165.0 * w) / 255.0, (90.0 + 165.0 * w) / 255.0, 0.62) : vec4((90.0 + 165.0 * w) / 255.0, (150.0 + 105.0 * w) / 255.0, 1.0, 0.62); }`;
+const GLSL_HUTCH = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G, u_K; uniform vec4 u_inv[16]; uniform vec2 u_t[16]; in vec2 v_uv; out vec4 o;
+vec2 at(ivec2 q) { return texelFetch(u_x, q, 0).xy; }
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 x = vec2(q), s = vec2(0.0); float g1 = float(u_G - 1);
+  for (int k = 0; k < 16; k++) { if (k >= u_K) break; vec2 u = x - u_t[k]; vec4 A = u_inv[k]; vec2 y = vec2(A.x * u.x + A.y * u.y, A.z * u.x + A.w * u.y);
+    if (y.x < 0.0 || y.y < 0.0 || y.x > g1 || y.y > g1) continue; ivec2 i0 = ivec2(min(floor(y), vec2(g1 - 1.0))); vec2 f = y - vec2(i0);
+    s += (1.0 - f.x) * (1.0 - f.y) * at(i0) + f.x * (1.0 - f.y) * at(i0 + ivec2(1, 0)) + (1.0 - f.x) * f.y * at(i0 + ivec2(0, 1)) + f.x * f.y * at(i0 + ivec2(1, 1)); }
+  o = vec4(s, 0.0, 1.0); }`;
+const GLSL_STIM_GAIN = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform float u_g, u_nb, u_k, u_dt; in vec2 v_uv; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 z = texelFetch(u_x, q, 0).xy; float n = dot(z, z), r = u_g * n * (1.0 - n / u_nb) - u_k; o = vec4(z * exp(0.5 * r * u_dt), 0.0, 1.0); }`;
+const GLSL_STIR_AMP = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G; uniform vec2 u_c; uniform float u_w, u_s; in vec2 v_uv; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 z = texelFetch(u_x, q, 0).xy, d = vec2(q) - u_c; d -= float(u_G) * floor(d / float(u_G) + 0.5); o = vec4(z * exp(-u_s * exp(-dot(d, d) / (u_w * u_w))), 0.0, 1.0); }`;
 const GLSL_STIR = /* glsl */`#version 300 es
 precision highp float;
 uniform sampler2D u_x; uniform int u_G; uniform vec2 u_c; uniform float u_w, u_phi; in vec2 v_uv; out vec4 o;

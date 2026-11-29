@@ -18,6 +18,10 @@ It replaces the Krestianstvo VM with a fundamentally different approach to time,
 
 > Live demo: https://wavefront.krestianstvo.org 
 
+### UPDATE 11/2026
+
+*The recent update includes*: Bose-Einstein condensate, fermionic condensate, particle-hole duality, native medium BdG, laser-based atomic clock. [**Read details**](/doc/bose–einstein-condensates.md)
+
 ### UPDATE 10/2026
 
 *The recent update includes*: coherent sheaves, clock instanton tunnelling, quantum phase slip, qubit circuits, spectrometer, twin physical unclonable hash function, fractional Fourier lens, multiverse. [**Read details**](/doc/abstract-holographic-computer-sheaves.md)
