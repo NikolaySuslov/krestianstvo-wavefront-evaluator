@@ -699,7 +699,68 @@ export function makeTdhfb(o) {
 //   The two lowest levels ±ε₀ are ONE fermion made of two Majoranas: γ_θ = e^{iθ}ψ + e^{−iθ}Cψ is its own conjugate for every θ; θ chosen to put γ_a on core 1, γ_b = θ + π/2.
 //   wave 's' — the reference: spin-singlet on (c_k↑, c_k↓†), D_ab = Δ̃(k_a + k_b): the vortex cores' CdGM levels, no zero mode. Also the uniform gap's CHERN number over the
 //   medium's whole zone (Fukui–Hatsugai links): μ above the band's bottom ε(0) = 0 → |C| = 1 (weak pairing, a Majorana per odd vortex), below → 0 (strong, trivial)
-const _majSetup = ({ E, Gm, Gs = null, mu = 0.5, D0 = 0.15, xc = null, W = null, Wd = null, wave = "p", rw = null, dTab = null, d = 12 }) => {
+//   Pure-JS in-place 2D FFT (fast radix-2 Cooley-Tukey for power-of-2 Gs; exact separable DFT fallback otherwise).
+//   Convention: inv=false -> sum_x f(x) exp(-2*pi*i*k*x/Gs); inv=true -> (1/Gs^2) sum_k F(k) exp(+2*pi*i*k*x/Gs).
+const _dftCache = new Map();
+const _fft2d = (re, im, Gs, inv = false) => {
+  const isPow2 = Gs > 0 && (Gs & (Gs - 1)) === 0;
+  const sgn = inv ? 1 : -1;
+  if (isPow2) {
+    const fft1d = (r, i, off, stride) => {
+      for (let a = 1, b = 0; a < Gs; a++) {
+        let bit = Gs >> 1;
+        for (; b & bit; bit >>= 1) b ^= bit;
+        b ^= bit;
+        if (a < b) {
+          const ia = off + a * stride, ib = off + b * stride;
+          let t = r[ia]; r[ia] = r[ib]; r[ib] = t;
+          t = i[ia]; i[ia] = i[ib]; i[ib] = t;
+        }
+      }
+      for (let len = 2; len <= Gs; len <<= 1) {
+        const ang = sgn * 2 * Math.PI / len, wr0 = Math.cos(ang), wi0 = Math.sin(ang), half = len >> 1;
+        for (let a = 0; a < Gs; a += len) {
+          let wr = 1, wi = 0;
+          for (let j = 0; j < half; j++) {
+            const p = off + (a + j) * stride, q = off + (a + j + half) * stride;
+            const vr = r[q] * wr - i[q] * wi, vi = r[q] * wi + i[q] * wr;
+            r[q] = r[p] - vr; i[q] = i[p] - vi;
+            r[p] += vr; i[p] += vi;
+            const nw = wr * wr0 - wi * wi0; wi = wr * wi0 + wi * wr0; wr = nw;
+          }
+        }
+      }
+    };
+    for (let y = 0; y < Gs; y++) fft1d(re, im, y * Gs, 1);
+    for (let x = 0; x < Gs; x++) fft1d(re, im, x, Gs);
+  } else {
+    let tab = _dftCache.get(Gs);
+    if (!tab) {
+      const TP = 2 * Math.PI;
+      tab = {
+        cs: Float64Array.from({ length: Gs }, (_, j) => Math.cos(TP * j / Gs)),
+        sn: Float64Array.from({ length: Gs }, (_, j) => Math.sin(TP * j / Gs)),
+        tr: new Float64Array(Gs * Gs),
+        ti: new Float64Array(Gs * Gs),
+      };
+      _dftCache.set(Gs, tab);
+    }
+    const { cs, sn, tr, ti } = tab;
+    for (let y = 0; y < Gs; y++) for (let m = 0; m < Gs; m++) {
+      let sr = 0, si = 0;
+      for (let x = 0; x < Gs; x++) { const j = (m * x) % Gs, a = re[y * Gs + x], b = im[y * Gs + x], s = sgn * sn[j]; sr += a * cs[j] - b * s; si += a * s + b * cs[j]; }
+      tr[y * Gs + m] = sr; ti[y * Gs + m] = si;
+    }
+    for (let m = 0; m < Gs; m++) for (let n = 0; n < Gs; n++) {
+      let sr = 0, si = 0;
+      for (let y = 0; y < Gs; y++) { const j = (n * y) % Gs, a = tr[y * Gs + m], b = ti[y * Gs + m], s = sgn * sn[j]; sr += a * cs[j] - b * s; si += a * s + b * cs[j]; }
+      re[n * Gs + m] = sr; im[n * Gs + m] = si;
+    }
+  }
+  if (inv) { const sc = 1 / (Gs * Gs); for (let c = 0; c < Gs * Gs; c++) { re[c] *= sc; im[c] *= sc; } }
+};
+
+const _majSetup = ({ E, Gm, Gs = null, mu = 0.5, D0 = 0.15, xc = null, W = null, Wd = null, wave = "p", rw = null, dTab = null, d = 12, Vtrap = null }) => {
   if (!Gs) { Gs = Gm; while (Gs > 40 && Gs % 2 === 0) Gs >>= 1; } const sMul = Gm / Gs, N = Gs * Gs, TP = 2 * Math.PI, sgn = (m, n) => ((m % n) + n) % n;
   const Em = (mx, my) => E[sgn(my, Gm) * Gm + sgn(mx, Gm)], hk = TP / Gm;
   const vel = (mx, my) => [(Em(mx + 1, my) - Em(mx - 1, my)) / (2 * hk), (Em(mx, my + 1) - Em(mx, my - 1)) / (2 * hk)];   /* (the band's own slope, one table spacing) */
@@ -709,28 +770,191 @@ const _majSetup = ({ E, Gm, Gs = null, mu = 0.5, D0 = 0.15, xc = null, W = null,
   const xi = vF / D0; xc = xc ?? xi; rw = rw ?? Math.max(2, xi); W = W ?? Math.max(Math.abs(mu), 6 * D0);
   const c0 = Gs / 2, cx = c0 + 0.5, cy = c0 + 0.5, mi = (a) => a - Gs * Math.round(a / Gs), q = Math.exp(-Math.PI);
   const th1 = (wr, wi) => { let sr = 0, si = 0; for (let n = 0; n < 8; n++) { const a = (2 * n + 1) * wr, b = (2 * n + 1) * wi, c = (n % 2 ? -2 : 2) * Math.pow(q, (n + 0.5) ** 2); sr += c * Math.sin(a) * Math.cosh(b); si += c * Math.cos(a) * Math.sinh(b); } return [sr, si]; };
-  //   the pair field of a dipole of separation d at angle φ about the cell centre (cx, cy): winding +1 at core 1, −1 at core 2, single-valued on the torus —
-  //   θ = arg ϑ₁(w − w₁) − arg ϑ₁(w − w₂) − 2·Re(w₁ − w₂)·Im w/π, w = π(x + iy)/Gs (τ = i: the ratio is π-periodic, and the counter-flow cancels its iπ quasi-period)
   const pos = (dd, phi) => [[cx - (dd / 2) * Math.cos(phi), cy - (dd / 2) * Math.sin(phi)], [cx + (dd / 2) * Math.cos(phi), cy + (dd / 2) * Math.sin(phi)]];
   const pairField = (dd, phi) => { const Dr = new Float64Array(N), Di = new Float64Array(N); if (!(dd > 0)) { Dr.fill(D0); return [Dr, Di]; } const [[x1, y1], [x2, y2]] = pos(dd, phi), w1r = Math.PI * (x1 - cx) / Gs, w1i = Math.PI * (y1 - cy) / Gs, w2r = Math.PI * (x2 - cx) / Gs, w2i = Math.PI * (y2 - cy) / Gs;
     for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) { const c = y * Gs + x, r1 = Math.hypot(mi(x - x1), mi(y - y1)), r2 = Math.hypot(mi(x - x2), mi(y - y2)), A = D0 * Math.tanh(r1 / xc) * Math.tanh(r2 / xc), wr = Math.PI * mi(x - cx) / Gs, wi = Math.PI * mi(y - cy) / Gs;
       const [ar, ai] = th1(wr - w1r, wi - w1i), [br, bi] = th1(wr - w2r, wi - w2i), ph = Math.atan2(ai * br - ar * bi, ar * br + ai * bi) - 2 * (w1r - w2r) * wi / Math.PI; Dr[c] = A * Math.cos(ph); Di[c] = A * Math.sin(ph); } return [Dr, Di]; };
-  const pairFine = (dd, phi, Gf) => { const sc = Gs / Gf, out = new Float32Array(2 * Gf * Gf); const [[x1, y1], [x2, y2]] = pos(dd, phi), w1r = Math.PI * (x1 - cx) / Gs, w1i = Math.PI * (y1 - cy) / Gs, w2r = Math.PI * (x2 - cx) / Gs, w2i = Math.PI * (y2 - cy) / Gs;   /* (the same field at the display grid's points: x_s = x·Gs/Gf) */
-    for (let y = 0; y < Gf; y++) for (let x = 0; x < Gf; x++) { const X = x * sc, Y = y * sc, c = y * Gf + x;   /* (x_s = x·Gs/Gf — the same points the modes' e^{2πi·m·x/Gf} sample) */ if (!(dd > 0)) { out[2 * c] = D0; continue; } const r1 = Math.hypot(mi(X - x1), mi(Y - y1)), r2 = Math.hypot(mi(X - x2), mi(Y - y2)), A = D0 * Math.tanh(r1 / xc) * Math.tanh(r2 / xc), wr = Math.PI * mi(X - cx) / Gs, wi = Math.PI * mi(Y - cy) / Gs;
+  const pairFine = (dd, phi, Gf) => { const sc = Gs / Gf, out = new Float32Array(2 * Gf * Gf); const [[x1, y1], [x2, y2]] = pos(dd, phi), w1r = Math.PI * (x1 - cx) / Gs, w1i = Math.PI * (y1 - cy) / Gs, w2r = Math.PI * (x2 - cx) / Gs, w2i = Math.PI * (y2 - cy) / Gs;
+    for (let y = 0; y < Gf; y++) for (let x = 0; x < Gf; x++) { const X = x * sc, Y = y * sc, c = y * Gf + x; if (!(dd > 0)) { out[2 * c] = D0; continue; } const r1 = Math.hypot(mi(X - x1), mi(Y - y1)), r2 = Math.hypot(mi(X - x2), mi(Y - y2)), A = D0 * Math.tanh(r1 / xc) * Math.tanh(r2 / xc), wr = Math.PI * mi(X - cx) / Gs, wi = Math.PI * mi(Y - cy) / Gs;
       const [ar, ai] = th1(wr - w1r, wi - w1i), [br, bi] = th1(wr - w2r, wi - w2i), ph = Math.atan2(ai * br - ar * bi, ar * br + ai * bi) - 2 * (w1r - w2r) * wi / Math.PI; out[2 * c] = A * Math.cos(ph); out[2 * c + 1] = A * Math.sin(ph); } return out; };
+  const pairFieldCores = (cores) => { const Dr = new Float64Array(N), Di = new Float64Array(N); if (!cores || !cores.length) { Dr.fill(D0); return [Dr, Di]; }
+    const nc = cores.length, xs = new Float64Array(nc), ys = new Float64Array(nc), wrs = new Float64Array(nc), wis = new Float64Array(nc), ss = new Int8Array(nc); let swr = 0;
+    for (let a = 0; a < nc; a++) { xs[a] = cores[a][0]; ys[a] = cores[a][1]; ss[a] = cores[a][2] >= 0 ? 1 : -1; wrs[a] = Math.PI * (xs[a] - cx) / Gs; wis[a] = Math.PI * (ys[a] - cy) / Gs; swr += ss[a] * wrs[a]; }
+    for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) { const c = y * Gs + x, wr = Math.PI * mi(x - cx) / Gs, wi = Math.PI * mi(y - cy) / Gs; let A = D0, pr = 1, pi = 0, mr = 1, mi2 = 0;
+      for (let a = 0; a < nc; a++) { A *= Math.tanh(Math.hypot(mi(x - xs[a]), mi(y - ys[a])) / xc); const [tr, ti] = th1(wr - wrs[a], wi - wis[a]);
+        if (ss[a] > 0) { const nr = pr * tr - pi * ti; pi = pr * ti + pi * tr; pr = nr; } else { const nr = mr * tr - mi2 * ti; mi2 = mr * ti + mi2 * tr; mr = nr; } }
+      const ph = Math.atan2(pi * mr - pr * mi2, pr * mr + pi * mi2) - 2 * swr * wi / Math.PI; Dr[c] = A * Math.cos(ph); Di[c] = A * Math.sin(ph); } return [Dr, Di]; };
+  const pairFieldBowl = (cores, Rtf) => {
+    //   Flat-bottom bowl-confined same-sign vortices (no antivortices, no torus branch cut inside condensate):
+    //   Exact Thomas-Fermi envelope sqrt(max(0, 1 - v_bowl(r))) matching the shared medium bowl potential v_bowl(r)
+    const Dr = new Float64Array(N), Di = new Float64Array(N), ww = Math.max(0.9, 0.0375 * Gs), vCap = 3.0;
+    for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) {
+      const c = y * Gs + x, r = Math.hypot(mi(x - cx), mi(y - cy));
+      const vb = 0.5 * vCap * (1 + Math.tanh((r - Rtf) / ww));
+      const env = Math.sqrt(Math.max(0, 1 - vb));
+      if (env <= 0) continue;
+      let A = D0 * env, ph = 0;
+      for (let a = 0; a < cores.length; a++) {
+        const dx = mi(x - cores[a][0]), dy = mi(y - cores[a][1]), s = cores[a][2] >= 0 ? 1 : -1;
+        A *= Math.tanh(Math.hypot(dx, dy) / xc);
+        ph += s * Math.atan2(dy, dx);
+      }
+      Dr[c] = A * Math.cos(ph); Di[c] = A * Math.sin(ph);
+    }
+    return [Dr, Di];
+  };
+  const pairFineCores = (cores, Gf) => { const sc = Gs / Gf, out = new Float32Array(2 * Gf * Gf); if (!cores || !cores.length) { for (let c = 0; c < Gf * Gf; c++) out[2 * c] = D0; return out; }
+    const nc = cores.length, xs = new Float64Array(nc), ys = new Float64Array(nc), wrs = new Float64Array(nc), wis = new Float64Array(nc), ss = new Int8Array(nc); let swr = 0;
+    for (let a = 0; a < nc; a++) { xs[a] = cores[a][0]; ys[a] = cores[a][1]; ss[a] = cores[a][2] >= 0 ? 1 : -1; wrs[a] = Math.PI * (xs[a] - cx) / Gs; wis[a] = Math.PI * (ys[a] - cy) / Gs; swr += ss[a] * wrs[a]; }
+    for (let y = 0; y < Gf; y++) for (let x = 0; x < Gf; x++) { const X = x * sc, Y = y * sc, c = y * Gf + x, wr = Math.PI * mi(X - cx) / Gs, wi = Math.PI * mi(Y - cy) / Gs; let A = D0, pr = 1, pi = 0, mr = 1, mi2 = 0;
+      for (let a = 0; a < nc; a++) { A *= Math.tanh(Math.hypot(mi(X - xs[a]), mi(Y - ys[a])) / xc); const [tr, ti] = th1(wr - wrs[a], wi - wis[a]);
+        if (ss[a] > 0) { const nr = pr * tr - pi * ti; pi = pr * ti + pi * tr; pr = nr; } else { const nr = mr * tr - mi2 * ti; mi2 = mr * ti + mi2 * tr; mr = nr; } }
+      const ph = Math.atan2(pi * mr - pr * mi2, pr * mr + pi * mi2) - 2 * swr * wi / Math.PI; out[2 * c] = A * Math.cos(ph); out[2 * c + 1] = A * Math.sin(ph); } return out; };
   const cs = Float64Array.from({ length: Gs }, (_, j) => Math.cos(TP * j / Gs)), sn = Float64Array.from({ length: Gs }, (_, j) => Math.sin(TP * j / Gs)), Tr = new Float64Array(N), Ti = new Float64Array(N);
-  const fourier = (Dr, Di) => { const Fr = new Float64Array(N), Fi = new Float64Array(N);   /* Δ̃(Q) = (1/N)Σ_x Δ(x) e^{−iQ·x} (separable) */
+  const fourier = (Dr, Di) => { const Fr = new Float64Array(N), Fi = new Float64Array(N);
     for (let y = 0; y < Gs; y++) for (let m = 0; m < Gs; m++) { let sr = 0, si = 0; for (let x = 0; x < Gs; x++) { const j = (m * x) % Gs, a = Dr[y * Gs + x], b = Di[y * Gs + x]; sr += a * cs[j] + b * sn[j]; si += b * cs[j] - a * sn[j]; } Tr[y * Gs + m] = sr; Ti[y * Gs + m] = si; }
     for (let m = 0; m < Gs; m++) for (let n = 0; n < Gs; n++) { let sr = 0, si = 0; for (let y = 0; y < Gs; y++) { const j = (n * y) % Gs, a = Tr[y * Gs + m], b = Ti[y * Gs + m]; sr += a * cs[j] + b * sn[j]; si += b * cs[j] - a * sn[j]; } Fr[n * Gs + m] = sr / N; Fi[n * Gs + m] = si / N; } return [Fr, Fi]; };
   const B = []; for (let my = -Gs / 2; my < Gs / 2; my++) for (let mx = -Gs / 2; mx < Gs / 2; mx++) { const e = Em(mx * sMul, my * sMul); if (e - mu < W && (Wd == null || e - mu > -Wd)) B.push({ mx, my, xi: e - mu, d: dOf(mx * sMul, my * sMul) }); }
   const M = B.length, n = 2 * M, Qi = new Int32Array(M * M), P = new Float64Array(2 * M * M); for (let a = 0; a < M; a++) for (let b = 0; b < M; b++) { Qi[a * M + b] = sgn(B[a].my + B[b].my, Gs) * Gs + sgn(B[a].mx + B[b].mx, Gs); P[2 * (a * M + b)] = wave === "s" ? 1 : 0.5 * (B[a].d[0] - B[b].d[0]); P[2 * (a * M + b) + 1] = wave === "s" ? 0 : 0.5 * (B[a].d[1] - B[b].d[1]); }
-  const Dmat = (Dr, Di) => { const [Fr, Fi] = fourier(Dr, Di), Dr2 = new Float64Array(M * M), Di2 = new Float64Array(M * M); for (let ab = 0; ab < M * M; ab++) { const Q = Qi[ab], fr = Fr[Q], fi = Fi[Q], pr = P[2 * ab], pi = P[2 * ab + 1]; Dr2[ab] = fr * pr - fi * pi; Di2[ab] = fr * pi + fi * pr; } return [Dr2, Di2]; };   /* D_ab = ½Δ̃(k_a + k_b)(d_a − d_b) (p) · Δ̃(k_a + k_b) (s) */
-  const hamOf = (Dr, Di) => { const [Pr, Pi] = Dmat(Dr, Di), Hr = new Float64Array(n * n), Hi = new Float64Array(n * n); for (let a = 0; a < M; a++) { Hr[a * n + a] = B[a].xi; Hr[(M + a) * n + M + a] = -B[a].xi; for (let b = 0; b < M; b++) { const gr = Pr[a * M + b], gi = Pi[a * M + b]; Hr[a * n + M + b] = gr; Hi[a * n + M + b] = gi; Hr[(M + b) * n + a] = gr; Hi[(M + b) * n + a] = -gi; } } return [Hr, Hi]; };
-  //   H·v on (c_k, c_k†) amplitudes straight from D (no dense H): [ξu + Dv, D†u − ξv]
+  let vTrap = Vtrap && Vtrap.length === N ? Float64Array.from(Vtrap) : null;
+  let vTrapFr = null, vTrapFi = null, Qdiff = null;
+  const _syncVtrap = () => {
+    if (vTrap) {
+      const [vr, vi] = fourier(vTrap, new Float64Array(N));
+      vTrapFr = vr; vTrapFi = vi;
+      if (!Qdiff) {
+        Qdiff = new Int32Array(M * M);
+        for (let a = 0; a < M; a++) for (let b = 0; b < M; b++) Qdiff[a * M + b] = sgn(B[a].my - B[b].my, Gs) * Gs + sgn(B[a].mx - B[b].mx, Gs);
+      }
+    } else {
+      vTrapFr = null; vTrapFi = null;
+    }
+  };
+  _syncVtrap();
+  const Dmat = (Dr, Di) => { const [Fr, Fi] = fourier(Dr, Di), Dr2 = new Float64Array(M * M), Di2 = new Float64Array(M * M); for (let ab = 0; ab < M * M; ab++) { const Q = Qi[ab], fr = Fr[Q], fi = Fi[Q], pr = P[2 * ab], pi = P[2 * ab + 1]; Dr2[ab] = fr * pr - fi * pi; Di2[ab] = fr * pi + fi * pr; } return [Dr2, Di2]; };
+  const hamOf = (Dr, Di) => { const [Pr, Pi] = Dmat(Dr, Di), Hr = new Float64Array(n * n), Hi = new Float64Array(n * n); for (let a = 0; a < M; a++) { Hr[a * n + a] = B[a].xi; Hr[(M + a) * n + M + a] = -B[a].xi; for (let b = 0; b < M; b++) { const gr = Pr[a * M + b], gi = Pi[a * M + b]; Hr[a * n + M + b] = gr; Hi[a * n + M + b] = gi; Hr[(M + b) * n + a] = gr; Hi[(M + b) * n + a] = -gi; if (vTrapFr) { const qd = Qdiff[a * M + b], vr = vTrapFr[qd], vi = vTrapFi[qd]; Hr[a * n + b] += vr; Hi[a * n + b] += vi; Hr[(M + a) * n + M + b] -= vr; Hi[(M + a) * n + M + b] += vi; } } } return [Hr, Hi]; };
   const applyOf = (Dr, Di) => { const [Pr, Pi] = Dmat(Dr, Di); return (vr, vi, or, oi) => { for (let a = 0; a < M; a++) { let sr = B[a].xi * vr[a], si = B[a].xi * vi[a], tr = -B[a].xi * vr[M + a], ti = -B[a].xi * vi[M + a]; const ra = a * M;
-      for (let b = 0; b < M; b++) { const gr = Pr[ra + b], gi = Pi[ra + b], xr = vr[M + b], xi2 = vi[M + b]; sr += gr * xr - gi * xi2; si += gr * xi2 + gi * xr; const hr = Pr[b * M + a], hi = -Pi[b * M + a], yr = vr[b], yi = vi[b]; tr += hr * yr - hi * yi; ti += hr * yi + hi * yr; } or[a] = sr; oi[a] = si; or[M + a] = tr; oi[M + a] = ti; } }; };
+      for (let b = 0; b < M; b++) { const gr = Pr[ra + b], gi = Pi[ra + b], xr = vr[M + b], xi2 = vi[M + b]; sr += gr * xr - gi * xi2; si += gr * xi2 + gi * xr; const hr = Pr[b * M + a], hi = -Pi[b * M + a], yr = vr[b], yi = vi[b]; tr += hr * yr - hi * yi; ti += hr * yi + hi * yr;
+        if (vTrapFr) { const qd = Qdiff[ra + b], vtr = vTrapFr[qd], vti = vTrapFi[qd]; sr += vtr * yr - vti * yi; si += vtr * yi + vti * yr; tr += -vtr * xr - vti * xi2; ti += -vtr * xi2 + vti * xr; } } or[a] = sr; oi[a] = si; or[M + a] = tr; oi[M + a] = ti; } }; };
+  const kIdx = new Int32Array(M), dGridR = new Float64Array(N), dGridI = new Float64Array(N), maskGrid = new Uint8Array(N);
+  for (let a = 0; a < M; a++) {
+    const qk = sgn(B[a].my, Gs) * Gs + sgn(B[a].mx, Gs);
+    kIdx[a] = qk; maskGrid[qk] = 1; dGridR[qk] = B[a].d[0]; dGridI[qk] = B[a].d[1];
+  }
+  const _fbA = new Float64Array(N), _fbB = new Float64Array(N), _fbC = new Float64Array(N), _fbD = new Float64Array(N), _fbE = new Float64Array(N), _fbF = new Float64Array(N);
+  const isPow2Gs = Gs > 0 && (Gs & (Gs - 1)) === 0;
+  const applyFftOf = (Dr, Di, cReal = false) => {
+    if (!isPow2Gs) return applyOf(Dr, Di);
+    const drC = Float64Array.from(Dr), diC = Float64Array.from(Di), invN = 1 / N;
+    return (vr, vi, or, oi, cSign = 1) => {
+      if (cReal && wave !== "s") {
+        _fbA.fill(0); _fbB.fill(0);
+        for (let a = 0; a < M; a++) { const qk = kIdx[a]; _fbA[qk] = vr[a]; _fbB[qk] = vi[a]; }
+        _fft2d(_fbA, _fbB, Gs, true);   /* u(x) = IFFT(u_k) */
+        if (vTrap) {
+          for (let c = 0; c < N; c++) { _fbE[c] = vTrap[c] * _fbA[c]; _fbF[c] = vTrap[c] * _fbB[c]; }
+          _fft2d(_fbE, _fbF, Gs, false);   /* FFT[Vtrap * u] */
+        }
+        for (let c = 0; c < N; c++) {
+          const ur = _fbA[c], ui = -_fbB[c];
+          _fbC[c] = drC[c] * ur - diC[c] * ui; _fbD[c] = drC[c] * ui + diC[c] * ur;
+          _fbB[c] = ui;
+        }
+        _fft2d(_fbC, _fbD, Gs, false);
+        _fft2d(_fbA, _fbB, Gs, false);
+        for (let c = 0; c < N; c++) {
+          if (!maskGrid[c]) { _fbA[c] = 0; _fbB[c] = 0; continue; }
+          const ar = _fbA[c], ai = _fbB[c], dr = dGridR[c], di = dGridI[c];
+          _fbA[c] = dr * ar - di * ai; _fbB[c] = dr * ai + di * ar;
+        }
+        _fft2d(_fbA, _fbB, Gs, true);
+        for (let c = 0; c < N; c++) {
+          const ar = _fbA[c], ai = _fbB[c];
+          _fbA[c] = drC[c] * ar - diC[c] * ai; _fbB[c] = drC[c] * ai + diC[c] * ar;
+        }
+        _fft2d(_fbA, _fbB, Gs, false);
+        const halfS = cSign < 0 ? -0.5 : 0.5, outS = cSign < 0 ? 1 : -1;
+        for (let a = 0; a < M; a++) {
+          const qk = kIdx[a], dr = B[a].d[0], di = B[a].d[1], t2r = _fbC[qk], t2i = _fbD[qk];
+          let rr = B[a].xi * vr[a] + halfS * (dr * t2r - di * t2i + _fbA[qk]);
+          let ri = B[a].xi * vi[a] + halfS * (dr * t2i + di * t2r + _fbB[qk]);
+          if (vTrap) { rr += _fbE[qk]; ri += _fbF[qk]; }
+          or[a] = rr; oi[a] = ri; or[M + a] = outS * rr; oi[M + a] = -outS * ri;
+        }
+        return;
+      }
+      _fbA.fill(0); _fbB.fill(0); _fbC.fill(0); _fbD.fill(0);
+      for (let a = 0; a < M; a++) {
+        const qk = kIdx[a], vvr = vr[M + a], vvi = vi[M + a];
+        _fbA[qk] = vvr; _fbB[qk] = vvi;
+        if (wave !== "s") { const dr = B[a].d[0], di = B[a].d[1]; _fbC[qk] = dr * vvr - di * vvi; _fbD[qk] = dr * vvi + di * vvr; }
+      }
+      _fft2d(_fbA, _fbB, Gs, false);
+      for (let c = 0; c < N; c++) { const ar = _fbA[c], ai = _fbB[c]; _fbA[c] = drC[c] * ar - diC[c] * ai; _fbB[c] = drC[c] * ai + diC[c] * ar; }
+      _fft2d(_fbA, _fbB, Gs, false);
+      if (wave !== "s") {
+        _fft2d(_fbC, _fbD, Gs, false);
+        for (let c = 0; c < N; c++) { const ar = _fbC[c], ai = _fbD[c]; _fbC[c] = drC[c] * ar - diC[c] * ai; _fbD[c] = drC[c] * ai + diC[c] * ar; }
+        _fft2d(_fbC, _fbD, Gs, false);
+      }
+      if (vTrap) {
+        _fbE.fill(0); _fbF.fill(0);
+        for (let a = 0; a < M; a++) { const qk = kIdx[a]; _fbE[qk] = vr[a]; _fbF[qk] = vi[a]; }
+        _fft2d(_fbE, _fbF, Gs, true);
+        for (let c = 0; c < N; c++) { _fbE[c] *= vTrap[c]; _fbF[c] *= vTrap[c]; }
+        _fft2d(_fbE, _fbF, Gs, false);
+      }
+      for (let a = 0; a < M; a++) {
+        const qk = kIdx[a];
+        if (wave === "s") { or[a] = B[a].xi * vr[a] + _fbA[qk] * invN; oi[a] = B[a].xi * vi[a] + _fbB[qk] * invN; }
+        else {
+          const dr = B[a].d[0], di = B[a].d[1], ar = _fbA[qk] * invN, ai = _fbB[qk] * invN;
+          or[a] = B[a].xi * vr[a] + 0.5 * (dr * ar - di * ai - _fbC[qk] * invN);
+          oi[a] = B[a].xi * vi[a] + 0.5 * (dr * ai + di * ar - _fbD[qk] * invN);
+        }
+        if (vTrap) { or[a] += _fbE[qk]; oi[a] += _fbF[qk]; }
+      }
+      _fbA.fill(0); _fbB.fill(0); _fbC.fill(0); _fbD.fill(0);
+      for (let a = 0; a < M; a++) {
+        const qk = kIdx[a], ur = vr[a], ui = -vi[a];
+        _fbA[qk] = ur; _fbB[qk] = ui;
+        if (wave !== "s") { const dr = B[a].d[0], di = B[a].d[1]; _fbC[qk] = dr * ur - di * ui; _fbD[qk] = dr * ui + di * ur; }
+      }
+      _fft2d(_fbA, _fbB, Gs, false);
+      for (let c = 0; c < N; c++) { const ar = _fbA[c], ai = _fbB[c]; _fbA[c] = drC[c] * ar - diC[c] * ai; _fbB[c] = drC[c] * ai + diC[c] * ar; }
+      _fft2d(_fbA, _fbB, Gs, false);
+      if (wave !== "s") {
+        _fft2d(_fbC, _fbD, Gs, false);
+        for (let c = 0; c < N; c++) { const ar = _fbC[c], ai = _fbD[c]; _fbC[c] = drC[c] * ar - diC[c] * ai; _fbD[c] = drC[c] * ai + diC[c] * ar; }
+        _fft2d(_fbC, _fbD, Gs, false);
+      }
+      if (vTrap) {
+        _fbE.fill(0); _fbF.fill(0);
+        for (let a = 0; a < M; a++) { const qk = kIdx[a]; _fbE[qk] = vr[M + a]; _fbF[qk] = -vi[M + a]; }
+        _fft2d(_fbE, _fbF, Gs, true);
+        for (let c = 0; c < N; c++) { _fbE[c] *= vTrap[c]; _fbF[c] *= vTrap[c]; }
+        _fft2d(_fbE, _fbF, Gs, false);
+      }
+      for (let a = 0; a < M; a++) {
+        const qk = kIdx[a];
+        if (wave === "s") { or[M + a] = _fbA[qk] * invN - B[a].xi * vr[M + a]; oi[M + a] = -_fbB[qk] * invN - B[a].xi * vi[M + a]; }
+        else {
+          const dr = B[a].d[0], di = B[a].d[1], ar = _fbA[qk] * invN, ai = _fbB[qk] * invN;
+          const tr = 0.5 * (_fbC[qk] * invN - (dr * ar - di * ai)), ti = 0.5 * (_fbD[qk] * invN - (dr * ai + di * ar));
+          or[M + a] = tr - B[a].xi * vr[M + a]; oi[M + a] = -ti - B[a].xi * vi[M + a];
+        }
+        if (vTrap) { or[M + a] -= _fbE[qk]; oi[M + a] += _fbF[qk]; }
+      }
+    };
+  };
   const fieldOf = (cr, ci) => { const fr = new Float64Array(N), fi = new Float64Array(N); for (let a = 0; a < M; a++) { const ur = cr[a], ui = ci[a]; if (!ur && !ui) continue; for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) { const j = sgn(B[a].mx * x + B[a].my * y, Gs), c = y * Gs + x, er = cs[j], ei = sn[j]; fr[c] += ur * er - ui * ei; fi[c] += ur * ei + ui * er; } } const s = 1 / Math.sqrt(N); for (let c = 0; c < N; c++) { fr[c] *= s; fi[c] *= s; } return [fr, fi]; };
-  return { Gs, Gm, N, M, n, mu, D0, wave, vF, kF, xi, xc, W, rw, B, Em, dOf, mi, pos, pairField, pairFine, hamOf, applyOf, fieldOf, TP };
+  const Sret = { Gs, Gm, sMul, N, M, n, mu, D0, wave, vF, kF, xi, xc, W, rw, cx, cy, B, kIdx, dGridR, dGridI, maskGrid, Vtrap: vTrap, Em, dOf, mi, pos, pairField, pairFine, pairFieldCores, pairFieldBowl, pairFineCores, fourier, hamOf, applyOf, applyFftOf, fieldOf, TP };
+  Sret.setVtrap = (arr) => {
+    vTrap = arr && arr.length === N ? Float64Array.from(arr) : null;
+    Sret.Vtrap = vTrap;
+    _syncVtrap();
+  };
+  return Sret;
 };
 //   the Majoranas of the lowest BdG pair: γ_θ = e^{iθ}ψ + e^{−iθ}Cψ (Cψ = (v*, u*)), θ putting γ_a on core 1 — as Nambu vectors (normalised) and their weights on the cores
 const _majGammas = (S, r, m0, dd, phi) => { const { M, n, N, Gs, fieldOf, mi, pos, rw } = S, ur = new Float64Array(M), ui = new Float64Array(M), vr = new Float64Array(M), vi = new Float64Array(M);
@@ -790,7 +1014,7 @@ export function majoranaBraid(o) { const S = _majSetup(o), { M, n } = S, d = o.d
 export function majoranaLive(o) { const S = _majSetup(o), { M, n, B } = S, d = o.d ?? 12, phi0 = o.phi0 ?? 0, hMax = o.hMax ?? 0.8;
   const [Dr0, Di0] = S.pairField(d, phi0), [Hr, Hi] = S.hamOf(Dr0, Di0), r = _eigAll(Hr, Hi, n); const pos = []; for (let m = 0; m < n; m++) if (r.d[m] > -1e-12) pos.push(m); pos.sort((a, b) => r.d[a] - r.d[b]);
   const g = _majGammas(S, r, pos[0], d, phi0), eps0 = r.d[pos[0]], gap = r.d[pos[1]], cp = ([a, b]) => [Float64Array.from(a), Float64Array.from(b)];
-  const L = { S, d, eps0, minigap: gap, gammaA: g.gammaA, gammaB: g.gammaB, phi: phi0, t: 0, steps: 0, V: [cp(g.ga), cp(g.gb)], Wv: [cp(g.ga), cp(g.gb)], G0: [g.ga, g.gb], Hs: S.applyOf(Dr0, Di0), Hc: null, phC: phi0 };
+  const L = { S, d, D0: S.D0, eps0, minigap: gap, gammaA: g.gammaA, gammaB: g.gammaB, phi: phi0, t: 0, steps: 0, V: [cp(g.ga), cp(g.gb)], Wv: [cp(g.ga), cp(g.gb)], G0: [g.ga, g.gb], Hs: S.applyOf(Dr0, Di0), Hc: null, phC: phi0 };
   const tmp = [new Float64Array(n), new Float64Array(n)], k = Array.from({ length: 4 }, () => [new Float64Array(n), new Float64Array(n)]), y = [new Float64Array(n), new Float64Array(n)];
   const Hof = (ph) => { if (L.Hc && Math.abs(L.phC - ph) < 1e-12) return L.Hc; const [a, b] = S.pairField(d, ph); L.Hc = S.applyOf(a, b); L.phC = ph; return L.Hc; };
   const rk = (H1, H2, H3, [vr, vi], h) => { const f = (Hf, ar, ai, out) => { Hf(ar, ai, tmp[0], tmp[1]); for (let j = 0; j < n; j++) { out[0][j] = tmp[1][j]; out[1][j] = -tmp[0][j]; } };
@@ -804,3 +1028,1737 @@ export function majoranaLive(o) { const S = _majSetup(o), { M, n, B } = S, d = o
   L.spectra = () => L.V.map(([vr, vi]) => { const out = []; for (let a = 0; a < M; a++) { const ur = vr[a], ui = vi[a]; if (ur * ur + ui * ui < 1e-16) continue; out.push([B[a].mx, B[a].my, ur, ui]); } return out; });   /* (γ's particle part: U(x) = Σ_a u_a·e^{ik_a·x}/√N — its own conjugate carries the hole) */
   L.weights = () => { const [[x1, y1], [x2, y2]] = S.pos(d, L.phi), rw = S.rw; return L.V.map(([vr, vi]) => { const [fr, fi] = S.fieldOf(vr.subarray(0, M), vi.subarray(0, M)); let w1 = 0, w2 = 0, t = 0; for (let c = 0; c < S.N; c++) { const x = c % S.Gs, yy = (c / S.Gs) | 0, w = fr[c] * fr[c] + fi[c] * fi[c]; t += w; if (Math.hypot(S.mi(x - x1), S.mi(yy - y1)) < rw) w1 += w; if (Math.hypot(S.mi(x - x2), S.mi(yy - y2)) < rw) w2 += w; } return [w1 / (t || 1), w2 / (t || 1)]; }); };   /* (where γ_a(t), γ_b(t) sit NOW: at rest the splitting ε₀ turns one into the other — γ_a(t) = cos ε₀t·γ_a + sin ε₀t·γ_b) */
   L.cores = () => S.pos(d, L.phi); L.pair = (Gf) => S.pairFine(d, L.phi, Gf); return L; }
+
+//   ⚛F FOUR MAJORANAS (TWO DIPOLES), TRUE SAME-SIGN EXCHANGE & TOPOLOGICAL QUBIT GATE (pure, f64):
+//   Two +1 vortices (v₁, v₂ → γ₁, γ₂) and two −1 antivortices (a₁, a₂ → γ₃, γ₄) at the corners of a d × d square on the Gs torus (Σs = 0).
+//   • "exchange": swaps v₁ ↔ v₂ by a half-turn π around their midpoint (same sign → Δ(x, T) ≡ Δ(x, 0) identically, constant counter-flow):
+//     the true Ivanov non-Abelian exchange γ₁ → ±γ₂, γ₂ → ∓γ₁ (S / S† phase gate Rz(±π/2) on the even-parity qubit {|00⟩, |11⟩}).
+//   • "x-gate": turns v₂ (+1) around a₁ (−1) by a full loop 2π: γ₂ → −γ₂, γ₃ → −γ₃ (Pauli-X bit-flip |0⟩_L ↔ |1⟩_L; non-commuting with S).
+//   • "double": two exchanges of v₁, v₂ (full 2π): γ₁ → −γ₁, γ₂ → −γ₂ (Pauli-Z gate).
+//   • "exchange-b": swaps a₁ ↔ a₂ by a half-turn π (same S gate in even parity, confirming Z = −iγ₁γ₂ = −iγ₃γ₄).
+//   • "seq": runs an ordered list of gates (default ["exchange", "x-gate"]) continuously on the same evolving Majoranas.
+//   Sign of determinant of a real n×n matrix via Gaussian elimination with partial pivoting (+1, -1, or 0 if singular)
+const _detSign = (A, n) => {
+  const M = Float64Array.from(A);
+  let sgn = 1;
+  for (let i = 0; i < n; i++) {
+    let piv = i, best = Math.abs(M[i * n + i]);
+    for (let r = i + 1; r < n; r++) { const v = Math.abs(M[r * n + i]); if (v > best) { best = v; piv = r; } }
+    if (best < 1e-12) return 0;
+    if (piv !== i) {
+      sgn = -sgn;
+      for (let c = i; c < n; c++) { const t = M[i * n + c]; M[i * n + c] = M[piv * n + c]; M[piv * n + c] = t; }
+    }
+    const diag = M[i * n + i];
+    if (diag < 0) sgn = -sgn;
+    for (let r = i + 1; r < n; r++) {
+      const f = M[r * n + i] / diag;
+      if (!f) continue;
+      for (let c = i + 1; c < n; c++) M[r * n + c] -= f * M[i * n + c];
+    }
+  }
+  return sgn;
+};
+
+//   4×4 matrix helpers: multiply, determinant, polar projection onto O(4), and SO(4) exponential step
+const _mat4Mul = (A, B) => Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (_, j) => {
+  let s = 0; for (let k = 0; k < 4; k++) s += A[i][k] * B[k][j]; return s;
+}));
+const _det4 = (R) => {
+  const m3 = (r0, r1, r2, c0, c1, c2) => R[r0][c0] * (R[r1][c1] * R[r2][c2] - R[r1][c2] * R[r2][c1])
+    - R[r0][c1] * (R[r1][c0] * R[r2][c2] - R[r1][c2] * R[r2][c0])
+    + R[r0][c2] * (R[r1][c0] * R[r2][c1] - R[r1][c1] * R[r2][c0]);
+  return R[0][0] * m3(1, 2, 3, 1, 2, 3) - R[0][1] * m3(1, 2, 3, 0, 2, 3) + R[0][2] * m3(1, 2, 3, 0, 1, 3) - R[0][3] * m3(1, 2, 3, 0, 1, 2);
+};
+const _polar4 = (A) => {
+  const G = new Float64Array(16);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += A[k][i] * A[k][j]; G[i * 4 + j] = s; }
+  let err2 = 0;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const d = G[i * 4 + j] - (i === j ? 1 : 0); err2 += d * d; }
+  const ev = symEig(G, 4);
+  const sv = Array.from(ev.d, (v) => Math.sqrt(Math.max(0, v)));
+  const minSv = Math.min(...sv), maxSv = Math.max(...sv);
+  if (minSv <= 1e-9) return { U: A.map((row) => row.slice()), minSv, maxSv, orthErr: Math.sqrt(err2) / 2, detOrth: _det4(A) };
+  const invS = sv.map((s) => 1 / s);
+  const H = Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (_, j) => {
+    let s = 0; for (let p = 0; p < 4; p++) s += ev.V[i * 4 + p] * invS[p] * ev.V[j * 4 + p]; return s;
+  }));
+  const U = _mat4Mul(A, H);
+  return { U, minSv, maxSv, orthErr: Math.sqrt(err2) / 2, detOrth: _det4(U) };
+};
+//   Advance U ← exp(A·tau)·U for skew-symmetric 4×4 A ∈ so(4) (exact Taylor + polar projection onto SO(4))
+const _stepSO4 = (U, A, tau) => {
+  if (!(tau > 0)) return U;
+  let normA = 0; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) normA += A[i][j] * A[i][j];
+  const nSub = Math.max(1, Math.ceil(Math.sqrt(normA) * tau / 0.25)), h = tau / nSub;
+  const expStep = (M) => {
+    // 6-term Taylor series for exp(h·A): accuracy < (0.25)^7 / 7! ≈ 1e-8 per sub-step, polar-reorthogonalized
+    let E = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+    let P = E;
+    for (let k = 1; k <= 6; k++) {
+      P = _mat4Mul(P, M);
+      const sc = h / k;
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { P[i][j] *= sc; E[i][j] += P[i][j]; }
+    }
+    return _polar4(E).U;
+  };
+  const E1 = expStep(A);
+  let cur = U;
+  for (let s = 0; s < nSub; s++) cur = _mat4Mul(E1, cur);
+  return _polar4(cur).U;
+};
+//   Projected 4×4 skew-symmetric BdG generator A[i][j] = ⟨G_i | (−i H) | G_j⟩ ∈ so(4)
+const _projSkew4 = (applyH, G4, n) => {
+  const hr = new Float64Array(n), hi = new Float64Array(n);
+  const A = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
+  for (let j = 0; j < 4; j++) {
+    applyH(G4[j][0], G4[j][1], hr, hi);
+    for (let i = 0; i < 4; i++) {
+      let s = 0;
+      for (let c = 0; c < n; c++) s += G4[i][0][c] * hi[c] - G4[i][1][c] * hr[c];
+      A[i][j] = s;
+    }
+  }
+  // Enforce exact skew-symmetry
+  for (let i = 0; i < 4; i++) { A[i][i] = 0; for (let j = i + 1; j < 4; j++) { const v = 0.5 * (A[i][j] - A[j][i]); A[i][j] = v; A[j][i] = -v; } }
+  return A;
+};
+//   Diagonally preconditioned Block-4 LOBPCG on H² restricted to C-real Nambu vectors (deterministic in f64):
+//   H² commutes with C, so C-real vectors form a real invariant subspace whose 4 lowest eigenvalues are ε₀², ε₀², ε₁², ε₁².
+const _lobpcg4H2 = (S, applyH, X0, maxIter = 24, tol = 2e-5) => {
+  const { M, n, B, D0 } = S;
+  const invD = new Float64Array(n);
+  for (let a = 0; a < M; a++) { const w = 1 / (B[a].xi * B[a].xi + D0 * D0); invD[a] = w; invD[M + a] = w; }
+  const dot = (a, b) => { let s = 0; for (let j = 0; j < n; j++) s += a[0][j] * b[0][j] + a[1][j] * b[1][j]; return s; };
+  const tmp1 = [new Float64Array(n), new Float64Array(n)];
+  const applyH2 = (v) => {
+    const out = [new Float64Array(n), new Float64Array(n)];
+    applyH(v[0], v[1], tmp1[0], tmp1[1], 1);
+    applyH(tmp1[0], tmp1[1], out[0], out[1], -1);
+    return out;
+  };
+  const orthoPair = (vecs, Avecs) => {
+    const out = [], Aout = [];
+    for (let idx = 0; idx < vecs.length; idx++) {
+      const r = Float64Array.from(vecs[idx][0]), im = Float64Array.from(vecs[idx][1]);
+      const ar = Float64Array.from(Avecs[idx][0]), ai = Float64Array.from(Avecs[idx][1]);
+      for (let pass = 0; pass < 2; pass++) {
+        for (let k = 0; k < out.length; k++) {
+          const e = out[k], Ae = Aout[k];
+          let c = 0; for (let j = 0; j < n; j++) c += e[0][j] * r[j] + e[1][j] * im[j];
+          for (let j = 0; j < n; j++) { r[j] -= c * e[0][j]; im[j] -= c * e[1][j]; ar[j] -= c * Ae[0][j]; ai[j] -= c * Ae[1][j]; }
+        }
+      }
+      let n2 = 0; for (let j = 0; j < n; j++) n2 += r[j] * r[j] + im[j] * im[j];
+      const nrm = Math.sqrt(n2);
+      if (nrm > 1e-10) {
+        for (let j = 0; j < n; j++) { r[j] /= nrm; im[j] /= nrm; ar[j] /= nrm; ai[j] /= nrm; }
+        out.push([r, im]); Aout.push([ar, ai]);
+      }
+    }
+    return [out, Aout];
+  };
+  let [X, AX] = orthoPair(X0, X0.map(applyH2));
+  let P = [], AP = [], eigs = [0, 0, 0, 0];
+  for (let it = 0; it < maxIter; it++) {
+    const S4 = new Float64Array(16);
+    for (let i = 0; i < 4; i++) for (let j = i; j < 4; j++) { const v = dot(X[i], AX[j]); S4[i * 4 + j] = v; S4[j * 4 + i] = v; }
+    const ev4 = symEig(S4, 4);
+    eigs = Array.from(ev4.d);
+    const Xn = [], AXn = [];
+    for (let c = 0; c < 4; c++) {
+      const xr = new Float64Array(n), xi = new Float64Array(n), ar = new Float64Array(n), ai = new Float64Array(n);
+      for (let r = 0; r < 4; r++) {
+        const w = ev4.V[r * 4 + c];
+        for (let j = 0; j < n; j++) { xr[j] += w * X[r][0][j]; xi[j] += w * X[r][1][j]; ar[j] += w * AX[r][0][j]; ai[j] += w * AX[r][1][j]; }
+      }
+      Xn.push([xr, xi]); AXn.push([ar, ai]);
+    }
+    X = Xn; AX = AXn;
+    const W = [], AW = [];
+    let maxRes = 0;
+    for (let c = 0; c < 4; c++) {
+      const rr = new Float64Array(n), ri = new Float64Array(n), lam = eigs[c];
+      let n2 = 0;
+      for (let j = 0; j < n; j++) {
+        const a = AX[c][0][j] - lam * X[c][0][j], b = AX[c][1][j] - lam * X[c][1][j];
+        n2 += a * a + b * b;
+        rr[j] = a * invD[j]; ri[j] = b * invD[j];
+      }
+      const rn = Math.sqrt(n2);
+      if (rn > maxRes) maxRes = rn;
+      if (rn > tol * 0.25) { W.push([rr, ri]); AW.push(applyH2([rr, ri])); }
+    }
+    if (maxRes < tol || !W.length) break;
+    const [basis, Abasis] = orthoPair([...X, ...W, ...P], [...AX, ...AW, ...AP]);
+    const k = basis.length;
+    const Sk = new Float64Array(k * k);
+    for (let i = 0; i < k; i++) for (let j = i; j < k; j++) { const v = dot(basis[i], Abasis[j]); Sk[i * k + j] = v; Sk[j * k + i] = v; }
+    const evk = symEig(Sk, k);
+    const Xnew = [], AXnew = [], Pnew = [], APnew = [];
+    for (let c = 0; c < 4; c++) {
+      const xr = new Float64Array(n), xi = new Float64Array(n), ar = new Float64Array(n), ai = new Float64Array(n);
+      const pr = new Float64Array(n), pi = new Float64Array(n), apr = new Float64Array(n), api = new Float64Array(n);
+      for (let r = 0; r < k; r++) {
+        const w = evk.V[r * k + c];
+        for (let j = 0; j < n; j++) { xr[j] += w * basis[r][0][j]; xi[j] += w * basis[r][1][j]; ar[j] += w * Abasis[r][0][j]; ai[j] += w * Abasis[r][1][j]; }
+        if (r >= 4) for (let j = 0; j < n; j++) { pr[j] += w * basis[r][0][j]; pi[j] += w * basis[r][1][j]; apr[j] += w * Abasis[r][0][j]; api[j] += w * Abasis[r][1][j]; }
+      }
+      Xnew.push([xr, xi]); AXnew.push([ar, ai]); Pnew.push([pr, pi]); APnew.push([apr, api]);
+    }
+    X = Xnew; AX = (it % 10 === 9) ? Xnew.map(applyH2) : AXnew; P = Pnew; AP = APnew;
+  }
+  const eps = eigs.map((v) => Math.sqrt(Math.max(0, v))).sort((a, b) => a - b);
+  return { B4: X, eps0: 0.5 * (eps[0] + eps[1]), eps1: 0.5 * (eps[2] + eps[3]) };
+};
+
+const _majGammasN = (S, r, cores, pos = null, apply0 = null) => {
+  const { M, n, N, Gs, fieldOf, mi, rw } = S, K = cores.length;
+  const order = Array.from({ length: n }, (_, m) => m).sort((a, b) => Math.abs(r.d[a]) - Math.abs(r.d[b]));
+  const dotR = (a, b) => { let s = 0; for (let j = 0; j < n; j++) s += a[0][j] * b[0][j] + a[1][j] * b[1][j]; return s; };
+  //   Build an orthonormal K-vector C-real basis (Cψ = (v*, u*)) of the K lowest-energy BdG modes (immune to exact ε = 0 degeneracy)
+  const E = [];
+  for (let idx = 0; idx < Math.min(n, 2 * K) && E.length < K; idx++) {
+    const m = order[idx];
+    for (let kind = 0; kind < 2 && E.length < K; kind++) {
+      const gr = new Float64Array(n), gi = new Float64Array(n);
+      for (let a = 0; a < M; a++) {
+        const uR = r.Vr[a * n + m], uI = r.Vi[a * n + m], vR = r.Vr[(M + a) * n + m], vI = r.Vi[(M + a) * n + m];
+        if (kind === 0) {
+          gr[a] = uR + vR; gi[a] = uI - vI; gr[M + a] = vR + uR; gi[M + a] = vI - uI;
+        } else {
+          gr[a] = -uI - vI; gi[a] = uR - vR; gr[M + a] = -vI - uI; gi[M + a] = vR - uR;
+        }
+      }
+      const v = [gr, gi];
+      for (const e of E) { const c = dotR(e, v); for (let j = 0; j < n; j++) { gr[j] -= c * e[0][j]; gi[j] -= c * e[1][j]; } }
+      const nrm = Math.sqrt(dotR(v, v));
+      if (nrm > 1e-7) { for (let j = 0; j < n; j++) { gr[j] /= nrm; gi[j] /= nrm; } E.push(v); }
+    }
+  }
+  if (E.length < K) throw new Error(`majorana: only found ${E.length} of ${K} C-real zero modes`);
+  //   Localise one Majorana onto each core via the K×K core-disc projector + Löwdin symmetric orthogonalisation
+  const F = E.map(([gr, gi]) => fieldOf(gr.subarray(0, M), gi.subarray(0, M)));
+  const Qraw = new Float64Array(K * K);
+  for (let a = 0; a < K; a++) {
+    const [xa, ya] = cores[a], W = new Float64Array(K * K);
+    for (let c = 0; c < N; c++) {
+      const x = c % Gs, y = (c / Gs) | 0;
+      if (Math.hypot(mi(x - xa), mi(y - ya)) >= rw) continue;
+      for (let b = 0; b < K; b++) {
+        const br = F[b][0][c], bi = F[b][1][c];
+        for (let d2 = b; d2 < K; d2++) { const v = 2 * (br * F[d2][0][c] + bi * F[d2][1][c]); W[b * K + d2] += v; if (d2 !== b) W[d2 * K + b] += v; }
+      }
+    }
+    const ev = symEig(W, K);   /* largest eigenvalue is at index K - 1 */
+    for (let b = 0; b < K; b++) Qraw[b * K + a] = ev.V[b * K + (K - 1)];
+  }
+  const Gram = new Float64Array(K * K);
+  for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) { let s = 0; for (let k = 0; k < K; k++) s += Qraw[k * K + a] * Qraw[k * K + b]; Gram[a * K + b] = s; }
+  const gev = symEig(Gram, K), Q = new Float64Array(K * K);
+  for (let r2 = 0; r2 < K; r2++) for (let c2 = 0; c2 < K; c2++) {
+    let s = 0;
+    for (let p = 0; p < K; p++) {
+      const invS = 1 / Math.sqrt(Math.max(1e-14, gev.d[p]));
+      let t = 0; for (let q = 0; q < K; q++) t += Qraw[r2 * K + q] * gev.V[q * K + p];
+      s += t * invS * gev.V[c2 * K + p];
+    }
+    Q[r2 * K + c2] = s;
+  }
+  const gammas = Array.from({ length: K }, (_, a) => {
+    const gr = new Float64Array(n), gi = new Float64Array(n);
+    for (let b = 0; b < K; b++) { const c = Q[b * K + a]; for (let j = 0; j < n; j++) { gr[j] += c * E[b][0][j]; gi[j] += c * E[b][1][j]; } }
+    return [gr, gi];
+  });
+  //   Canonical deterministic sign per Majorana: peak real-space particle amplitude at its own core has positive real part (or positive imag if |Re| < 1e-6)
+  const coreWeights = [];
+  for (let a = 0; a < K; a++) {
+    const [fr, fi] = fieldOf(gammas[a][0].subarray(0, M), gammas[a][1].subarray(0, M));
+    const [xa, ya] = cores[a]; let best = -1, br = 1, bi = 0;
+    for (let c = 0; c < N; c++) {
+      const x = c % Gs, y = (c / Gs) | 0;
+      if (Math.hypot(mi(x - xa), mi(y - ya)) >= rw) continue;
+      const w = fr[c] * fr[c] + fi[c] * fi[c];
+      if (w > best) { best = w; br = fr[c]; bi = fi[c]; }
+    }
+    if (br < -1e-6 || (Math.abs(br) <= 1e-6 && bi < 0)) {
+      for (let j = 0; j < n; j++) { gammas[a][0][j] = -gammas[a][0][j]; gammas[a][1][j] = -gammas[a][1][j]; }
+    }
+    const ws = new Array(K).fill(0); let tot = 0;
+    for (let c = 0; c < N; c++) {
+      const x = c % Gs, y = (c / Gs) | 0, w = fr[c] * fr[c] + fi[c] * fi[c]; tot += w;
+      for (let b = 0; b < K; b++) if (Math.hypot(mi(x - cores[b][0]), mi(y - cores[b][1])) < rw) ws[b] += w;
+    }
+    coreWeights.push(ws.map((w) => w / (tot || 1)));
+  }
+  //   Pfaffian / total-parity orientation lock (K = 4 or K = 2): build W = [γ₁,…,γ_K, f_{K/2+1},e_{K/2+1}, …, f_M,e_M] ∈ O(2M)
+  //   in the interleaved real Majorana basis. Flipping γ_K when det(W) < 0 guarantees det(W) = +1 so physical even total fermion
+  //   parity P_tot = +1 matches the canonical qubit convention (fixing S vs S† independently of arbitrary local peak signs).
+  let detW = 1, gsParity = 0, pfZero = 0;
+  if ((K === 4 || K === 2) && pos && pos.length >= M) {
+    const s2 = Math.SQRT2, W = new Float64Array(n * n), kHalf = K >> 1;
+    for (let j = 0; j < K; j++) {
+      const gr = gammas[j][0], gi = gammas[j][1];
+      for (let a = 0; a < M; a++) { W[(2 * a) * n + j] = s2 * gr[a]; W[(2 * a + 1) * n + j] = s2 * gi[a]; }
+    }
+    for (let k = kHalf; k < M; k++) {
+      const m = pos[k], cF = K + 2 * (k - kHalf), cE = cF + 1;
+      for (let a = 0; a < M; a++) {
+        const uR = r.Vr[a * n + m], uI = r.Vi[a * n + m], vR = r.Vr[(M + a) * n + m], vI = r.Vi[(M + a) * n + m];
+        W[(2 * a) * n + cF] = uI + vI; W[(2 * a + 1) * n + cF] = -uR + vR;
+        W[(2 * a) * n + cE] = uR + vR; W[(2 * a + 1) * n + cE] = uI - vI;
+      }
+    }
+    detW = _detSign(W, n);
+    if (detW < 0) {
+      for (let j = 0; j < n; j++) { gammas[K - 1][0][j] = -gammas[K - 1][0][j]; gammas[K - 1][1][j] = -gammas[K - 1][1][j]; }
+      detW = 1;
+    }
+    if (apply0) {
+      if (K === 4) {
+        const Az = _projSkew4(apply0, gammas, n);
+        pfZero = Az[0][1] * Az[2][3] - Az[0][2] * Az[1][3] + Az[0][3] * Az[1][2];
+      } else {
+        const hr = new Float64Array(n), hi = new Float64Array(n);
+        apply0(gammas[1][0], gammas[1][1], hr, hi);
+        let s = 0; for (let c = 0; c < n; c++) s += gammas[0][0][c] * hi[c] - gammas[0][1][c] * hr[c];
+        pfZero = s;
+      }
+      gsParity = Math.abs(pfZero) > 1e-14 ? (pfZero > 0 ? 1 : -1) : 0;
+    }
+  }
+  return { gammas, coreWeights, detW, gsParity, pfZero };
+};
+
+//   Exact SO(4) → SO(3)_Bloch → SU(2) map on the even-parity topological qubit {|00⟩, |11⟩} of 4 Majoranas (γ₁, γ₂, γ₃, γ₄):
+//   X = −iγ₂γ₃ = −iγ₁γ₄,  Y = −iγ₃γ₁ = −iγ₂γ₄,  Z = −iγ₁γ₂ = −iγ₃γ₄  (self-dual 't Hooft 2-forms J_X, J_Y, J_Z).
+//   For R with U γ_j U† = Σ_i R_{ij} γ_i, the Bloch rotation is M_{αβ} = −¼ Tr(J_α R J_β Rᵀ) ∈ SO(3), and U = cos(θ/2)I − i sin(θ/2)(n̂·σ) ∈ SU(2).
+const _HOOFTS = [
+  [[0, 0, 0, 1], [0, 0, 1, 0], [0, -1, 0, 0], [-1, 0, 0, 0]],   /* J_X: (1,2)=+1, (0,3)=+1 */
+  [[0, 0, -1, 0], [0, 0, 0, 1], [1, 0, 0, 0], [0, -1, 0, 0]],   /* J_Y: (2,0)=+1, (1,3)=+1 */
+  [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 1], [0, 0, -1, 0]],   /* J_Z: (0,1)=+1, (2,3)=+1 */
+];
+//   Full 24-element single-qubit Clifford group C₁ / U(1) ≅ S₄ (1 identity, 3 Paulis, 6 π/2 turns, 6 face-diagonal π turns, 8 body-diagonal 2π/3 turns)
+const _CLIFFORD24 = (() => {
+  const mul2 = (A, B) => [0, 1].map((i) => [0, 1].map((j) => {
+    let re = 0, im = 0;
+    for (let k = 0; k < 2; k++) { re += A[i][k][0] * B[k][j][0] - A[i][k][1] * B[k][j][1]; im += A[i][k][0] * B[k][j][1] + A[i][k][1] * B[k][j][0]; }
+    return [re, im];
+  }));
+  const rot = ([nx, ny, nz], a) => {
+    const nn = Math.hypot(nx, ny, nz); nx /= nn; ny /= nn; nz /= nn;
+    const c = Math.cos(a / 2), sn = Math.sin(a / 2);
+    return [[[c, -sn * nz], [-sn * ny, -sn * nx]], [[sn * ny, -sn * nx], [c, sn * nz]]];
+  };
+  const I = rot([0, 0, 1], 0), X = rot([1, 0, 0], Math.PI), Y = rot([0, 1, 0], Math.PI), Z = rot([0, 0, 1], Math.PI);
+  const S = rot([0, 0, 1], Math.PI / 2), Sd = rot([0, 0, 1], -Math.PI / 2);
+  const SX = rot([1, 0, 0], Math.PI / 2), SXd = rot([1, 0, 0], -Math.PI / 2);
+  const SY = rot([0, 1, 0], Math.PI / 2), SYd = rot([0, 1, 0], -Math.PI / 2);
+  const H = rot([1, 0, 1], Math.PI);
+  return [
+    ["I", I],
+    ["S (Rz +π/2)", S], ["S† (Rz −π/2)", Sd],
+    ["Z (Rz π)", Z], ["X (bit-flip)", X], ["Y (Ry π)", Y],
+    ["√X (Rx +π/2)", SX], ["√X† (Rx −π/2)", SXd],
+    ["√Y (Ry +π/2)", SY], ["√Y† (Ry −π/2)", SYd],
+    ["H", H], ["X·S", mul2(X, S)], ["S·X", mul2(S, X)],
+    ["Z·H·Z", mul2(Z, mul2(H, Z))], ["S·H·S†", mul2(S, mul2(H, Sd))], ["S†·H·S", mul2(Sd, mul2(H, S))],
+    ["H·S", mul2(H, S)], ["S·H", mul2(S, H)], ["H·S†", mul2(H, Sd)], ["S†·H", mul2(Sd, H)],
+    ["Y·H·S", mul2(Y, mul2(H, S))], ["Y·S·H", mul2(Y, mul2(S, H))],
+    ["Z·H·S", mul2(Z, mul2(H, S))], ["X·S·H", mul2(X, mul2(S, H))],
+  ];
+})();
+export function majoranaQubitGate(R) {
+  const blochOf = (A) => {
+    const AT = Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (_, j) => A[j][i]));
+    const AJAT = _HOOFTS.map((J) => _mat4Mul(_mat4Mul(A, J), AT));
+    return Array.from({ length: 3 }, (_, a) => Array.from({ length: 3 }, (_, b) => {
+      let tr = 0; for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) tr += _HOOFTS[a][i][k] * AJAT[b][k][i];
+      return -0.25 * tr;
+    }));
+  };
+  const detR = _det4(R);
+  //   Raw Bloch map gives honest unitarity (drops as kept² under leakage); polar-projected R_orth ∈ O(4) removes shrinkage bias before angle/SU(2) extraction
+  const Mraw = blochOf(R);
+  let frob2Raw = 0; for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) frob2Raw += Mraw[a][b] * Mraw[a][b];
+  const unitarity = frob2Raw / 3;
+  const pol = _polar4(R), Rorth = pol.U;
+  const M = pol.minSv > 1e-9 ? blochOf(Rorth) : Mraw;
+  const trM = M[0][0] + M[1][1] + M[2][2], cosT = Math.max(-1, Math.min(1, 0.5 * (trM - 1))), angle = Math.acos(cosT);
+  let axis = [0, 0, 1];
+  if (angle > 1e-6) {
+    if (Math.PI - angle > 1e-3) {
+      const d = 2 * Math.sin(angle); axis = [(M[2][1] - M[1][2]) / d, (M[0][2] - M[2][0]) / d, (M[1][0] - M[0][1]) / d];
+      const nrm = Math.hypot(...axis); if (nrm > 1e-12) axis = axis.map((v) => v / nrm);
+    } else {
+      //   Near θ = π: symmetrised (M + Mᵀ + 2I)/4 = n̂ n̂ᵀ — off-diagonals carry factor 1/4 (not 1/2)
+      const S = [
+        [0.5 * (M[0][0] + 1), 0.25 * (M[0][1] + M[1][0]), 0.25 * (M[0][2] + M[2][0])],
+        [0.25 * (M[1][0] + M[0][1]), 0.5 * (M[1][1] + 1), 0.25 * (M[1][2] + M[2][1])],
+        [0.25 * (M[2][0] + M[0][2]), 0.25 * (M[2][1] + M[1][2]), 0.5 * (M[2][2] + 1)],
+      ];
+      const best = S[0][0] >= S[1][1] && S[0][0] >= S[2][2] ? 0 : (S[1][1] >= S[2][2] ? 1 : 2);
+      const v = [S[0][best], S[1][best], S[2][best]], nrm = Math.hypot(...v);
+      if (nrm > 1e-12) axis = v.map((x) => x / nrm);
+      if (axis[0] < -1e-6 || (Math.abs(axis[0]) <= 1e-6 && (axis[1] < -1e-6 || (Math.abs(axis[1]) <= 1e-6 && axis[2] < 0)))) axis = axis.map((x) => -x);
+    }
+  }
+  const c2 = Math.cos(angle / 2), s2 = Math.sin(angle / 2);
+  //   U = [[c2 - i s2 nz,  -s2 ny - i s2 nx], [s2 ny - i s2 nx,  c2 + i s2 nz]]
+  const U = [[[c2, -s2 * axis[2]], [-s2 * axis[1], -s2 * axis[0]]], [[s2 * axis[1], -s2 * axis[0]], [c2, s2 * axis[2]]]];
+  const applyBloch = (v) => [M[0][0] * v[0] + M[0][1] * v[1] + M[0][2] * v[2], M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2], M[2][0] * v[0] + M[2][1] * v[1] + M[2][2] * v[2]];
+  const from0 = applyBloch([0, 0, 1]), fromPlus = applyBloch([1, 0, 0]), pFlip = 0.5 * (1 - from0[2]);
+  //   Identify closest single-qubit Clifford gate across the full 24-element Clifford group by SU(2) trace fidelity |Tr(V†U)| / 2
+  let gate = "R", fidelity = 0;
+  for (const [nm, V] of _CLIFFORD24) {
+    let trR = 0, trI = 0;
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { trR += V[j][i][0] * U[j][i][0] + V[j][i][1] * U[j][i][1]; trI += V[j][i][0] * U[j][i][1] - V[j][i][1] * U[j][i][0]; }
+    const f = 0.5 * Math.hypot(trR, trI);
+    if (f > fidelity) { fidelity = f; gate = nm; }
+  }
+  const isClifford = fidelity >= 0.95 && unitarity >= 0.75 && detR > 0.5 && pol.detOrth > 0 && pol.minSv >= 0.65;
+  return { M, Mraw, U, angle, axis, from0, fromPlus, pFlip, gate, fidelity, unitarity, detR, detOrth: pol.detOrth, minSv: pol.minSv, orthErr: pol.orthErr, Rorth, isClifford };
+}
+
+const _majQuadPath = (S, d, mode = "exchange", nEx = 1, gates = null, ryFrac = 0.68) => {
+  const { cx, cy, Gs } = S, h = d / 2, ry = ryFrac * h, bx = 0.82 * h, smooth = (u) => { const c = Math.max(0, Math.min(1, u)); return c - Math.sin(2 * Math.PI * c) / (2 * Math.PI); };
+  const base = [[cx - h, cy - h, 1], [cx + h, cy - h, 1], [cx + h, cy + h, -1], [cx - h, cy + h, -1]];
+  if (mode === "magnus") {
+    //   Unpinned C4-symmetric torus constellation: 2 +1 vortices at (cx ± d/2, cy), 2 -1 antivortices at (cx - Gs/2, cy) and (cx, cy - Gs/2) (force-free C4 saddles, ZERO pins, NO clamp on d).
+    const baseM = [[cx + h, cy, 1], [cx - h, cy, 1], [cx - Gs / 2, cy, -1], [cx, cy - Gs / 2, -1]];
+    return (u) => {
+      const ph = Math.PI * u, ca = Math.cos(ph), sa = Math.sin(ph);
+      return [[cx + h * ca, cy + h * sa, 1], [cx - h * ca, cy - h * sa, 1], baseM[2], baseM[3]];
+    };
+  }
+  if (mode === "magnus-bowl") {
+    //   Medium bowl-trap orbit: 2 same-sign +1 vortices inside the harmonic bowl V_bowl(r) = (r/R_tf)^2 (ZERO antivortices, ZERO pins, ZERO torus flux).
+    return (u) => {
+      const ph = Math.PI * u, ca = Math.cos(ph), sa = Math.sin(ph);
+      return [[cx + h * ca, cy + h * sa, 1], [cx - h * ca, cy - h * sa, 1]];
+    };
+  }
+  const one = (md, u, mult) => {
+    if (md === "rest") return base;
+    const s = smooth(u);
+    if (md === "exchange" || md === "double") {
+      const ph = Math.PI * (md === "double" ? 2 * mult : mult) * s, ca = Math.cos(ph), sa = Math.sin(ph);
+      return [[cx - h * ca, cy - h - ry * sa, 1], [cx + h * ca, cy - h + ry * sa, 1], base[2], base[3]];
+    }
+    if (md === "exchange-b") {
+      const ph = Math.PI * mult * s, ca = Math.cos(ph), sa = Math.sin(ph);
+      return [base[0], base[1], [cx + h * ca, cy + h + ry * sa, -1], [cx - h * ca, cy + h - ry * sa, -1]];
+    }
+    if (md === "x-gate" || md === "flip") {
+      const ph = 2 * Math.PI * mult * s, ca = Math.cos(ph), sa = Math.sin(ph);
+      return [base[0], [cx + h + bx * sa, cy - h * ca, 1], [cx + h - bx * sa, cy + h * ca, -1], base[3]];
+    }
+    return base;
+  };
+  if (mode === "seq" || Array.isArray(gates)) {
+    const seq = Array.isArray(gates) && gates.length ? gates : ["exchange", "x-gate"];
+    return (u) => { const c = Math.max(0, Math.min(1, u)), k = Math.min(seq.length - 1, Math.floor(c * seq.length)), ul = c * seq.length - k; return one(seq[k], ul, 1); };
+  }
+  return (u) => one(mode, u, nEx);
+};
+
+//   Derive ALL superfluid & gap-equation parameters directly from the medium's static BdG Hamiltonian (ZERO free constants):
+//   - Contact chiral p+ip attraction U_p from uniform BdG gap equation 1/U_p = (1/2N) Σ_k |d_k|^2 / E_k
+//   - Superfluid phase-twist stiffness J_s from BCS phase-twist energy (cross-checked via finite twist JsFinite)
+//   - Cooper-pair stiffness c_pair = J_s / (4 n_f), medium dispersion calibration s_weight = c_pair / c_bare
+//   - Vortex healing length xi_GL = xi_BdG / sqrt(2), nonlinearity g_nl = c_pair / xi_GL^2, exact gap coupling g_gap = g_nl * (U_p / D0)
+const _majDeriveMediumFluid = (S) => {
+  const { Gs, Gm, sMul, N, M, B, D0, Em } = S, hk = 2 * Math.PI / Gm;
+  let invUp = 0, nf = 0, jsSum = 0, e0Twist = 0, e1Twist = 0;
+  for (let a = 0; a < M; a++) {
+    const xi = B[a].xi, d2 = B[a].d[0] * B[a].d[0] + B[a].d[1] * B[a].d[1];
+    const Ek = Math.hypot(xi, D0 * Math.sqrt(d2));
+    invUp += 0.5 * d2 / Math.max(1e-12, Ek);
+    const nk = 0.5 * (1 - xi / Math.max(1e-12, Ek));
+    nf += nk;
+    const gx = B[a].mx * sMul, gy = B[a].my * sMul;
+    const d2x = (Em(gx + 1, gy) + Em(gx - 1, gy) - 2 * Em(gx, gy)) / (hk * hk);
+    const d2y = (Em(gx, gy + 1) + Em(gx, gy - 1) - 2 * Em(gx, gy)) / (hk * hk);
+    jsSum += nk * 0.5 * (d2x + d2y);
+    e0Twist += xi - Ek;
+    const ep = Em(gx + 1, gy) - S.mu, em = Em(gx - 1, gy) - S.mu;
+    const xAvg = 0.5 * (ep + em);
+    e1Twist += xAvg - Math.hypot(xAvg, D0 * Math.sqrt(d2));
+  }
+  const Up = invUp > 1e-12 ? N / invUp : 1;
+  const nfDens = Math.max(1e-6, nf / N);
+  const Js = Math.max(1e-6, jsSum / N);
+  const JsFinite = Math.max(0, (e1Twist - e0Twist) / (N * hk * hk));
+  const cPair = Js / (4 * nfDens);
+  const e0m = Em(0, 0), q1 = 2 * Math.PI / Gs;
+  const cBare = Math.max(1e-6, 0.5 * ((Em(1, 0) - e0m) + (Em(0, 1) - e0m)) / (q1 * q1));
+  const sWeight = cPair / cBare;
+  const xiGL = S.xi / Math.SQRT2;
+  const gNL = cPair / Math.max(1e-6, xiGL * xiGL);
+  const gGapDerived = D0 > 0 ? gNL * (Up / D0) : gNL;
+  return { Up, nfDens, Js, JsFinite, cPair, cBare, sWeight, xiGL, gNL, gGapDerived };
+};
+
+//   Exact variational chiral p+ip gap equation from a set of occupied quasiparticle spinors (E_m > 0):
+//   kappa(x) = -(N/2) Σ_{E_m > 0} [ (d* v_m*)(x) u_m(x) - v_m*(x) (d* u_m)(x) ],  Delta(x) = U_p * kappa(x)
+//   (using FFT-normalised u(x) = IFFT(u_k) which carries 1/N so N * u * (d* v*) has exact 1/N bulk scaling).
+const _majGapFromSea = (S, states, Up, DrOut, DiOut, bufs = null) => {
+  const { Gs, N, M, B, kIdx } = S;
+  const ur = bufs ? bufs[0] : new Float64Array(N), ui = bufs ? bufs[1] : new Float64Array(N);
+  const dur = bufs ? bufs[2] : new Float64Array(N), dui = bufs ? bufs[3] : new Float64Array(N);
+  const vr = bufs ? bufs[4] : new Float64Array(N), vi = bufs ? bufs[5] : new Float64Array(N);
+  const dvr = bufs ? bufs[6] : new Float64Array(N), dvi = bufs ? bufs[7] : new Float64Array(N);
+  DrOut.fill(0); DiOut.fill(0);
+  const sc = -0.5 * N * Up;
+  for (let m = 0; m < states.length; m++) {
+    const stR = states[m][0], stI = states[m][1];
+    ur.fill(0); ui.fill(0); dur.fill(0); dui.fill(0);
+    vr.fill(0); vi.fill(0); dvr.fill(0); dvi.fill(0);
+    for (let a = 0; a < M; a++) {
+      const qk = kIdx[a], d0 = B[a].d[0], d1 = -B[a].d[1];   /* conj(d_a) */
+      const uR = stR[a], uI = stI[a], vR = stR[M + a], vI = -stI[M + a];   /* conj(v_a) */
+      ur[qk] = uR; ui[qk] = uI;
+      dur[qk] = d0 * uR - d1 * uI; dui[qk] = d0 * uI + d1 * uR;
+      vr[qk] = vR; vi[qk] = vI;
+      dvr[qk] = d0 * vR - d1 * vI; dvi[qk] = d0 * vI + d1 * vR;
+    }
+    _fft2d(ur, ui, Gs, true); _fft2d(dur, dui, Gs, true);
+    _fft2d(vr, vi, Gs, true); _fft2d(dvr, dvi, Gs, true);
+    for (let c = 0; c < N; c++) {
+      const ar = dvr[c] * ur[c] - dvi[c] * ui[c] - (vr[c] * dur[c] - vi[c] * dui[c]);
+      const ai = dvr[c] * ui[c] + dvi[c] * ur[c] - (vr[c] * dui[c] + vi[c] * dur[c]);
+      DrOut[c] += sc * ar; DiOut[c] += sc * ai;
+    }
+  }
+};
+
+//   Measure the static-BdG emergent vortex core healing length xi_h from one self-consistent chiral p+ip gap pass:
+//   fits |Delta_sc(r)| / Delta_bulk = tanh(r / xi_core) around core 0 (should sit near xi_BdG / sqrt(2)).
+const _majStaticBdGCore = (S, rEig, pos, cores, Up) => {
+  const { Gs, N, M, n, mi } = S;
+  const sea = [];
+  for (let k = 0; k < pos.length; k++) {
+    const m = pos[k], sr = new Float64Array(n), si = new Float64Array(n);
+    for (let j = 0; j < n; j++) { sr[j] = rEig.Vr[j * n + m]; si[j] = rEig.Vi[j * n + m]; }
+    sea.push([sr, si]);
+  }
+  const DrSc = new Float64Array(N), DiSc = new Float64Array(N);
+  _majGapFromSea(S, sea, Up, DrSc, DiSc);
+  const [x0, y0] = cores[0];
+  let bulkSum = 0, bulkCnt = 0;
+  for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) {
+    let minR = Infinity;
+    for (let a = 0; a < cores.length; a++) { const rr = Math.hypot(mi(x - cores[a][0]), mi(y - cores[a][1])); if (rr < minR) minR = rr; }
+    if (minR > 3.5) { bulkSum += Math.hypot(DrSc[y * Gs + x], DiSc[y * Gs + x]); bulkCnt++; }
+  }
+  const dBulk = bulkCnt ? bulkSum / bulkCnt : S.D0;
+  //   Estimate core slope via points in 0.4 <= r <= 3.0 around core 0 where 0.15 < |Delta|/dBulk < 0.85
+  let xiSum = 0, xiCnt = 0;
+  for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) {
+    const rr = Math.hypot(mi(x - x0), mi(y - y0));
+    if (rr < 0.4 || rr > 3.0) continue;
+    const amp = Math.hypot(DrSc[y * Gs + x], DiSc[y * Gs + x]) / Math.max(1e-12, dBulk);
+    if (amp > 0.15 && amp < 0.85) { xiSum += rr / Math.atanh(amp); xiCnt++; }
+  }
+  const xiCoreBdG = xiCnt ? xiSum / xiCnt : S.xi / Math.SQRT2;
+  return { DrSc, DiSc, dBulk, dBulkRatio: dBulk / Math.max(1e-12, S.D0), xiCoreBdG };
+};
+
+//   AHC Medium-Native Pair-Field Superfluid (shared medium IFS dispersion E_pair(k - A) = s_weight * eps_med(k - A), exact medium proper time fluidScale = 1):
+//   (gamma + i*alpha) d_tau psi = -E_pair(k - A) psi + g_nl * (1 - |psi|^2 - V_bowl - V_pin - V_dis) psi + g_gap * delta_kappa_M(x,tau) + eta(x,tau).
+const _majFluxA = (S, pins) => {
+  const { Gs, cx, cy } = S;
+  let sx = 0, sy = 0;
+  for (let a = 0; a < pins.length; a++) {
+    const s = pins[a][2] >= 0 ? 1 : -1;
+    sx += s * (pins[a][1] - cy);
+    sy -= s * (pins[a][0] - cx);
+  }
+  const f = 2 * Math.PI / (Gs * Gs);
+  return [f * sx, f * sy];
+};
+const _majDetectVortices = (S, pr, pi, pins, maxR = Infinity) => {
+  const { Gs, cx, cy, mi } = S, found = [];
+  const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return a; };
+  for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) {
+    if (maxR < Infinity && Math.hypot(mi(x + 0.5 - cx), mi(y + 0.5 - cy)) > maxR) continue;
+    const y1 = (y + 1) % Gs, x1 = (x + 1) % Gs;
+    const c00 = y * Gs + x, c10 = y * Gs + x1, c11 = y1 * Gs + x1, c01 = y1 * Gs + x;
+    const p00 = Math.atan2(pi[c00], pr[c00]);
+    const p10 = Math.atan2(pi[c10], pr[c10]);
+    const p11 = Math.atan2(pi[c11], pr[c11]);
+    const p01 = Math.atan2(pi[c01], pr[c01]);
+    const w = wrap(p10 - p00) + wrap(p11 - p10) + wrap(p01 - p11) + wrap(p00 - p01);
+    const q = Math.round(w / (2 * Math.PI));
+    if (q !== 0) {
+      const mr = 0.25 * (pr[c00] + pr[c10] + pr[c11] + pr[c01]), mi0 = 0.25 * (pi[c00] + pi[c10] + pi[c11] + pi[c01]);
+      const axr = 0.5 * ((pr[c10] - pr[c00]) + (pr[c11] - pr[c01])), axi = 0.5 * ((pi[c10] - pi[c00]) + (pi[c11] - pi[c01]));
+      const ayr = 0.5 * ((pr[c01] - pr[c00]) + (pr[c11] - pr[c10])), ayi = 0.5 * ((pi[c01] - pi[c00]) + (pi[c11] - pi[c10]));
+      const det = axr * ayi - axi * ayr;
+      let du = 0, dv = 0;
+      if (Math.abs(det) > 1e-12) {
+        du = Math.max(-0.5, Math.min(0.5, -(ayi * mr - ayr * mi0) / det));
+        dv = Math.max(-0.5, Math.min(0.5, -(-axi * mr + axr * mi0) / det));
+      }
+      found.push([((x + 0.5 + du) % Gs + Gs) % Gs, ((y + 0.5 + dv) % Gs + Gs) % Gs, q]);
+    }
+  }
+  let lagSum = 0, lagMax = 0, matched = 0;
+  const cores = (pins || []).map(([px, py, ps]) => {
+    let bestD = Infinity, best = null;
+    for (const [vx, vy, vq] of found) {
+      if ((vq > 0 ? 1 : -1) !== (ps >= 0 ? 1 : -1)) continue;
+      const d = Math.hypot(mi(vx - px), mi(vy - py));
+      if (d < bestD) { bestD = d; best = [vx, vy, vq]; }
+    }
+    if (best) { lagSum += bestD; if (bestD > lagMax) lagMax = bestD; matched++; return best; }
+    return [px, py, ps];
+  });
+  return { vortices: found, nVortices: found.length, cores, lagMean: matched ? lagSum / matched : 0, lagMax, matched };
+};
+const _majFluidCreate = (S, cores0, opts = {}) => {
+  const { Gs, N, M, n, D0, mi, B, kIdx } = S;
+  const derived = opts.derived || _majDeriveMediumFluid(S);
+  let gamma = opts.gamma ?? 0.78, alpha = opts.alpha ?? -Math.sqrt(1 - 0.78 * 0.78);
+  let cDen = gamma * gamma + alpha * alpha, cr = gamma / cDen, ci = -alpha / cDen;
+  //   Shared medium IFS dispersion band eps_med(k) = max(0, E(k) - E(0)) sampled at native Gm x Gm modes (ZERO textbook k^2, matching living P2 slot directly!)
+  const e0 = S.Em(0, 0), epsGrid = new Float64Array(N), halfGs = Gs >> 1;
+  for (let my = 0; my < Gs; my++) {
+    const sy = my >= halfGs ? my - Gs : my;
+    for (let mx = 0; mx < Gs; mx++) {
+      const sx = mx >= halfGs ? mx - Gs : mx;
+      epsGrid[my * Gs + mx] = Math.max(0, S.Em(sx, sy) - e0);
+    }
+  }
+  const xiBdG = S.xi;
+  //   Derived directly from static BdG (ZERO hand-tuned sPair, ZERO 0.14*d cap): xi_h = xi_BdG / sqrt(2), g_nl = c_pair / xi_h^2, sPair = c_pair / c_bare
+  const xiHeal = opts.xiF ?? derived.xiGL;
+  const sPair = derived.sWeight;
+  const gNL = opts.gNL ?? (derived.cPair / Math.max(1e-6, xiHeal * xiHeal));
+  const V0 = opts.V0 ?? 3.5, wp = opts.wp ?? 1.7, inv2w2 = 1 / (2 * wp * wp);
+  const backReact = opts.backReact !== false;
+  //   Pure chiral p+ip gap equation produces zero ad-hoc density term (gFb = 0) and exact gap coupling g_gap = g_nl * (U_p / D0)
+  const gFb = backReact ? (opts.gFb ?? 0.0) : 0;
+  const gGap = backReact ? (opts.gGap ?? (D0 > 0 ? gNL * (derived.Up / D0) : gNL)) : 0;
+  const disorder = Math.max(0, +opts.disorder || 0), noise = Math.max(0, +opts.noise || 0);
+  let rng = ((opts.seed | 0) || 1) >>> 0;
+  const nextRand = () => { rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0; return (rng + 0.5) / 4294967296; };
+  const nextGauss = () => { const u1 = Math.max(1e-12, nextRand()), u2 = nextRand(); return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); };
+  const vDis = new Float64Array(N);
+  if (opts.vBowl && opts.vBowl.length === N) {
+    for (let c = 0; c < N; c++) vDis[c] = opts.vBowl[c];
+  }
+  if (disorder > 0) {
+    const dr = new Float64Array(N), di = new Float64Array(N), kCut = Math.min(6, (Gs >> 1) - 1);
+    for (let my = -kCut; my <= kCut; my++) for (let mx = -kCut; mx <= kCut; mx++) {
+      if (!mx && !my) continue;
+      if (mx * mx + my * my > kCut * kCut) continue;
+      const qk = ((my % Gs) + Gs) % Gs * Gs + ((mx % Gs) + Gs) % Gs;
+      const w = 1 / (1 + 0.25 * (mx * mx + my * my));
+      dr[qk] = w * nextGauss(); di[qk] = w * nextGauss();
+    }
+    _fft2d(dr, di, Gs, true);
+    let mean = 0; for (let c = 0; c < N; c++) mean += dr[c]; mean /= N;
+    let var2 = 0; for (let c = 0; c < N; c++) { const v = dr[c] - mean; var2 += v * v; }
+    const sc = var2 > 0 ? disorder / Math.sqrt(var2 / N) : 0;
+    for (let c = 0; c < N; c++) vDis[c] += (dr[c] - mean) * sc;
+  }
+  const [DrInit, DiInit] = opts.bowlRtf ? S.pairFieldBowl(cores0, opts.bowlRtf) : S.pairFieldCores(cores0);
+  const pr = new Float64Array(N), pi = new Float64Array(N);
+  const invD0 = D0 > 0 ? 1 / D0 : 1;
+  for (let c = 0; c < N; c++) { pr[c] = DrInit[c] * invD0; pi[c] = DiInit[c] * invD0; }
+  const DrBuf = new Float64Array(N), DiBuf = new Float64Array(N), prevR = new Float64Array(N), prevI = new Float64Array(N);
+  //   Equilibrium-subtracted, manifold-projected chiral p+ip zero-mode back-reaction: delta_kappa_M = kappa_M[V_proj] - kappa_M[Gframe]
+  const fbN = new Float64Array(N), fbKr = new Float64Array(N), fbKi = new Float64Array(N);
+  const _uR = Array.from({ length: 4 }, () => new Float64Array(N)), _uI = Array.from({ length: 4 }, () => new Float64Array(N));
+  const _dR = Array.from({ length: 4 }, () => new Float64Array(N)), _dI = Array.from({ length: 4 }, () => new Float64Array(N));
+  const computeKappaM = (vecs, outR, outI) => {
+    outR.fill(0); outI.fill(0);
+    const K = vecs.length;
+    if (K < 2) return;
+    for (let m = 0; m < K; m++) {
+      const ur = _uR[m], ui = _uI[m], dr = _dR[m], di = _dI[m];
+      ur.fill(0); ui.fill(0); dr.fill(0); di.fill(0);
+      const vr = vecs[m][0], vi = vecs[m][1];
+      for (let a = 0; a < M; a++) {
+        const qk = kIdx[a], r = vr[a], im = vi[a], d0 = B[a].d[0], d1 = -B[a].d[1];   /* conj(d_a) */
+        ur[qk] = r; ui[qk] = im;
+        dr[qk] = d0 * r - d1 * im; di[qk] = d0 * im + d1 * r;
+      }
+      _fft2d(ur, ui, Gs, true);
+      _fft2d(dr, di, Gs, true);
+    }
+    //   Exact 1/2 occupation-weighted Majorana cross-pairing: kappa_M(x) = +(i N / 2) Σ_p [ u_{2p}(d* u_{2p+1}) - u_{2p+1}(d* u_{2p}) ]
+    const sc = 0.5 * N;
+    for (let p = 0; p + 1 < K; p += 2) {
+      const u0r = _uR[p], u0i = _uI[p], d0r = _dR[p], d0i = _dI[p];
+      const u1r = _uR[p + 1], u1i = _uI[p + 1], d1r = _dR[p + 1], d1i = _dI[p + 1];
+      for (let c = 0; c < N; c++) {
+        const tr = (u0r[c] * d1r[c] - u0i[c] * d1i[c]) - (u1r[c] * d0r[c] - u1i[c] * d0i[c]);
+        const ti = (u0r[c] * d1i[c] + u0i[c] * d1r[c]) - (u1r[c] * d0i[c] + u1i[c] * d0r[c]);
+        //   Multiply by +i * sc: (+i)*(tr + i*ti) = -ti + i*tr
+        outR[c] += -sc * ti;
+        outI[c] += sc * tr;
+      }
+    }
+  };
+  const _kProjR = new Float64Array(N), _kProjI = new Float64Array(N), _kEqR = new Float64Array(N), _kEqI = new Float64Array(N);
+  const sampleEps = (fx, fy) => {
+    const gx = ((fx % Gs) + Gs) % Gs, gy = ((fy % Gs) + Gs) % Gs;
+    const x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = (x0 + 1) % Gs, y1 = (y0 + 1) % Gs;
+    const tx = gx - x0, ty = gy - y0;
+    return (1 - tx) * (1 - ty) * epsGrid[y0 * Gs + x0] + tx * (1 - ty) * epsGrid[y0 * Gs + x1] + (1 - tx) * ty * epsGrid[y1 * Gs + x0] + tx * ty * epsGrid[y1 * Gs + x1];
+  };
+  const nlHalf = (pins, h, withNoise) => {
+    const np = pins ? pins.length : 0, nSig = withNoise && noise > 0 ? noise * Math.sqrt(h) : 0;
+    for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) {
+      const c = y * Gs + x;
+      let V = vDis[c] + (gFb > 0 ? gFb * fbN[c] : 0);
+      for (let a = 0; a < np; a++) {
+        const dx = mi(x - pins[a][0]), dy = mi(y - pins[a][1]);
+        V += V0 * Math.exp(-(dx * dx + dy * dy) * inv2w2);
+      }
+      const g = gNL * (1 - V), r = pr[c], im = pi[c], I0 = r * r + im * im;
+      //   Exact cancellation-free analytic integral of d psi/dt = (cr + i*ci)*(g - g_nl*|psi|^2)*psi for all g and cr >= 0
+      const xg = Math.max(-40, Math.min(40, 2 * cr * g * h));
+      const phi1 = Math.abs(xg) < 1e-4 ? (1 + xg * (0.5 + xg * (1 / 6 + xg / 24))) : Math.expm1(xg) / xg;
+      const u = Math.max(0, 2 * cr * gNL * h * I0 * phi1);
+      const psi1 = u < 1e-4 ? (1 - u * (0.5 - u * (1 / 3 - 0.25 * u))) : Math.log1p(u) / u;
+      const s = Math.exp(0.5 * xg) / Math.sqrt(1 + u);
+      const dph = ci * h * (g - gNL * I0 * phi1 * psi1), cs = Math.cos(dph), sn = Math.sin(dph);
+      let nr = s * (cs * r - sn * im), ni = s * (sn * r + cs * im);
+      if (gGap > 0) {
+        //   Variational equilibrium-subtracted gap feedback: +(cr + i*ci) * gGap * delta_kappa_M
+        const kr = fbKr[c], ki = fbKi[c];
+        nr += gGap * h * (cr * kr - ci * ki);
+        ni += gGap * h * (cr * ki + ci * kr);
+      }
+      if (nSig > 0) { nr += nSig * nextGauss(); ni += nSig * nextGauss(); }
+      pr[c] = nr; pi[c] = ni;
+    }
+  };
+  const linStep = (ax, ay, dt) => {
+    const shX = ax * Gs / (2 * Math.PI), shY = ay * Gs / (2 * Math.PI);
+    _fft2d(pr, pi, Gs, false);
+    for (let my = 0; my < Gs; my++) {
+      for (let mx = 0; mx < Gs; mx++) {
+        const c = my * Gs + mx;
+        const ep = sPair * sampleEps(mx - shX, my - shY);
+        const em = Math.exp(-Math.min(40, cr * ep * dt));
+        const ang = -ci * ep * dt, cs = Math.cos(ang), sn = Math.sin(ang);
+        const ar = pr[c], ai = pi[c];
+        pr[c] = em * (cs * ar - sn * ai); pi[c] = em * (sn * ar + cs * ai);
+      }
+    }
+    _fft2d(pr, pi, Gs, true);
+  };
+  const fl = {
+    Gs, N, D0, gamma, alpha, xiF: xiHeal, xiHeal, xiBdG,
+    Up: derived.Up, nfDens: derived.nfDens, Js: derived.Js, JsFinite: derived.JsFinite,
+    cPair: derived.cPair, cBare: derived.cBare, sWeight: derived.sWeight, sPair, gNL, epsGrid,
+    V0, wp, inv2w2, cr, ci, backReact, gFb, gGap, disorder, noise, vDis, vBowl: !!(opts.vBowl && opts.vBowl.length === N),
+    pr, pi, fbN, fbKr, fbKi, fbCoreDep: 0, fbGapNorm: 0, phiGlobal: 0, pins: cores0,
+    getRng: () => rng,
+    setRng: (v) => { rng = v >>> 0; },
+    setDamping: (gNew, aNew) => {
+      gamma = gNew; alpha = aNew;
+      cDen = gamma * gamma + alpha * alpha; cr = gamma / cDen; ci = -alpha / cDen;
+      fl.gamma = gamma; fl.alpha = alpha; fl.cr = cr; fl.ci = ci;
+    },
+    setBackReaction: (V, Gframe = null, Udyn = null) => {
+      fbN.fill(0); fbKr.fill(0); fbKi.fill(0); fl.fbCoreDep = 0; fl.fbGapNorm = 0;
+      if (!V || V.length < 2) return;
+      const K = V.length;
+      if (Gframe && Gframe.length === K && (K === 2 || K === 4)) {
+        //   Polar-project V onto the normalized instantaneous zero-mode manifold Gframe so leaked continuum components
+        //   (and their norm loss) CANNOT feed back, and subtract the smooth adiabatic equilibrium pairing
+        //   J_eq = U_dyn · J_0 · U_dyn^T so dynamical phase commutes out with zero branch-cut jumps.
+        const J0 = K === 4
+          ? [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 1], [0, 0, -1, 0]]
+          : [[0, 1], [-1, 0]];
+        const O = Array.from({ length: K }, (_, i) => Array.from({ length: K }, (_, j) => {
+          let d2 = 0;
+          const gr = Gframe[i][0], gi = Gframe[i][1], vr = V[j][0], vi = V[j][1];
+          for (let q = 0; q < n; q++) d2 += gr[q] * vr[q] + gi[q] * vi[q];
+          return d2;
+        }));
+        const Q = K === 4 ? _polar4(O).U : _polar2(O);
+        const U = (Udyn && Udyn.length === K) ? Udyn : Array.from({ length: K }, (_, i) => Array.from({ length: K }, (_, j) => (i === j ? 1 : 0)));
+        //   Evolved pairing matrix Jcur = Q J0 Q^T minus smooth adiabatic equilibrium Jeq = U J0 U^T
+        const dJ = Array.from({ length: K }, () => new Array(K).fill(0));
+        let maxDJ = 0;
+        for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) {
+          let jc = 0, je = 0;
+          for (let p = 0; p < K; p++) for (let q = 0; q < K; q++) {
+            const jpq = J0[p][q];
+            if (!jpq) continue;
+            jc += Q[a][p] * jpq * Q[b][q];
+            je += U[a][p] * jpq * U[b][q];
+          }
+          const dv = jc - je;
+          dJ[a][b] = dv; dJ[b][a] = -dv;
+          if (Math.abs(dv) > maxDJ) maxDJ = Math.abs(dv);
+        }
+        if (maxDJ < 1e-12) return;
+        for (let m = 0; m < K; m++) {
+          const ur = _uR[m], ui = _uI[m], dr = _dR[m], di = _dI[m];
+          ur.fill(0); ui.fill(0); dr.fill(0); di.fill(0);
+          const vr = Gframe[m][0], vi = Gframe[m][1];
+          for (let a = 0; a < M; a++) {
+            const qk = kIdx[a], r = vr[a], im = vi[a], d0 = B[a].d[0], d1 = -B[a].d[1];
+            ur[qk] = r; ui[qk] = im;
+            dr[qk] = d0 * r - d1 * im; di[qk] = d0 * im + d1 * r;
+          }
+          _fft2d(ur, ui, Gs, true);
+          _fft2d(dr, di, Gs, true);
+        }
+        const sc = 0.5 * N;
+        for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) {
+          const w = dJ[a][b];
+          if (Math.abs(w) < 1e-12) continue;
+          const u0r = _uR[a], u0i = _uI[a], d0r = _dR[a], d0i = _dI[a];
+          const u1r = _uR[b], u1i = _uI[b], d1r = _dR[b], d1i = _dI[b];
+          const sw = sc * w;
+          for (let c = 0; c < N; c++) {
+            const tr = (u0r[c] * d1r[c] - u0i[c] * d1i[c]) - (u1r[c] * d0r[c] - u1i[c] * d0i[c]);
+            const ti = (u0r[c] * d1i[c] + u0i[c] * d1r[c]) - (u1r[c] * d0i[c] + u1i[c] * d0r[c]);
+            fbKr[c] += -sw * ti;
+            fbKi[c] += sw * tr;
+          }
+        }
+        let kSum2 = 0;
+        for (let c = 0; c < N; c++) kSum2 += fbKr[c] * fbKr[c] + fbKi[c] * fbKi[c];
+        fl.fbGapNorm = gGap * Math.sqrt(kSum2 / N);
+      } else {
+        computeKappaM(V, fbKr, fbKi);
+        let kSum2 = 0;
+        for (let c = 0; c < N; c++) kSum2 += fbKr[c] * fbKr[c] + fbKi[c] * fbKi[c];
+        fl.fbGapNorm = gGap * Math.sqrt(kSum2 / N);
+      }
+    },
+    delta: () => { for (let c = 0; c < N; c++) { DrBuf[c] = D0 * pr[c]; DiBuf[c] = D0 * pi[c]; } return [DrBuf, DiBuf]; },
+    step: (pins, dtTotal, withNoise = true, fluxOverride = null) => {
+      fl.pins = pins;
+      if (!(dtTotal > 0)) return;
+      const [ax, ay] = fluxOverride || _majFluxA(S, pins);
+      const dtMax = Math.min(0.4, 0.25 / Math.max(0.1, gNL));
+      const ns = Math.max(1, Math.ceil(dtTotal / dtMax)), dt = dtTotal / ns;
+      for (let s = 0; s < ns; s++) {
+        prevR.set(pr); prevI.set(pi);
+        nlHalf(pins, 0.5 * dt, withNoise);
+        linStep(ax, ay, dt);
+        nlHalf(pins, 0.5 * dt, withNoise);
+        let re = 0, im = 0;
+        for (let c = 0; c < N; c++) { re += prevR[c] * pr[c] + prevI[c] * pi[c]; im += prevR[c] * pi[c] - prevI[c] * pr[c]; }
+        if (re * re + im * im > 1e-24) fl.phiGlobal += Math.atan2(im, re);
+      }
+    },
+    detect: (pins = fl.pins, maxR = Infinity) => _majDetectVortices(S, pr, pi, pins, maxR),
+    pairFine: (Gf) => {
+      const fr = Float64Array.from(pr), fi = Float64Array.from(pi);
+      _fft2d(fr, fi, Gs, false);
+      const ur = new Float64Array(Gf * Gf), ui = new Float64Array(Gf * Gf), half = Gs >> 1, sc = (Gf * Gf) / N;
+      for (let my = -half; my < half; my++) for (let mx = -half; mx < half; mx++) {
+        const src = ((my + Gs) % Gs) * Gs + ((mx + Gs) % Gs);
+        const dst = ((my + Gf) % Gf) * Gf + ((mx + Gf) % Gf);
+        ur[dst] = fr[src] * sc; ui[dst] = fi[src] * sc;
+      }
+      _fft2d(ur, ui, Gf, true);
+      const out = new Float32Array(2 * Gf * Gf);
+      for (let c = 0; c < Gf * Gf; c++) { out[2 * c] = D0 * ur[c]; out[2 * c + 1] = D0 * ui[c]; }
+      return out;
+    },
+  };
+  if (opts.unpinnedRelax) {
+    //   Zero-pin phase-locked amplitude relaxation: heals core profiles to exact medium dispersion without radial drift or pinning potentials,
+    //   followed by 5 brief unlocked steps so the phase & amplitude settle freely with ZERO pins.
+    const gSave = gamma, aSave = alpha;
+    fl.setDamping(1.0, 0.0);
+    const ph0 = new Float64Array(N);
+    for (let c = 0; c < N; c++) ph0[c] = Math.atan2(pi[c], pr[c]);
+    const rFlux = opts.relaxFlux || [0, 0];
+    const tRel = opts.relaxTime ?? (6.0 / Math.max(1e-4, gNL));
+    const nRel = Math.max(12, Math.ceil(tRel / 0.5)), hRel = tRel / nRel;
+    for (let s = 0; s < nRel; s++) {
+      nlHalf([], 0.5 * hRel, false);
+      linStep(rFlux[0], rFlux[1], hRel);
+      nlHalf([], 0.5 * hRel, false);
+      for (let c = 0; c < N; c++) {
+        const amp = Math.hypot(pr[c], pi[c]);
+        pr[c] = amp * Math.cos(ph0[c]); pi[c] = amp * Math.sin(ph0[c]);
+      }
+    }
+    const hFree = 0.03 / Math.max(1e-4, gNL);
+    for (let s = 0; s < 5; s++) fl.step([], hFree, false, rFlux);
+    fl.setDamping(gSave, aSave);
+    fl.phiGlobal = 0;
+  } else {
+    const relaxSteps = opts.relaxSteps ?? 60;
+    if (relaxSteps > 0) {
+      const gSave = gamma, aSave = alpha;
+      fl.setDamping(1.0, 0.0);
+      const rPins = opts.relaxPins || cores0, rFlux = opts.relaxFlux || _majFluxA(S, cores0);
+      fl.step(rPins, Math.max(relaxSteps * 0.10, 4.0 / Math.max(0.05, gNL)), false, rFlux);
+      fl.setDamping(gSave, aSave);
+      fl.phiGlobal = 0;
+    }
+  }
+  return fl;
+};
+
+//   Block-2 LOBPCG on H² for bowl-confined 2-vortex Majorana pairs (K = 2, C-real subspace)
+const _lobpcg2H2 = (S, applyH, X0, maxIter = 24, tol = 2e-5) => {
+  const { M, n, B, D0 } = S;
+  const invD = new Float64Array(n);
+  for (let a = 0; a < M; a++) { const w = 1 / (B[a].xi * B[a].xi + D0 * D0); invD[a] = w; invD[M + a] = w; }
+  const dot = (a, b) => { let s = 0; for (let j = 0; j < n; j++) s += a[0][j] * b[0][j] + a[1][j] * b[1][j]; return s; };
+  const tmp1 = [new Float64Array(n), new Float64Array(n)];
+  const applyH2 = (v) => {
+    const out = [new Float64Array(n), new Float64Array(n)];
+    applyH(v[0], v[1], tmp1[0], tmp1[1], 1);
+    applyH(tmp1[0], tmp1[1], out[0], out[1], -1);
+    return out;
+  };
+  const orthoPair = (vecs, Avecs) => {
+    const out = [], Aout = [];
+    for (let idx = 0; idx < vecs.length; idx++) {
+      const r = Float64Array.from(vecs[idx][0]), im = Float64Array.from(vecs[idx][1]);
+      const ar = Float64Array.from(Avecs[idx][0]), ai = Float64Array.from(Avecs[idx][1]);
+      for (let pass = 0; pass < 2; pass++) for (let k = 0; k < out.length; k++) {
+        let c = 0; for (let j = 0; j < n; j++) c += out[k][0][j] * r[j] + out[k][1][j] * im[j];
+        for (let j = 0; j < n; j++) { r[j] -= c * out[k][0][j]; im[j] -= c * out[k][1][j]; ar[j] -= c * Aout[k][0][j]; ai[j] -= c * Aout[k][1][j]; }
+      }
+      let n2 = 0; for (let j = 0; j < n; j++) n2 += r[j] * r[j] + im[j] * im[j];
+      const nrm = Math.sqrt(n2);
+      if (nrm > 1e-10) { for (let j = 0; j < n; j++) { r[j] /= nrm; im[j] /= nrm; ar[j] /= nrm; ai[j] /= nrm; } out.push([r, im]); Aout.push([ar, ai]); }
+    }
+    return [out, Aout];
+  };
+  let [X, AX] = orthoPair(X0, X0.map(applyH2)), P = [], AP = [], eigs = [0, 0];
+  for (let it = 0; it < maxIter; it++) {
+    const S2 = new Float64Array(4);
+    for (let i = 0; i < 2; i++) for (let j = i; j < 2; j++) { const v = dot(X[i], AX[j]); S2[i * 2 + j] = v; S2[j * 2 + i] = v; }
+    const ev2 = symEig(S2, 2); eigs = Array.from(ev2.d);
+    const Xn = [], AXn = [];
+    for (let c = 0; c < 2; c++) {
+      const xr = new Float64Array(n), xi = new Float64Array(n), ar = new Float64Array(n), ai = new Float64Array(n);
+      for (let r = 0; r < 2; r++) { const w = ev2.V[r * 2 + c]; for (let j = 0; j < n; j++) { xr[j] += w * X[r][0][j]; xi[j] += w * X[r][1][j]; ar[j] += w * AX[r][0][j]; ai[j] += w * AX[r][1][j]; } }
+      Xn.push([xr, xi]); AXn.push([ar, ai]);
+    }
+    X = Xn; AX = AXn;
+    const W = [], AW = []; let maxRes = 0;
+    for (let c = 0; c < 2; c++) {
+      const rr = new Float64Array(n), ri = new Float64Array(n), lam = eigs[c]; let n2 = 0;
+      for (let j = 0; j < n; j++) { const a = AX[c][0][j] - lam * X[c][0][j], b = AX[c][1][j] - lam * X[c][1][j]; n2 += a * a + b * b; rr[j] = a * invD[j]; ri[j] = b * invD[j]; }
+      const rn = Math.sqrt(n2); if (rn > maxRes) maxRes = rn;
+      if (rn > tol * 0.25) { W.push([rr, ri]); AW.push(applyH2([rr, ri])); }
+    }
+    if (maxRes < tol || !W.length) break;
+    const [basis, Abasis] = orthoPair([...X, ...W, ...P], [...AX, ...AW, ...AP]), k = basis.length;
+    const Sk = new Float64Array(k * k);
+    for (let i = 0; i < k; i++) for (let j = i; j < k; j++) { const v = dot(basis[i], Abasis[j]); Sk[i * k + j] = v; Sk[j * k + i] = v; }
+    const evk = symEig(Sk, k);
+    const Xnew = [], AXnew = [], Pnew = [], APnew = [];
+    for (let c = 0; c < 2; c++) {
+      const xr = new Float64Array(n), xi = new Float64Array(n), ar = new Float64Array(n), ai = new Float64Array(n);
+      const pr = new Float64Array(n), pi = new Float64Array(n), apr = new Float64Array(n), api = new Float64Array(n);
+      for (let r = 0; r < k; r++) {
+        const w = evk.V[r * k + c];
+        for (let j = 0; j < n; j++) { xr[j] += w * basis[r][0][j]; xi[j] += w * basis[r][1][j]; ar[j] += w * Abasis[r][0][j]; ai[j] += w * Abasis[r][1][j]; }
+        if (r >= 2) for (let j = 0; j < n; j++) { pr[j] += w * basis[r][0][j]; pi[j] += w * basis[r][1][j]; apr[j] += w * Abasis[r][0][j]; api[j] += w * Abasis[r][1][j]; }
+      }
+      Xnew.push([xr, xi]); AXnew.push([ar, ai]); Pnew.push([pr, pi]); APnew.push([apr, api]);
+    }
+    X = Xnew; AX = (it % 10 === 9) ? Xnew.map(applyH2) : AXnew; P = Pnew; AP = APnew;
+  }
+  const eps = eigs.map((v) => Math.sqrt(Math.max(0, v))).sort((a, b) => a - b);
+  return { B2: X, eps0: 0.5 * (eps[0] + eps[1]) };
+};
+
+const _polar2 = (A) => {
+  //   Exact 2x2 polar factor U in O(2) of A = [[a,b],[c,d]]: closest orthogonal matrix maximizing Tr(U^T A)
+  const a = A[0][0], b = A[0][1], c = A[1][0], d = A[1][1], det = a * d - b * c;
+  if (det >= 0) {
+    const x = a + d, y = c - b, nrm = Math.hypot(x, y) || 1, ca = x / nrm, sa = y / nrm;
+    return [[ca, -sa], [sa, ca]];
+  }
+  const x = a - d, y = b + c, nrm = Math.hypot(x, y) || 1, ca = x / nrm, sa = y / nrm;
+  return [[ca, sa], [sa, -ca]];
+};
+
+export function majoranaDeriveFluid(o) {
+  const S = _majSetup({ ...o, Gs: o.Gs ?? (o.Gm >= 32 && o.Gm % 32 === 0 ? 32 : null) });
+  return { ..._majDeriveMediumFluid(S), xiBdG: S.xi, vF: S.vF, kF: S.kF, Gs: S.Gs, M: S.M };
+}
+
+export function majoranaQubitLive(o) {
+  const mode = o.mode ?? "exchange", isMagnus = mode === "magnus", isBowl = mode === "magnus-bowl", isFree = isMagnus || isBowl;
+  const GsPref = o.Gs ?? (o.Gm >= 32 && o.Gm % 32 === 0 ? 32 : null);
+  const GsEff = GsPref || (() => { let g = o.Gm; while (g > 40 && g % 2 === 0) g >>= 1; return g; })();
+  const bowlRtf = isBowl ? (o.bowlRtf ?? 0.375 * GsEff) : null;
+  let vBowl = null, Vtrap = o.Vtrap ?? null;
+  if (isBowl) {
+    const N = GsEff * GsEff, c0 = GsEff / 2 + 0.5, ww = Math.max(0.9, 0.0375 * GsEff), vCap = 3.0, mu0 = o.mu ?? 0.5;
+    vBowl = new Float64Array(N);
+    if (!Vtrap) Vtrap = new Float64Array(N);
+    const mi0 = (a) => a - GsEff * Math.round(a / GsEff);
+    for (let y = 0; y < GsEff; y++) for (let x = 0; x < GsEff; x++) {
+      const c = y * GsEff + x, r = Math.hypot(mi0(x - c0), mi0(y - c0));
+      const vb = 0.5 * vCap * (1 + Math.tanh((r - bowlRtf) / ww));
+      vBowl[c] = vb;
+      if (!o.Vtrap) Vtrap[c] = mu0 * vb;
+    }
+  }
+  const S = _majSetup({ ...o, Gs: GsEff, Vtrap }), { M, n, B } = S;
+  const K = isBowl ? 2 : 4;
+  //   NO clamp on d — d is honored directly as a physical separation parameter
+  const d = o.d ?? (isBowl ? 8 : (isMagnus ? 10 : Math.min(16, S.Gs >> 1)));
+  const nEx = o.nEx ?? 1, gates = o.gates ?? null, hMax = o.hMax ?? 0.8, ryFrac = o.ryFrac ?? 0.68;
+  const seqLen = (mode === "seq" || Array.isArray(gates)) ? (Array.isArray(gates) && gates.length ? gates.length : 2) : 1;
+  const nHol = o.nHol ?? (mode === "rest" ? 0 : 48 * seqLen);
+  const useFluid = isFree || !!o.fluid;
+  //   ONE LAW, ONE CLOCK: fluidScale = 1.0 by construction across all modes!
+  const fluidScale = o.fluidScale ?? 1.0;
+  const derived = _majDeriveMediumFluid(S);
+  const coresAt = _majQuadPath(S, d, mode, nEx, gates, ryFrac), cores0 = coresAt(0);
+  //   ZERO pins in unpinned C4 magnus and medium bowl-trap orbits!
+  const staticPins = isFree ? [] : null;
+  const fluxMagnus = isBowl ? [0, 0] : (isMagnus ? _majFluxA(S, cores0) : null);
+  const fluid = useFluid ? _majFluidCreate(S, cores0, {
+    derived,
+    gamma: isFree ? (o.gamma ?? 0.0) : (o.gamma ?? 0.78),
+    alpha: isFree ? (o.alpha ?? -1.0) : (o.alpha ?? -Math.sqrt(1 - 0.78 * 0.78)),
+    xiF: o.xiF, V0: o.V0, wp: o.wp, backReact: o.backReact, gFb: o.gFb, gGap: o.gGap,
+    disorder: o.disorder ?? 0, noise: o.noise ?? 0, seed: o.seed ?? 1,
+    vBowl, bowlRtf,
+    unpinnedRelax: isFree,
+    relaxTime: o.relaxTime,
+    relaxSteps: o.relaxSteps ?? 60,
+    relaxPins: isFree ? [] : cores0,
+    relaxFlux: isFree ? fluxMagnus : null,
+  }) : null;
+  const [DrRef0, DiRef0] = isBowl ? S.pairFieldBowl(cores0, bowlRtf) : S.pairFieldCores(cores0);
+  const [Dr0, Di0] = fluid ? fluid.delta().map((a) => Float64Array.from(a)) : [DrRef0, DiRef0];
+  const _relPhase = (ar, ai, br, bi) => {
+    let re = 0, im = 0;
+    for (let c = 0; c < S.N; c++) { re += ar[c] * br[c] + ai[c] * bi[c]; im += ar[c] * bi[c] - ai[c] * br[c]; }
+    return (re * re + im * im > 1e-24) ? Math.atan2(im, re) : null;
+  };
+  let _phiRefPrev = _relPhase(DrRef0, DiRef0, Dr0, Di0) ?? 0;
+  const _updateFluidPhi = (dr, di, uu) => {
+    const uRef = isFree ? (L.magnusTheta / Math.PI) : uu;
+    const [rr, ri] = (Math.abs(uRef) <= 1e-12 || Math.abs(uRef - Math.round(uRef)) <= 1e-12)
+      ? [DrRef0, DiRef0]
+      : (isBowl ? S.pairFieldBowl(coresAt(uRef), bowlRtf) : S.pairFieldCores(coresAt(uRef)));
+    const ph = _relPhase(rr, ri, dr, di);
+    if (ph === null) return;
+    let dph = ph - _phiRefPrev;
+    dph -= 2 * Math.PI * Math.round(dph / (2 * Math.PI));
+    _phiRefPrev = ph;
+    L.fluidPhi += dph;
+    if (fluid) fluid.phiGlobal = L.fluidPhi;
+  };
+  const [Hr, Hi] = S.hamOf(Dr0, Di0), r = _eigAll(Hr, Hi, n);
+  const pos = []; for (let m = 0; m < n; m++) if (r.d[m] > -1e-12) pos.push(m); pos.sort((a, b) => r.d[a] - r.d[b]);
+  const Hs = S.applyFftOf(Dr0, Di0, true);
+  const detectMaxR = isBowl ? 0.85 * bowlRtf : Infinity;
+  const detInit0 = isFree ? _majDetectVortices(S, Dr0, Di0, cores0, detectMaxR) : null;
+  const initCores = (detInit0 && detInit0.matched === K) ? detInit0.cores : cores0;
+  const g = _majGammasN(S, r, initCores, pos, Hs);
+  const eps0 = r.d[pos[0]], eps1 = isBowl ? 0 : r.d[pos[1]], gap = isBowl ? r.d[pos[1]] : r.d[pos[2]];
+  const staticCore = o.measureCore ? _majStaticBdGCore(S, r, pos, initCores, derived.Up) : null;
+  const cp = ([a, b]) => [Float64Array.from(a), Float64Array.from(b)];
+  const Gframe0 = g.gammas.map(cp);
+  const projSkewK = (applyH, G) => {
+    if (K === 4) return _projSkew4(applyH, G, n);
+    const hr = new Float64Array(n), hi = new Float64Array(n);
+    applyH(G[1][0], G[1][1], hr, hi);
+    let s = 0; for (let c = 0; c < n; c++) s += G[0][0][c] * hi[c] - G[0][1][c] * hr[c];
+    return [[0, s], [-s, 0]];
+  };
+  const stepSOK = (U, A, h) => {
+    if (K === 4) return _stepSO4(U, A, h);
+    const th = A[0][1] * h, ca = Math.cos(th), sa = Math.sin(th);
+    return [[ca * U[0][0] + sa * U[1][0], ca * U[0][1] + sa * U[1][1]], [-sa * U[0][0] + ca * U[1][0], -sa * U[0][1] + ca * U[1][1]]];
+  };
+  const Aframe0 = projSkewK(Hs, Gframe0);
+  const IK = Array.from({ length: K }, (_, i) => Array.from({ length: K }, (_, j) => (i === j ? 1 : 0)));
+  if (fluid && fluid.backReact) fluid.setBackReaction(g.gammas, Gframe0, IK);
+  const th0M = Math.atan2(S.mi(initCores[1][1] - initCores[0][1]), S.mi(initCores[1][0] - initCores[0][0]));
+  const initA1 = isMagnus ? [initCores[2][0], initCores[2][1]] : null;
+  const initA2 = isMagnus ? [initCores[3][0], initCores[3][1]] : null;
+  const L = {
+    S, K, d, D0: S.D0, mode, isMagnus, isBowl, isFree, bowlRtf, vBowl, Vtrap,
+    nEx, gates, ryFrac, seqLen, nHol, fluid, fluidScale, derived,
+    staticPins, nPins: staticPins ? staticPins.length : (useFluid ? 4 : 0), fluxMagnus,
+    xiCoreBdG: staticCore ? staticCore.xiCoreBdG : null, dBulkRatio: staticCore ? staticCore.dBulkRatio : null,
+    eps0, eps1, minigap: gap, coreWeights0: g.coreWeights, gsParity: g.gsParity, pfZero: g.pfZero, detW: g.detW,
+    u: 0, t: 0, steps: 0,
+    V: g.gammas.map(cp), Wv: g.gammas.map(cp), G0: g.gammas,
+    Gframe: Gframe0, Aframe: Aframe0, Udyn: IK.map((row) => row.slice()), uFrame: 0, holNext: 1,
+    dynInt0: 0, dynInt1: 0, eps0Cur: eps0, eps1Cur: eps1, maxEps1: eps1,
+    Dr0, Di0, DrCur: Float64Array.from(Dr0), DiCur: Float64Array.from(Di0),
+    fluidPhi: 0, fluidLag: 0, fluidLagMax: 0, fluidVortices: K, fluidCores: initCores,
+    magnusV1: [initCores[0][0], initCores[0][1]], magnusV2: [initCores[1][0], initCores[1][1]],
+    magnusA1: initA1 ? initA1.slice() : null, magnusA2: initA2 ? initA2.slice() : null,
+    antivortexDrift: 0, antivortexDriftMax: 0,
+    magnusThetaPrev: th0M, magnusTheta: 0, magnusDone: false, magnusHalfTurns: 0, magnusLastGate: null,
+    Hs, Hc: null, uC: 0,
+    coresAt, fluxAt: (uu) => (isFree ? fluxMagnus : _majFluxA(S, coresAt(uu))),
+  };
+  const _updateMagnusTrack = (dr, di) => {
+    const det = _majDetectVortices(S, dr, di, cores0, detectMaxR);
+    L.fluidVortices = det.nVortices;
+    const plus = det.vortices.filter((v) => v[2] > 0);
+    if (plus.length === 2) {
+      const d00 = Math.hypot(S.mi(plus[0][0] - L.magnusV1[0]), S.mi(plus[0][1] - L.magnusV1[1]));
+      const d10 = Math.hypot(S.mi(plus[1][0] - L.magnusV1[0]), S.mi(plus[1][1] - L.magnusV1[1]));
+      if (d00 <= d10) { L.magnusV1 = [plus[0][0], plus[0][1]]; L.magnusV2 = [plus[1][0], plus[1][1]]; }
+      else { L.magnusV1 = [plus[1][0], plus[1][1]]; L.magnusV2 = [plus[0][0], plus[0][1]]; }
+      const th = Math.atan2(S.mi(L.magnusV2[1] - L.magnusV1[1]), S.mi(L.magnusV2[0] - L.magnusV1[0]));
+      let dth = th - L.magnusThetaPrev;
+      dth -= 2 * Math.PI * Math.round(dth / (2 * Math.PI));
+      L.magnusTheta += dth;
+      L.magnusThetaPrev = th;
+      if (Math.abs(L.magnusTheta) >= Math.PI - 0.015) L.magnusDone = true;
+    }
+    if (isMagnus) {
+      const minus = det.vortices.filter((v) => v[2] < 0);
+      if (minus.length === 2 && L.magnusA1 && L.magnusA2) {
+        const d00 = Math.hypot(S.mi(minus[0][0] - L.magnusA1[0]), S.mi(minus[0][1] - L.magnusA1[1]));
+        const d10 = Math.hypot(S.mi(minus[1][0] - L.magnusA1[0]), S.mi(minus[1][1] - L.magnusA1[1]));
+        if (d00 <= d10) { L.magnusA1 = [minus[0][0], minus[0][1]]; L.magnusA2 = [minus[1][0], minus[1][1]]; }
+        else { L.magnusA1 = [minus[1][0], minus[1][1]]; L.magnusA2 = [minus[0][0], minus[0][1]]; }
+        const dr1 = Math.hypot(S.mi(L.magnusA1[0] - initA1[0]), S.mi(L.magnusA1[1] - initA1[1]));
+        const dr2 = Math.hypot(S.mi(L.magnusA2[0] - initA2[0]), S.mi(L.magnusA2[1] - initA2[1]));
+        L.antivortexDrift = Math.max(dr1, dr2);
+        if (L.antivortexDrift > L.antivortexDriftMax) L.antivortexDriftMax = L.antivortexDrift;
+      }
+      L.fluidCores = [
+        [L.magnusV1[0], L.magnusV1[1], 1],
+        [L.magnusV2[0], L.magnusV2[1], 1],
+        [L.magnusA1[0], L.magnusA1[1], -1],
+        [L.magnusA2[0], L.magnusA2[1], -1],
+      ];
+    } else {
+      L.fluidCores = [[L.magnusV1[0], L.magnusV1[1], 1], [L.magnusV2[0], L.magnusV2[1], 1]];
+    }
+    L.fluidLag = 0;
+    return Math.abs(L.magnusTheta) / Math.PI;
+  };
+  const _recordMagnusTurn = () => {
+    if (!isFree) return;
+    const turnsNow = Math.floor((Math.abs(L.magnusTheta) + 0.015) / Math.PI);
+    if (turnsNow > L.magnusHalfTurns) {
+      L.magnusHalfTurns = turnsNow;
+      const rd = L.read();
+      L.magnusLastGate = { halfTurns: turnsNow, theta: L.magnusTheta, t: L.t, kept: rd.kept, keptInst: rd.keptInst, qubit: rd.qubit, qubitGeo: rd.qubitGeo };
+    }
+  };
+  const tmp = [new Float64Array(n), new Float64Array(n)], k = Array.from({ length: 4 }, () => [new Float64Array(n), new Float64Array(n)]), y = [new Float64Array(n), new Float64Array(n)];
+  const Hof = (uu) => { if (L.Hc && Math.abs(L.uC - uu) < 1e-12) return L.Hc; const [a, b] = isBowl ? S.pairFieldBowl(coresAt(uu), bowlRtf) : S.pairFieldCores(coresAt(uu)); L.Hc = S.applyFftOf(a, b, true); L.uC = uu; return L.Hc; };
+  const dot = ([ar, ai], [br, bi]) => { let re = 0, im = 0; for (let j = 0; j < n; j++) { re += ar[j] * br[j] + ai[j] * bi[j]; im += ar[j] * bi[j] - ai[j] * br[j]; } return [re, im]; };
+  const rk = (H1, H2, H3, [vr, vi], h) => { const f = (Hf, ar, ai, out) => { Hf(ar, ai, tmp[0], tmp[1]); for (let j = 0; j < n; j++) { out[0][j] = tmp[1][j]; out[1][j] = -tmp[0][j]; } };
+    f(H1, vr, vi, k[0]); for (let j = 0; j < n; j++) { y[0][j] = vr[j] + h / 2 * k[0][0][j]; y[1][j] = vi[j] + h / 2 * k[0][1][j]; } f(H2, y[0], y[1], k[1]); for (let j = 0; j < n; j++) { y[0][j] = vr[j] + h / 2 * k[1][0][j]; y[1][j] = vi[j] + h / 2 * k[1][1][j]; } f(H2, y[0], y[1], k[2]);
+    for (let j = 0; j < n; j++) { y[0][j] = vr[j] + h * k[2][0][j]; y[1][j] = vi[j] + h * k[2][1][j]; } f(H3, y[0], y[1], k[3]); for (let j = 0; j < n; j++) { vr[j] += h / 6 * (k[0][0][j] + 2 * k[1][0][j] + 2 * k[2][0][j] + k[3][0][j]); vi[j] += h / 6 * (k[0][1][j] + 2 * k[1][1][j] + 2 * k[2][1][j] + k[3][1][j]); } };
+  const advanceFrameH = (Huc, uc) => {
+    if (K === 2) {
+      const { B2, eps0: e0c } = _lobpcg2H2(S, Huc, L.Gframe, 40, 1e-5);
+      const ov = Array.from({ length: 2 }, (_, a) => Array.from({ length: 2 }, (_, b) => dot(B2[a], L.Gframe[b])[0]));
+      const Q = _polar2(ov);
+      L.Gframe = Array.from({ length: 2 }, (_, b) => {
+        const gr = new Float64Array(n), gi = new Float64Array(n);
+        for (let a = 0; a < 2; a++) { const c = Q[a][b]; for (let j = 0; j < n; j++) { gr[j] += c * B2[a][0][j]; gi[j] += c * B2[a][1][j]; } }
+        return [gr, gi];
+      });
+      L.Aframe = projSkewK(Huc, L.Gframe);
+      L.uFrame = uc; L.eps0Cur = e0c; L.eps1Cur = 0;
+      return;
+    }
+    const { B4, eps0: e0c, eps1: e1c } = _lobpcg4H2(S, Huc, L.Gframe, 24, 2e-5);
+    const ov = Array.from({ length: 4 }, (_, a) => Array.from({ length: 4 }, (_, b) => dot(B4[a], L.Gframe[b])[0]));
+    const Q = _polar4(ov).U;
+    L.Gframe = Array.from({ length: 4 }, (_, b) => {
+      const gr = new Float64Array(n), gi = new Float64Array(n);
+      for (let a = 0; a < 4; a++) { const c = Q[a][b]; for (let j = 0; j < n; j++) { gr[j] += c * B4[a][0][j]; gi[j] += c * B4[a][1][j]; } }
+      return [gr, gi];
+    });
+    L.Aframe = _projSkew4(Huc, L.Gframe, n);
+    L.uFrame = uc; L.eps0Cur = e0c; L.eps1Cur = e1c;
+    if (e1c > L.maxEps1) L.maxEps1 = e1c;
+  };
+  const advanceFrame = (uc) => advanceFrameH(Hof(uc), uc);
+  L.step = (u1, tau) => {
+    const u0 = L.u;
+    if (!(tau > 0)) {
+      if (!fluid) while (L.nHol > 0 && L.holNext <= L.nHol && u1 >= L.holNext / L.nHol - 1e-12) { advanceFrame(L.holNext / L.nHol); L.holNext++; }
+      if (!isFree) L.u = u1;
+      return;
+    }
+    const ns = Math.max(1, Math.ceil(tau / hMax)), h = tau / ns, still = !isFree && (mode === "rest" || Math.abs(u1 - u0) < 1e-15);
+    if (fluid) {
+      for (let q = 0; q < ns; q++) {
+        if (fluid.backReact) fluid.setBackReaction(L.V, L.Gframe, L.Udyn);
+        const b = u0 + (u1 - u0) * (q + 0.5) / ns, c = u0 + (u1 - u0) * (q + 1) / ns;
+        const [d1r, d1i] = fluid.delta();
+        const H1 = S.applyFftOf(d1r, d1i, true);
+        if (isFree) fluid.step(staticPins, 0.5 * h * fluidScale, true, fluxMagnus);
+        else fluid.step(coresAt(b), 0.5 * h * fluidScale, true);
+        const [d2r, d2i] = fluid.delta();
+        const H2 = S.applyFftOf(d2r, d2i, true);
+        if (isFree) fluid.step(staticPins, 0.5 * h * fluidScale, true, fluxMagnus);
+        else fluid.step(coresAt(c), 0.5 * h * fluidScale, true);
+        const [d3r, d3i] = fluid.delta();
+        const H3 = S.applyFftOf(d3r, d3i, true);
+        for (const v of L.V) rk(H1, H2, H3, v, h);
+        for (const v of L.Wv) rk(L.Hs, L.Hs, L.Hs, v, h);
+        L.DrCur.set(d3r); L.DiCur.set(d3i);
+        const uCur = isFree ? _updateMagnusTrack(d3r, d3i) : c;
+        const hitTurn = isFree && Math.floor((Math.abs(L.magnusTheta) + 0.015) / Math.PI) > L.magnusHalfTurns;
+        const hitHol = !still && L.nHol > 0 && (((isFree || L.holNext <= L.nHol) && uCur >= L.holNext / L.nHol - 1e-12) || hitTurn);
+        if (hitHol) {
+          L.Udyn = stepSOK(L.Udyn, L.Aframe, 0.5 * h);
+          advanceFrameH(H3, uCur);
+          while ((isFree || L.holNext <= L.nHol) && uCur >= L.holNext / L.nHol - 1e-12) L.holNext++;
+          L.Udyn = stepSOK(L.Udyn, L.Aframe, 0.5 * h);
+        } else {
+          L.Udyn = stepSOK(L.Udyn, L.Aframe, h);
+        }
+        L.dynInt0 += L.eps0Cur * h; L.dynInt1 += L.eps1Cur * h;
+        L.steps++; L.t += h;
+        if (isFree) {
+          L.u = uCur;
+          if (hitTurn) { _updateFluidPhi(d3r, d3i, uCur); _recordMagnusTurn(); }
+        }
+      }
+      if (isFree) {
+        _updateFluidPhi(L.DrCur, L.DiCur, L.u);
+      } else {
+        _updateFluidPhi(L.DrCur, L.DiCur, u1);
+        const det = fluid.detect(coresAt(u1));
+        L.fluidLag = det.lagMean; if (det.lagMax > L.fluidLagMax) L.fluidLagMax = det.lagMax;
+        L.fluidVortices = det.nVortices; L.fluidCores = det.cores;
+        L.u = u1;
+      }
+      return;
+    }
+    for (let q = 0; q < ns; q++) {
+      const a = u0 + (u1 - u0) * q / ns, b = u0 + (u1 - u0) * (q + 0.5) / ns, c = u0 + (u1 - u0) * (q + 1) / ns;
+      const H1 = Hof(a), H2 = still ? H1 : (() => { const [x1, x2] = S.pairFieldCores(coresAt(b)); return S.applyFftOf(x1, x2, true); })(), H3 = still ? H1 : Hof(c);
+      for (const v of L.V) rk(H1, H2, H3, v, h);
+      for (const v of L.Wv) rk(L.Hs, L.Hs, L.Hs, v, h);
+      if (!still && L.nHol > 0 && L.holNext <= L.nHol && c >= L.holNext / L.nHol - 1e-12) {
+        L.Udyn = stepSOK(L.Udyn, L.Aframe, 0.5 * h);
+        while (L.holNext <= L.nHol && c >= L.holNext / L.nHol - 1e-12) { advanceFrame(L.holNext / L.nHol); L.holNext++; }
+        L.Udyn = stepSOK(L.Udyn, L.Aframe, 0.5 * h);
+      } else {
+        L.Udyn = stepSOK(L.Udyn, L.Aframe, h);
+      }
+      L.dynInt0 += L.eps0Cur * h; L.dynInt1 += L.eps1Cur * h;
+      L.steps++;
+    }
+    L.u = u1; L.t += tau;
+  };
+  L.syncExternal = ({ Dr, Di, V, u1, dTau = 0, doHolonomy = false }) => {
+    const N2 = S.N, invD0 = S.D0 > 0 ? 1 / S.D0 : 1;
+    let uEff = u1;
+    if (Dr && Di) {
+      L.DrCur.set(Dr); L.DiCur.set(Di);
+      if (fluid) { for (let c = 0; c < N2; c++) { fluid.pr[c] = Dr[c] * invD0; fluid.pi[c] = Di[c] * invD0; } }
+      if (isFree) {
+        uEff = _updateMagnusTrack(Dr, Di);
+        _updateFluidPhi(Dr, Di, uEff);
+      } else {
+        _updateFluidPhi(Dr, Di, u1);
+        const det = _majDetectVortices(S, Dr, Di, coresAt(u1));
+        L.fluidLag = det.lagMean; if (det.lagMax > L.fluidLagMax) L.fluidLagMax = det.lagMax;
+        L.fluidVortices = det.nVortices; L.fluidCores = det.cores;
+      }
+    }
+    if (V && V.length === K) {
+      L.V = V;
+      if (fluid && fluid.backReact) fluid.setBackReaction(V, L.Gframe, L.Udyn);
+    }
+    const hitTurn = isFree && Math.floor((Math.abs(L.magnusTheta) + 0.015) / Math.PI) > L.magnusHalfTurns;
+    const needHol = doHolonomy || (isFree && L.nHol > 0 && (uEff >= L.holNext / L.nHol - 1e-12 || hitTurn));
+    if (dTau > 0) {
+      if (needHol && Dr && Di) {
+        L.Udyn = stepSOK(L.Udyn, L.Aframe, 0.5 * dTau);
+        advanceFrameH(S.applyFftOf(Dr, Di, true), uEff);
+        while (L.nHol > 0 && (isFree || L.holNext <= L.nHol) && uEff >= L.holNext / L.nHol - 1e-12) L.holNext++;
+        L.Udyn = stepSOK(L.Udyn, L.Aframe, 0.5 * dTau);
+      } else {
+        L.Udyn = stepSOK(L.Udyn, L.Aframe, dTau);
+      }
+      L.dynInt0 += L.eps0Cur * dTau; L.dynInt1 += L.eps1Cur * dTau;
+      L.t += dTau; L.steps++;
+    } else if (needHol && Dr && Di) {
+      advanceFrameH(S.applyFftOf(Dr, Di, true), uEff);
+      while (L.nHol > 0 && (isFree || L.holNext <= L.nHol) && uEff >= L.holNext / L.nHol - 1e-12) L.holNext++;
+    }
+    L.u = uEff;
+    if (hitTurn) _recordMagnusTurn();
+  };
+  L.restoreFluid = ({ pr: prIn, pi: piIn, phi = 0, rng = null, u = L.u, mV1 = null, mV2 = null, mTh = null, mThP = null, mDone = null, mTurns = null }) => {
+    if (!fluid || !prIn || !piIn) return;
+    fluid.pr.set(prIn); fluid.pi.set(piIn);
+    if (rng != null) fluid.setRng(rng >>> 0);
+    if (isFree) {
+      if (Array.isArray(mV1) && mV1.length >= 2) L.magnusV1 = [+mV1[0], +mV1[1]];
+      if (Array.isArray(mV2) && mV2.length >= 2) L.magnusV2 = [+mV2[0], +mV2[1]];
+      if (mTh != null) L.magnusTheta = +mTh || 0;
+      if (mThP != null) L.magnusThetaPrev = +mThP || 0;
+      if (mDone != null) L.magnusDone = !!mDone;
+      if (mTurns != null) L.magnusHalfTurns = mTurns | 0;
+    }
+    const [dR, dI] = fluid.delta(); L.DrCur.set(dR); L.DiCur.set(dI);
+    const uRef = isFree ? (L.magnusTheta / Math.PI) : u;
+    const [rr, ri] = (Math.abs(uRef) <= 1e-12 || Math.abs(uRef - Math.round(uRef)) <= 1e-12)
+      ? [DrRef0, DiRef0]
+      : (isBowl ? S.pairFieldBowl(coresAt(uRef), bowlRtf) : S.pairFieldCores(coresAt(uRef)));
+    const ph = _relPhase(rr, ri, dR, dI);
+    if (ph !== null) _phiRefPrev = ph;
+    L.fluidPhi = +phi || 0; fluid.phiGlobal = L.fluidPhi;
+    if (fluid.backReact) fluid.setBackReaction(L.V, L.Gframe, L.Udyn);
+  };
+  const gaugeG0 = () => {
+    const phi = L.fluidPhi;
+    if (!fluid || Math.abs(phi) < 1e-12) return L.G0;
+    const cs = Math.cos(0.5 * phi), sn = Math.sin(0.5 * phi);
+    return L.G0.map(([gr, gi]) => {
+      const nr = new Float64Array(n), ni = new Float64Array(n);
+      for (let a = 0; a < M; a++) {
+        const ur = cs * gr[a] - sn * gi[a], ui = sn * gr[a] + cs * gi[a];
+        nr[a] = ur; ni[a] = ui; nr[M + a] = ur; ni[M + a] = -ui;
+      }
+      return [nr, ni];
+    });
+  };
+  const embed4 = (A) => (K === 4 ? A : [[A[0][0], A[0][1], 0, 0], [A[1][0], A[1][1], 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]);
+  L.read = () => {
+    const Gref = gaugeG0();
+    const Ot = Gref.map((gi) => L.V.map((v) => dot(gi, v)[0])), Os = L.G0.map((gi) => L.Wv.map((v) => dot(gi, v)[0]));
+    let kept = 0, keptInst = 0, Oim = 0;
+    for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) {
+      const [, im] = dot(Gref[i], L.V[j]); Oim = Math.max(Oim, Math.abs(im));
+      kept += Ot[i][j] * Ot[i][j];
+      const om = dot(L.Gframe[i], L.V[j])[0]; keptInst += om * om;
+    }
+    const R = Array.from({ length: K }, (_, i) => Array.from({ length: K }, (_, j) => { let s = 0; for (let k2 = 0; k2 < K; k2++) s += Ot[i][k2] * L.Udyn[j][k2]; return s; }));
+    const Rstill = Array.from({ length: K }, (_, i) => Array.from({ length: K }, (_, j) => { let s = 0; for (let k2 = 0; k2 < K; k2++) s += Ot[i][k2] * Os[j][k2]; return s; }));
+    const Whol = Gref.map((gi) => L.Gframe.map((gf) => dot(gi, gf)[0]));
+    const qubit = majoranaQubitGate(embed4(R)), qubitGeo = majoranaQubitGate(embed4(Whol));
+    const qubitStill = majoranaQubitGate(embed4(Rstill)), qubitRaw = majoranaQubitGate(embed4(Ot));
+    return {
+      K, Ot, Os, Udyn: L.Udyn.map((row) => row.slice()), Oim, kept: kept / K, keptInst: keptInst / K,
+      R, Rstill, Whol, qubit, qubitGeo, qubitStill, qubitRaw,
+      exchangeAngle2: K === 2 ? Math.atan2(R[1][0], R[0][0]) : null,
+      dynInt0: L.dynInt0, dynInt1: L.dynInt1, eps0Cur: L.eps0Cur, eps1Cur: L.eps1Cur, maxEps1: L.maxEps1,
+      gsParity: L.gsParity, detW: L.detW,
+      fluid: !!fluid, isMagnus, isBowl, isFree, fluidScale, nPins: L.nPins,
+      magnusTheta: L.magnusTheta, magnusDone: L.magnusDone, magnusHalfTurns: L.magnusHalfTurns, magnusLastGate: L.magnusLastGate,
+      antivortexDrift: L.antivortexDrift, antivortexDriftMax: L.antivortexDriftMax,
+      xiHeal: fluid ? fluid.xiHeal : S.xi, xiCoreBdG: L.xiCoreBdG, dBulkRatio: L.dBulkRatio,
+      sPair: fluid ? fluid.sPair : 0, gNL: fluid ? fluid.gNL : derived.gNL,
+      cPair: derived.cPair, Js: derived.Js, JsFinite: derived.JsFinite, Up: derived.Up,
+      gamma: fluid ? fluid.gamma : 0, alpha: fluid ? fluid.alpha : 0,
+      backReact: fluid ? fluid.backReact : false, gFb: fluid ? fluid.gFb : 0, gGap: fluid ? fluid.gGap : 0,
+      fbCoreDep: fluid ? fluid.fbCoreDep : 0, fbGapNorm: fluid ? fluid.fbGapNorm : 0,
+      fluidPhi: L.fluidPhi, fluidLag: L.fluidLag, fluidLagMax: L.fluidLagMax, fluidVortices: L.fluidVortices,
+      disorder: fluid ? fluid.disorder : 0, noise: fluid ? fluid.noise : 0,
+    };
+  };
+  L.spectra = () => L.V.map(([vr, vi]) => { const out = []; for (let a = 0; a < M; a++) { const ur = vr[a], ui = vi[a]; if (ur * ur + ui * ui < 1e-16) continue; out.push([B[a].mx, B[a].my, ur, ui]); } return out; });
+  L.weights = () => {
+    const cs = fluid ? L.fluidCores : coresAt(L.u), rw = S.rw;
+    return L.V.map(([vr, vi]) => {
+      const [fr, fi] = S.fieldOf(vr.subarray(0, M), vi.subarray(0, M)), ws = new Array(K).fill(0); let tot = 0;
+      for (let c = 0; c < S.N; c++) {
+        const x = c % S.Gs, yy = (c / S.Gs) | 0, w = fr[c] * fr[c] + fi[c] * fi[c]; tot += w;
+        for (let b = 0; b < K; b++) if (Math.hypot(S.mi(x - cs[b][0]), S.mi(yy - cs[b][1])) < rw) ws[b] += w;
+      }
+      return ws.map((w) => w / (tot || 1));
+    });
+  };
+  L.cores = () => (fluid ? L.fluidCores : coresAt(L.u));
+  L.pair = (Gf) => (fluid ? fluid.pairFine(Gf) : S.pairFineCores(coresAt(L.u), Gf));
+  return L;
+}
+
+export function majoranaExchange(o) {
+  const isFree = o.mode === "magnus" || o.mode === "magnus-bowl";
+  const T = o.T ?? (isFree ? 700 : 320), dt = o.dt ?? 0.5, nst = Math.max(1, Math.round(T / dt));
+  const targetPi = isFree ? Math.max(1, o.nEx ?? 1) * Math.PI - 0.015 : Infinity;
+  const stopAtExchange = o.stopAtExchange !== false;
+  const L = majoranaQubitLive({ ...o, hMax: dt });
+  for (let s = 1; s <= nst; s++) {
+    L.step(s / nst, dt);
+    if (isFree && stopAtExchange && Math.abs(L.magnusTheta) >= targetPi) break;
+  }
+  const rd = L.read();
+  return { mode: L.mode, nEx: L.nEx, Gs: L.S.Gs, d: L.d, T: L.t, dt, M: L.S.M, n: L.S.n, xi: L.S.xi, eps0: L.eps0, eps1: L.eps1, minigap: L.minigap, coreWeights0: L.coreWeights0, weightsEnd: L.weights(), ...rd };
+}
+
+//   ⚛F FULL-SEA CHIRAL p+ip TDHFB (Pillar 4 — Δ(x,t) = U_p·κ(x,t) strictly from the occupied fermionic sea, ZERO cGPE, ZERO pins):
+//   Evolves ALL M positive-energy quasiparticle spinors (u_m, v_m) under i∂_τ Ψ_m = H[Δ(τ)] Ψ_m with Δ(x,τ) = U_p κ[{Ψ_m}] recomputed at every RK stage.
+//   Conserves quasiparticle norm ‖Ψ_m‖² = 1 and variational total energy E_tot = −½ Σ_m ⟨Ψ_m|H[Δ]|Ψ_m⟩ + (1/2U_p) Σ_x |Δ(x)|²,
+//   driving vortex dynamics purely via the true fermionic Magnus force from the occupied sea.
+export function majoranaTdhfbLive(o) {
+  const isBowl = !!o.bowl;
+  const GsEff = o.Gs ?? 16;
+  const bowlRtf = isBowl ? (o.bowlRtf ?? 0.375 * GsEff) : null;
+  let Vtrap = o.Vtrap ?? null;
+  if (isBowl && !Vtrap) {
+    const N = GsEff * GsEff, c0 = GsEff / 2 + 0.5, ww = Math.max(0.9, 0.0375 * GsEff), vCap = 3.0, mu0 = o.mu ?? 0.5;
+    Vtrap = new Float64Array(N);
+    const mi0 = (a) => a - GsEff * Math.round(a / GsEff);
+    for (let y = 0; y < GsEff; y++) for (let x = 0; x < GsEff; x++) {
+      const r = Math.hypot(mi0(x - c0), mi0(y - c0));
+      Vtrap[y * GsEff + x] = mu0 * 0.5 * vCap * (1 + Math.tanh((r - bowlRtf) / ww));
+    }
+  }
+  const D0 = o.D0 ?? 0.45;
+  const W = o.W ?? Math.max(Math.abs(o.mu ?? 0.5), 3.0 * D0);
+  const S = _majSetup({ ...o, D0, W, Gs: GsEff, Vtrap }), { Gs, N, M, n, B } = S;
+  const derived = _majDeriveMediumFluid(S);
+  const Up0 = o.Up ?? derived.Up;
+  let UpCur = Up0;
+  const d = o.d ?? Math.max(4, Math.round(0.375 * Gs));
+  const coresAt = _majQuadPath(S, d, isBowl ? "magnus-bowl" : "magnus");
+  const cores0 = coresAt(0);
+  const detectMaxR = isBowl ? 0.85 * bowlRtf : Infinity;
+  let [DrCur, DiCur] = isBowl ? S.pairFieldBowl(cores0, bowlRtf) : S.pairFieldCores(cores0);
+  //   Self-consistent static-BdG ground state: converge |Δ(x)| from Δ = U_p κ[eig(H(Δ))] with vortex phase preserved during static prep
+  //   (preventing unphysical static-relaxation vortex-antivortex annihilation), then take the exact unconstrained Δ(0) = U_p κ[sea(0)]
+  const nSC = o.nSelfConsist ?? 3;
+  const bufs = Array.from({ length: 8 }, () => new Float64Array(N));
+  const DrNew = new Float64Array(N), DiNew = new Float64Array(N);
+  const phInitR = new Float64Array(N), phInitI = new Float64Array(N);
+  for (let c = 0; c < N; c++) {
+    const am = Math.hypot(DrCur[c], DiCur[c]);
+    phInitR[c] = am > 1e-12 ? DrCur[c] / am : 1;
+    phInitI[c] = am > 1e-12 ? DiCur[c] / am : 0;
+  }
+  let sea = [], levels = [], rLast = null, posLast = null;
+  let e0Info, det0, initCores, g0, th0;
+  const tmpHr = new Float64Array(n), tmpHi = new Float64Array(n);
+  const evalEnergy = (states, dr, di) => {
+    const applyH = S.applyFftOf(dr, di, false);
+    let eSp = 0, d2 = 0, dMax = 0, maxNormErr = 0;
+    for (let m = 0; m < states.length; m++) {
+      const sr = states[m][0], si = states[m][1];
+      applyH(sr, si, tmpHr, tmpHi);
+      let re = 0, n2 = 0;
+      for (let j = 0; j < n; j++) { re += sr[j] * tmpHr[j] + si[j] * tmpHi[j]; n2 += sr[j] * sr[j] + si[j] * si[j]; }
+      eSp += re;
+      const ne = Math.abs(n2 - 1); if (ne > maxNormErr) maxNormErr = ne;
+    }
+    for (let c = 0; c < N; c++) {
+      const a2 = dr[c] * dr[c] + di[c] * di[c];
+      d2 += a2;
+      if (a2 > dMax) dMax = a2;
+    }
+    //   Exact variational TDHFB energy: E_tot = -1/2 Σ_m <Ψ_m|H[Δ]|Ψ_m> + (1 / 2U_p) Σ_x |Δ(x)|^2
+    return { eTot: -0.5 * eSp + 0.5 * d2 / UpCur, gapRms: Math.sqrt(d2 / N), dMax: Math.sqrt(dMax), maxNormErr };
+  };
+  if (o.skipSolve) {
+    sea = Array.from({ length: M }, () => [new Float64Array(n), new Float64Array(n)]);
+    e0Info = { eTot: 0, gapRms: 0, dMax: 0, maxNormErr: 0 };
+    det0 = { vortices: [], nVortices: 0, cores: cores0, matched: 0 };
+    initCores = cores0;
+    g0 = { coreWeights: null };
+    th0 = Math.atan2(S.mi(initCores[1][1] - initCores[0][1]), S.mi(initCores[1][0] - initCores[0][0]));
+  } else {
+    for (let it = 0; it <= nSC; it++) {
+      const [Hr, Hi] = S.hamOf(DrCur, DiCur), r = _eigAll(Hr, Hi, n);
+      const pos = []; for (let m = 0; m < n; m++) if (r.d[m] > -1e-12) pos.push(m); pos.sort((a, b) => r.d[a] - r.d[b]);
+      sea = pos.slice(0, M).map((m) => {
+        const sr = new Float64Array(n), si = new Float64Array(n);
+        for (let j = 0; j < n; j++) { sr[j] = r.Vr[j * n + m]; si[j] = r.Vi[j * n + m]; }
+        return [sr, si];
+      });
+      levels = pos.slice(0, 6).map((m) => r.d[m]);
+      rLast = r; posLast = pos;
+      _majGapFromSea(S, sea, UpCur, DrNew, DiNew, bufs);
+      if (it < nSC) {
+        const mix = 0.65;
+        for (let c = 0; c < N; c++) {
+          const amOld = Math.hypot(DrCur[c], DiCur[c]);
+          const amNew = Math.hypot(DrNew[c], DiNew[c]);
+          const am = (1 - mix) * amOld + mix * amNew;
+          DrCur[c] = am * phInitR[c];
+          DiCur[c] = am * phInitI[c];
+        }
+      } else {
+        DrCur.set(DrNew); DiCur.set(DiNew);
+      }
+    }
+    e0Info = evalEnergy(sea, DrCur, DiCur);
+    det0 = _majDetectVortices(S, DrCur, DiCur, cores0, detectMaxR);
+    initCores = det0.matched === cores0.length ? det0.cores : cores0;
+    g0 = _majGammasN(S, rLast, initCores, posLast, S.applyFftOf(DrCur, DiCur, true));
+    th0 = Math.atan2(S.mi(initCores[1][1] - initCores[0][1]), S.mi(initCores[1][0] - initCores[0][0]));
+  }
+  const stgSea = sea.map(() => [new Float64Array(n), new Float64Array(n)]);
+  const rk1 = sea.map(() => [new Float64Array(n), new Float64Array(n)]);
+  const rk2 = sea.map(() => [new Float64Array(n), new Float64Array(n)]);
+  const rk3 = sea.map(() => [new Float64Array(n), new Float64Array(n)]);
+  const rk4 = sea.map(() => [new Float64Array(n), new Float64Array(n)]);
+  const DrStg = new Float64Array(N), DiStg = new Float64Array(N);
+  const hMax = o.hMax ?? 0.2;
+  const evalRhs = (states, outK) => {
+    _majGapFromSea(S, states, UpCur, DrStg, DiStg, bufs);
+    const Hst = S.applyFftOf(DrStg, DiStg, false);
+    for (let m = 0; m < M; m++) {
+      const sr = states[m][0], si = states[m][1], kr = outK[m][0], ki = outK[m][1];
+      Hst(sr, si, tmpHr, tmpHi);
+      for (let j = 0; j < n; j++) { kr[j] = tmpHi[j]; ki[j] = -tmpHr[j]; }
+    }
+  };
+  const T = {
+    S, M, n, Gs, D0, Up0, Up: UpCur, d, isBowl, bowlRtf, derived,
+    nSelfConsist: nSC, levels, eps0: levels[0] ?? 0, minigap: levels[isBowl ? 1 : 2] ?? levels[1] ?? 0,
+    sea, DrCur, DiCur, t: 0, steps: 0,
+    eTot0: e0Info.eTot, eTot: e0Info.eTot, eDrift: 0, normErr: e0Info.maxNormErr,
+    gapRms0: e0Info.gapRms, gapRms: e0Info.gapRms, dMax: e0Info.dMax,
+    vortices: det0.vortices, nVortices: det0.nVortices, cores: initCores,
+    v1: [initCores[0][0], initCores[0][1]], v2: [initCores[1][0], initCores[1][1]],
+    thetaPrev: th0, theta: 0, halfTurns: 0,
+    coreWeights0: g0.coreWeights,
+    step: (tau) => {
+      if (!(tau > 0)) return;
+      const ns = Math.max(1, Math.ceil(tau / hMax)), h = tau / ns, h2 = 0.5 * h, h6 = h / 6;
+      for (let st = 0; st < ns; st++) {
+        //   Self-consistent 4th-order RK4 on ALL M occupied sea spinors: Δ(τ) = U_p κ[sea(τ)] recomputed at EVERY stage!
+        evalRhs(sea, rk1);
+        for (let m = 0; m < M; m++) {
+          const sr = sea[m][0], si = sea[m][1], yr = stgSea[m][0], yi = stgSea[m][1], k1r = rk1[m][0], k1i = rk1[m][1];
+          for (let j = 0; j < n; j++) { yr[j] = sr[j] + h2 * k1r[j]; yi[j] = si[j] + h2 * k1i[j]; }
+        }
+        evalRhs(stgSea, rk2);
+        for (let m = 0; m < M; m++) {
+          const sr = sea[m][0], si = sea[m][1], yr = stgSea[m][0], yi = stgSea[m][1], k2r = rk2[m][0], k2i = rk2[m][1];
+          for (let j = 0; j < n; j++) { yr[j] = sr[j] + h2 * k2r[j]; yi[j] = si[j] + h2 * k2i[j]; }
+        }
+        evalRhs(stgSea, rk3);
+        for (let m = 0; m < M; m++) {
+          const sr = sea[m][0], si = sea[m][1], yr = stgSea[m][0], yi = stgSea[m][1], k3r = rk3[m][0], k3i = rk3[m][1];
+          for (let j = 0; j < n; j++) { yr[j] = sr[j] + h * k3r[j]; yi[j] = si[j] + h * k3i[j]; }
+        }
+        evalRhs(stgSea, rk4);
+        for (let m = 0; m < M; m++) {
+          const sr = sea[m][0], si = sea[m][1];
+          const k1r = rk1[m][0], k1i = rk1[m][1], k2r = rk2[m][0], k2i = rk2[m][1], k3r = rk3[m][0], k3i = rk3[m][1], k4r = rk4[m][0], k4i = rk4[m][1];
+          for (let j = 0; j < n; j++) {
+            sr[j] += h6 * (k1r[j] + 2 * k2r[j] + 2 * k3r[j] + k4r[j]);
+            si[j] += h6 * (k1i[j] + 2 * k2i[j] + 2 * k3i[j] + k4i[j]);
+          }
+        }
+        T.t += h; T.steps++;
+      }
+      _majGapFromSea(S, sea, UpCur, DrCur, DiCur, bufs);
+      const info = evalEnergy(sea, DrCur, DiCur);
+      T.eTot = info.eTot;
+      T.eDrift = Math.abs(T.eTot - T.eTot0) / Math.max(1e-6, Math.abs(T.eTot0));
+      T.gapRms = info.gapRms;
+      T.dMax = info.dMax;
+      T.normErr = info.maxNormErr;
+      const det = _majDetectVortices(S, DrCur, DiCur, cores0, detectMaxR);
+      T.vortices = det.vortices; T.nVortices = det.nVortices;
+      const plus = det.vortices.filter((v) => v[2] > 0);
+      if (plus.length === 2) {
+        const d00 = Math.hypot(S.mi(plus[0][0] - T.v1[0]), S.mi(plus[0][1] - T.v1[1]));
+        const d10 = Math.hypot(S.mi(plus[1][0] - T.v1[0]), S.mi(plus[1][1] - T.v1[1]));
+        if (d00 <= d10) { T.v1 = [plus[0][0], plus[0][1]]; T.v2 = [plus[1][0], plus[1][1]]; }
+        else { T.v1 = [plus[1][0], plus[1][1]]; T.v2 = [plus[0][0], plus[0][1]]; }
+        const th = Math.atan2(S.mi(T.v2[1] - T.v1[1]), S.mi(T.v2[0] - T.v1[0]));
+        let dth = th - T.thetaPrev; dth -= 2 * Math.PI * Math.round(dth / (2 * Math.PI));
+        T.theta += dth; T.thetaPrev = th;
+        T.halfTurns = Math.floor((Math.abs(T.theta) + 0.015) / Math.PI);
+      }
+      T.cores = det.cores;
+    },
+    syncExternal: ({ Dr, Di, eSp, maxNormErr, dTau = 0, dSteps = 0 }) => {
+      if (Dr && Di) { DrCur.set(Dr); DiCur.set(Di); }
+      T.t += +dTau || 0;
+      T.steps += dSteps | 0;
+      let d2 = 0, dMax2 = 0;
+      for (let c = 0; c < N; c++) {
+        const a2 = DrCur[c] * DrCur[c] + DiCur[c] * DiCur[c];
+        d2 += a2;
+        if (a2 > dMax2) dMax2 = a2;
+      }
+      if (Number.isFinite(eSp)) {
+        T.eTot = -0.5 * eSp + 0.5 * d2 / UpCur;
+        T.eDrift = Math.abs(T.eTot - T.eTot0) / Math.max(1e-6, Math.abs(T.eTot0));
+      }
+      if (Number.isFinite(maxNormErr)) T.normErr = maxNormErr;
+      T.gapRms = Math.sqrt(d2 / N);
+      T.dMax = Math.sqrt(dMax2);
+      const det = _majDetectVortices(S, DrCur, DiCur, cores0, detectMaxR);
+      T.vortices = det.vortices; T.nVortices = det.nVortices;
+      const plus = det.vortices.filter((v) => v[2] > 0);
+      if (plus.length === 2) {
+        const d00 = Math.hypot(S.mi(plus[0][0] - T.v1[0]), S.mi(plus[0][1] - T.v1[1]));
+        const d10 = Math.hypot(S.mi(plus[1][0] - T.v1[0]), S.mi(plus[1][1] - T.v1[1]));
+        if (d00 <= d10) { T.v1 = [plus[0][0], plus[0][1]]; T.v2 = [plus[1][0], plus[1][1]]; }
+        else { T.v1 = [plus[1][0], plus[1][1]]; T.v2 = [plus[0][0], plus[0][1]]; }
+        const th = Math.atan2(S.mi(T.v2[1] - T.v1[1]), S.mi(T.v2[0] - T.v1[0]));
+        let dth = th - T.thetaPrev; dth -= 2 * Math.PI * Math.round(dth / (2 * Math.PI));
+        T.theta += dth; T.thetaPrev = th;
+        T.halfTurns = Math.floor((Math.abs(T.theta) + 0.015) / Math.PI);
+      }
+      T.cores = det.cores;
+    },
+    packSeaFlat: () => {
+      const out = new Float32Array(4 * M * M);
+      for (let m = 0; m < M; m++) {
+        const sr = sea[m][0], si = sea[m][1], base = 4 * m * M;
+        for (let a = 0; a < M; a++) {
+          const o4 = base + 4 * a;
+          out[o4] = sr[a]; out[o4 + 1] = si[a];
+          out[o4 + 2] = sr[M + a]; out[o4 + 3] = si[M + a];
+        }
+      }
+      return out;
+    },
+    restoreExternal: ({ seaFlat, t = 0, steps = 0, eTot0 = null, gapRms0 = null, theta = 0, thetaPrev = null, halfTurns = 0, v1 = null, v2 = null }) => {
+      if (!seaFlat || seaFlat.length !== 4 * M * M) return false;
+      for (let m = 0; m < M; m++) {
+        const sr = sea[m][0], si = sea[m][1], base = 4 * m * M;
+        for (let a = 0; a < M; a++) {
+          const o4 = base + 4 * a;
+          sr[a] = seaFlat[o4]; si[a] = seaFlat[o4 + 1];
+          sr[M + a] = seaFlat[o4 + 2]; si[M + a] = seaFlat[o4 + 3];
+        }
+      }
+      _majGapFromSea(S, sea, UpCur, DrCur, DiCur, bufs);
+      const info = evalEnergy(sea, DrCur, DiCur);
+      T.t = +t || 0;
+      T.steps = steps | 0;
+      T.eTot0 = Number.isFinite(eTot0) ? +eTot0 : info.eTot;
+      T.eTot = info.eTot;
+      T.eDrift = Math.abs(T.eTot - T.eTot0) / Math.max(1e-6, Math.abs(T.eTot0));
+      T.gapRms0 = Number.isFinite(gapRms0) ? +gapRms0 : info.gapRms;
+      T.gapRms = info.gapRms;
+      T.dMax = info.dMax;
+      T.normErr = info.maxNormErr;
+      const det = _majDetectVortices(S, DrCur, DiCur, cores0, detectMaxR);
+      T.vortices = det.vortices; T.nVortices = det.nVortices; T.cores = det.cores;
+      if (Array.isArray(v1) && v1.length >= 2) T.v1 = [+v1[0], +v1[1]];
+      if (Array.isArray(v2) && v2.length >= 2) T.v2 = [+v2[0], +v2[1]];
+      if (Number.isFinite(theta)) T.theta = +theta;
+      if (Number.isFinite(thetaPrev)) T.thetaPrev = +thetaPrev;
+      if (Number.isFinite(halfTurns)) T.halfTurns = halfTurns | 0;
+      return true;
+    },
+    gpuPack: () => {
+      const tx = Math.ceil(Math.sqrt(M)), ty = Math.ceil(M / tx);
+      const AW = tx * Gs, AH = ty * Gs;
+      const xiArr = new Float32Array(2 * N), dArr = new Float32Array(2 * N);
+      for (let a = 0; a < M; a++) {
+        const qk = S.kIdx[a];
+        xiArr[2 * qk] = B[a].xi; xiArr[2 * qk + 1] = 1.0;
+        dArr[2 * qk] = B[a].d[0]; dArr[2 * qk + 1] = B[a].d[1];
+      }
+      const seaRgba = new Float32Array(4 * AW * AH);
+      for (let m = 0; m < M; m++) {
+        const sr = sea[m][0], si = sea[m][1];
+        const mx0 = (m % tx) * Gs, my0 = ((m / tx) | 0) * Gs;
+        for (let a = 0; a < M; a++) {
+          const qk = S.kIdx[a], lx = qk % Gs, ly = (qk / Gs) | 0;
+          const o4 = 4 * ((my0 + ly) * AW + (mx0 + lx));
+          seaRgba[o4] = sr[a]; seaRgba[o4 + 1] = si[a];
+          seaRgba[o4 + 2] = sr[M + a]; seaRgba[o4 + 3] = si[M + a];
+        }
+      }
+      //   Match CPU initial display peak gain so V/P1/W brightness equals CPU f64
+      const g1r = new Float64Array(N), g1i = new Float64Array(N);
+      const sr0 = sea[0][0], si0 = sea[0][1];
+      for (let a = 0; a < M; a++) {
+        const qk = S.kIdx[a];
+        g1r[qk] = Math.SQRT1_2 * (sr0[a] + sr0[M + a]) * Gs;
+        g1i[qk] = Math.SQRT1_2 * (si0[a] - si0[M + a]) * Gs;
+      }
+      _fft2d(g1r, g1i, Gs, true);
+      let peak2 = 0;
+      for (let c = 0; c < N; c++) { const a2 = g1r[c] * g1r[c] + g1i[c] * g1i[c]; if (a2 > peak2) peak2 = a2; }
+      const dispGain = peak2 > 0 ? 1 / Math.sqrt(peak2) : 1.0;
+      const vExtArr = S.Vtrap ? Float32Array.from(S.Vtrap) : null;
+      return { Gs, M, Up: UpCur, xiArr, dArr, seaRgba, dispGain, vExtArr };
+    },
+    updateLiveParams: ({ Up: nextUp, Vtrap: nextVtrap, xiArr, dArr } = {}) => {
+      let changed = false;
+      if (Number.isFinite(nextUp) && nextUp > 0 && Math.abs(nextUp - UpCur) > 1e-12) {
+        UpCur = nextUp; T.Up = UpCur; changed = true;
+      }
+      if (nextVtrap !== undefined) {
+        S.setVtrap(nextVtrap); changed = true;
+      }
+      if (xiArr && xiArr.length >= 2 * N) {
+        for (let a = 0; a < M; a++) {
+          const qk = S.kIdx[a];
+          B[a].xi = xiArr[2 * qk];
+        }
+        changed = true;
+      }
+      if (dArr && dArr.length >= 2 * N) {
+        for (let a = 0; a < M; a++) {
+          const qk = S.kIdx[a];
+          B[a].d[0] = dArr[2 * qk]; B[a].d[1] = dArr[2 * qk + 1];
+          S.dGridR[qk] = B[a].d[0]; S.dGridI[qk] = B[a].d[1];
+        }
+        changed = true;
+      }
+      if (changed && !o.skipSolve && sea.length === M && sea[0][0].some((x) => x !== 0)) {
+        _majGapFromSea(S, sea, UpCur, DrCur, DiCur, bufs);
+        const info = evalEnergy(sea, DrCur, DiCur);
+        T.eTot0 = info.eTot; T.eTot = info.eTot; T.eDrift = 0;
+        T.gapRms = info.gapRms; T.dMax = info.dMax;
+      }
+      return changed;
+    },
+    read: () => ({
+      t: T.t, steps: T.steps, M, nSea: M, Gs, Up: UpCur, Up0, D0, isBowl, hasVext: !!S.Vtrap,
+      eTot0: T.eTot0, eTot: T.eTot, eDrift: T.eDrift, normErr: T.normErr,
+      gapRms0: T.gapRms0, gapRms: T.gapRms, dMax: T.dMax,
+      nVortices: T.nVortices, vortices: T.nVortices, theta: T.theta, halfTurns: T.halfTurns,
+      v1: T.v1, v2: T.v2, cores: T.cores,
+    }),
+    spectra: () => {
+      //   Project lowest 2 complex BdG modes (sea[0], sea[1]) into 4 C-real Majorana display channels
+      const out = [];
+      for (let p = 0; p < 2; p++) {
+        const sr = sea[p] ? sea[p][0] : sea[0][0], si = sea[p] ? sea[p][1] : sea[0][1];
+        const a1 = [], a2 = [];
+        for (let a = 0; a < M; a++) {
+          const uR = sr[a], uI = si[a], vR = sr[M + a], vI = si[M + a];
+          const g1r = Math.SQRT1_2 * (uR + vR), g1i = Math.SQRT1_2 * (uI - vI);
+          const g2r = Math.SQRT1_2 * (-uI - vI), g2i = Math.SQRT1_2 * (uR - vR);
+          if (g1r * g1r + g1i * g1i > 1e-16) a1.push([B[a].mx, B[a].my, g1r, g1i]);
+          if (g2r * g2r + g2i * g2i > 1e-16) a2.push([B[a].mx, B[a].my, g2r, g2i]);
+        }
+        out.push(a1, a2);
+      }
+      return out;
+    },
+    pair: (Gf) => {
+      const fr = Float64Array.from(DrCur), fi = Float64Array.from(DiCur);
+      _fft2d(fr, fi, Gs, false);
+      const ur = new Float64Array(Gf * Gf), ui = new Float64Array(Gf * Gf), half = Gs >> 1, sc = (Gf * Gf) / N;
+      for (let my = -half; my < half; my++) for (let mx = -half; mx < half; mx++) {
+        const src = ((my + Gs) % Gs) * Gs + ((mx + Gs) % Gs);
+        const dst = ((my + Gf) % Gf) * Gf + ((mx + Gf) % Gf);
+        ur[dst] = fr[src] * sc; ui[dst] = fi[src] * sc;
+      }
+      _fft2d(ur, ui, Gf, true);
+      const out = new Float32Array(2 * Gf * Gf);
+      for (let c = 0; c < Gf * Gf; c++) { out[2 * c] = ur[c]; out[2 * c + 1] = ui[c]; }
+      return out;
+    },
+  };
+  return T;
+}
+
+
+

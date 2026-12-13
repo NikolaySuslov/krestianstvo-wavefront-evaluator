@@ -334,11 +334,11 @@ export const su2KuramotoEnergy = (us, edge) => {
 export const se3DirectionalEnergy = (us, ks, edge, kt = 0) => {
   if (!edge) return 0;
   const d4 = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3];
-  const rotInv = (u, v) => {                                  // Rᵀv = conj(u)·v·u for a pure vector v
+  const rotInv = (u, v) => {                                  // Rᵀv = conj(u)·v·u for a pure vector v (su2 maps (x,y,z) → (j,k,i))
     const q = fromWXYZ(u[0], u[1], u[2], u[3]);
     const qc = { z0: [q.z0[0], -q.z0[1]], z1: [-q.z1[0], -q.z1[1]] };
-    const o = toWXYZ(qmul(qmul(qc, fromWXYZ(0, v[0], v[1], v[2])), q));
-    return [o[1], o[2], o[3]];
+    const o = toWXYZ(qmul(qmul(qc, fromWXYZ(0, v[2], v[0], v[1])), q));
+    return [o[2], o[3], o[1]];
   };
   const unit = (v) => { const L = Math.hypot(v[0], v[1], v[2]); return L > 1e-12 ? [v[0]/L, v[1]/L, v[2]/L] : [0, 0, 0]; };
   let E = 0;

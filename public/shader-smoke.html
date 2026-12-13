@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>KWE — IFSGpu Local WebGL2 Shader Smoke Check</title>
+<style>
+  body { background: #0d1117; color: #c9d1d9; font-family: ui-monospace, monospace; padding: 24px; line-height: 1.5; }
+  h1 { font-size: 16px; color: #79c0ff; margin-bottom: 12px; }
+  .pass { color: #3fb950; }
+  .fail { color: #f85149; }
+  .meta { color: #8b949e; font-size: 12px; margin-bottom: 16px; }
+  pre { background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 14px; font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>IFSGpu Local WebGL2 Shader &amp; Pairing-Slot Smoke Check</h1>
+<div class="meta">Opens an offscreen WebGL2 context on your local GPU, compiles all IFSGpu programs, and exercises pairing / Dirac / quaternion / dual-quaternion slot operations.</div>
+<pre id="out">Running...</pre>
+<script type="module">
+import { IFSGpu } from "./ifs-gpu.js";
+
+const out = document.getElementById("out");
+const lines = [];
+const log = (s, cls) => { lines.push(cls ? `<span class="${cls}">${s}</span>` : s); out.innerHTML = lines.join("\n"); };
+
+try {
+  const G = 64, N = G * G;
+  const canvas = document.createElement("canvas");
+  canvas.width = G; canvas.height = G;
+  const t0 = performance.now();
+  const gpu = await IFSGpu.create(canvas, G);
+  const gl = gpu._gl;
+  log(`GPU: ${gl.getParameter(gl.RENDERER)} (${gl.getParameter(gl.VERSION)})`, "meta");
+  log(`PASS  IFSGpu.create(G=${G}) compiled all static programs in ${(performance.now() - t0).toFixed(1)} ms`, "pass");
+
+  // Seed 4 resident eye slots with deterministic smooth fields
+  for (let s = 0; s < 4; s++) {
+    const f = new Float32Array(2 * N);
+    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+      const c = y * G + x, dx = (x - G / 2) / 10, dy = (y - G / 2) / 10;
+      const a = Math.exp(-(dx * dx + dy * dy));
+      f[2 * c] = a * Math.cos(0.4 * s);
+      f[2 * c + 1] = a * Math.sin(0.4 * s);
+    }
+    gpu.selectEyeSlot(s);
+    gpu.setEyePsi(f);
+    gpu.commitEyeSlot(s);
+    gpu.markEyeSlotPrimed(s);
+  }
+  gpu.selectEyeSlot(null);
+
+  const check = (name, fn) => {
+    try {
+      const res = fn();
+      const err = gl.getError();
+      if (err !== gl.NO_ERROR) throw new Error(`GL error 0x${err.toString(16)}`);
+      if (res === false) throw new Error("returned false");
+      log(`PASS  ${name}`, "pass");
+    } catch (e) {
+      log(`FAIL  ${name}: ${e?.message || e}`, "fail");
+    }
+  };
+
+  check("quatMixEyeSlots(0, 1)", () => gpu.quatMixEyeSlots(0, 1, [Math.cos(0.1), 0], [Math.sin(0.1), 0]));
+  check("dualQmixEyeSlots(0, 1, 2, 3)", () => gpu.dualQmixEyeSlots(0, 1, 2, 3, [Math.cos(0.1), 0], [Math.sin(0.1), 0], [0, 0.01], [0.01, 0]));
+  check("pairSqueezeFieldEyeSlots(0, 1, 2, 0.1) primed & unprimed guard", () => {
+    const unprimed = gpu.pairSqueezeFieldEyeSlots(0, 1, 99, 0.1);
+    if (unprimed !== false) throw new Error("expected false for unprimed lens slot");
+    return gpu.pairSqueezeFieldEyeSlots(0, 1, 2, 0.1);
+  });
+  check("diracKEyeSlots(0, 1, 0.1, 0.05, 0.1) lazy compile + exec", () => {
+    return gpu.diracKEyeSlots(0, 1, 0.1, 0.05, 0.1);
+  });
+  check("readEyePsi finite check", () => {
+    gpu.selectEyeSlot(0);
+    const arr = gpu.readEyePsi();
+    gpu.selectEyeSlot(null);
+    let maxV = 0;
+    for (let i = 0; i < arr.length; i++) {
+      if (!Number.isFinite(arr[i])) throw new Error(`non-finite value at ${i}`);
+      maxV = Math.max(maxV, Math.abs(arr[i]));
+    }
+    return maxV > 0;
+  });
+
+  log("\nDone.", "pass");
+} catch (e) {
+  log(`FATAL ${e?.message || e}`, "fail");
+}
+</script>
+</body>
+</html>

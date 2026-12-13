@@ -1,6 +1,6 @@
 {
   "name": "krestianstvo-wavefront-evaluator",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Holographic computing & Multimedia, Physics and Croquet-TeaTime inspired, Renkon-driven collaborative computational engine",
   "type": "module",
   "exports": {
@@ -22,6 +22,16 @@
     "public/ifs-gpu.js",
     "public/holography.js",
     "public/soliton-algebra.js",
+    "public/sheaf-core.js",
+    "public/bogoliubov-frame.js",
+    "public/shader-smoke.html",
+    "public/mixed-radix-core.js",
+    "public/quaternion-pair.js",
+    "public/dual-quaternion.js",
+    "public/fermi-bdg.js",
+    "public/native-fft.js",
+    "public/eye-lens.js",
+    "public/fresnel-cascade.js",
     "public/krestianstvo-wavefront-physics.js",
     "public/krestianstvo-wavefront-renderer.js",
     "README.md",
@@ -30,7 +40,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js --port 3000 --root ./public",
-    "test": "node test/kwe-tau.test.mjs && node test/kwe-futuretau.test.mjs && node test/lens-u1.test.mjs && node test/medium-core.test.mjs && node test/medium-gpu.test.mjs && node test/medium-u1-slots.test.mjs",
+    "test": "node test/kwe-tau.test.mjs && node test/kwe-futuretau.test.mjs && node test/lens-u1.test.mjs && node test/medium-core.test.mjs && node test/medium-gpu.test.mjs && node test/medium-u1-slots.test.mjs && node --test test/sheaf-core.test.mjs test/quaternion-dual.test.mjs test/fermi-bdg.test.mjs test/bogoliubov-frame.test.mjs test/ifs-gpu-shaders.test.mjs",
     "pub": "npm publish --access public"
   },
   "keywords": [

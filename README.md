@@ -18,13 +18,17 @@ It replaces the Krestianstvo VM with a fundamentally different approach to time,
 
 > Live demo: https://wavefront.krestianstvo.org 
 
+### UPDATE 12/2026
+
+*The recent update includes*: Majoranas, Fractional Fourier Optics, Autonomous Topological Oscillators. [**Read details**](/doc/holographic-wave-computer-majoranas-overview.md)
+
 ### UPDATE 11/2026
 
-*The recent update includes*: Bose-Einstein condensate, fermionic condensate, particle-hole duality, native medium BdG, laser-based atomic clock. [**Read details**](/doc/bose–einstein-condensates.md)
+Bose-Einstein condensate, fermionic condensate, particle-hole duality, native medium BdG, laser-based atomic clock. [**Read details**](/doc/bose–einstein-condensates.md)
 
 ### UPDATE 10/2026
 
-*The recent update includes*: coherent sheaves, clock instanton tunnelling, quantum phase slip, qubit circuits, spectrometer, twin physical unclonable hash function, fractional Fourier lens, multiverse. [**Read details**](/doc/abstract-holographic-computer-sheaves.md)
+Coherent sheaves, clock instanton tunnelling, quantum phase slip, qubit circuits, spectrometer, twin physical unclonable hash function, fractional Fourier lens, multiverse. [**Read details**](/doc/abstract-holographic-computer-sheaves.md)
 > Live demo: https://wavefront.krestianstvo.org/selo.html?app=ahc-mixed-radix&k=demo&G=128
 
 ![Wave 2D demo](https://dev-to-uploads.s3.amazonaws.com/uploads/articles/l6lqb0ei3pcz92fwkrzh.gif)

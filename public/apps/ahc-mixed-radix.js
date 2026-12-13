@@ -42,7 +42,7 @@ import { makeFresnelCascade, makeFresnelOperator, FRESNEL_MAPS } from "../fresne
 //  not renderer-side — the renderer only reads replicated state and paints.)
 import { makeTauKernel } from "../kwe-tau.js";
 import { makeRng, _VIEW_PROGRAM } from "../krestianstvo-wavefront-evaluator.js";   // the KWE core PRNG (xoshiro128**) — deterministic + seedable. Used for the ⊘damage drag's mask seed (medium-u1's rule): NEVER Math.random/Date.now for a value that enters a REPLICATED verb.
-import { latticeOscillator as _latticeOscR, nativeFft2d as _nativeFft2d, bitRevTable as _bitRevTable, frftMatrix as _frftMatrix, frftCentred as _frftCentredR, nativeFftFast2d as _nativeFftFast2d, nativeFftFast1d as _nativeFftFast1d } from "../native-fft.js";   // ◇ Route 3: the FFT built from the medium's own operations (ahc.nativeFft)
+import { latticeOscillator as _latticeOscR, nativeFft2d as _nativeFft2d, bitRevTable as _bitRevTable, frftMatrix as _frftMatrix, frftCentred as _frftCentredR, nativeFftFast2d as _nativeFftFast2d, nativeFftFast1d as _nativeFftFast1d, fracSlmPeak1D as _fracSlmPeak1D } from "../native-fft.js";   // ◇ Route 3: the FFT built from the medium's own operations (ahc.nativeFft)
 import { factor, mixedRadix1d as _mr1d, mixedRadix2d as _mixedRadix2dCore, mixedRadixPropagate as _mrPropagateCore, poseSamples as _poseSamplesR } from "../mixed-radix-core.js";   // factor (HUD) + the reference transform; the world program imports the same pair
 //   THE CPU TRANSFORM = the FAST NATIVE FFT (2026-10-20): the medium's own operations (IFS shuffle · coupler · phase plate, native-fft.js), fused,
 //   radix 4 — equal to mixedRadix2d at the f64 floor (1e-17 relative), 3.7–7× faster (G 128: 0.43 vs 2.23 ms). ONE transform everywhere: the
@@ -51,12 +51,14 @@ import { factor, mixedRadix1d as _mr1d, mixedRadix2d as _mixedRadix2dCore, mixed
 const mixedRadix2d = (re, im, G2, inv = false) => (G2 >= 2 && (G2 & (G2 - 1)) === 0 ? _nativeFftFast2d(re, im, G2, inv) : _mixedRadix2dCore(re, im, G2, inv));
 const _mrPropagate = (f, G2, lam, o = {}) => _mrPropagateCore(f, G2, lam, { ...o, fft: mixedRadix2d });
 import { makeFermiSolver as _ferMake, epsFromTable as _ferEpsTab, homogeneousEOS as _ferHom, homogeneousT as _ferHomT, pairDispersion as _ferPairDisp, couplingFromEb as _ferG, makeLiveBdg as _ferLiveMk, liveBudget as _ferBudget, ldaBdg as _ferLda, glBdg as _ferGl, glField as _ferGlField, cellBdgGen as _ferCellGen, rayCore as _ferRay, makeTdhfb as _ferTdMk } from "../fermi-bdg.js";   // ⚛F the paired Fermi gas (BdG on the medium's own dispersion — module note there)
-import { majoranaDipole as _ferMajDip, majoranaBraid as _ferMajBraid, majoranaLive as _ferMajLive } from "../fermi-bdg.js";   // ⚛F Majorana zero modes in a seeded vortex–antivortex dipole (module note there)
+import { majoranaDipole as _ferMajDip, majoranaBraid as _ferMajBraid, majoranaLive as _ferMajLive, majoranaExchange as _ferMajEx, majoranaQubitLive as _ferMajQubit, majoranaQubitGate as _ferMajGate, majoranaTdhfbLive as _ferMajTdhfb, majoranaDeriveFluid as _ferMajDerive } from "../fermi-bdg.js";   // ⚛F Majorana zero modes, same-sign exchange, medium-native bowl & full-sea TDHFB (module note there)
 import { nativeInputs as _ferNatIn, perModeWigner as _ferPmW, perModeLdos as _ferPmL, aniso4Of as _ferAniso4, perModeCond as _ferPmC, symEig as _symEig } from "../fermi-bdg.js";   // ⚛F ⑭ the native field's inputs and the per-mode phase space (pure — module notes there)
 import { IFSGpu } from "../ifs-gpu.js";   // GPU display path — upload the slot's ψ + render on the GPU (renderEyeField/Phase), same white/blue colormap, hardware-accelerated. A DISPLAY choice only (the physics stays CPU/replicated).
 import { lensU1 as _lensU1, makeProbeField, nlhoDefaultRules as _nlhoRules } from "../soliton-algebra.js";   // (the eye's ◎ chain composes lensU1 elements too — see _lensOfItem)   // makeProbeField: the renderer regenerates a shifted symbol itself (see _drawSymbolAt) rather than reading a field out of replicated state   // the ℂ* lens — renderer-side ⌀PDE reconstruction (declProject: descBase·e^{i(∠now−descPhi0)}, pure fn of the register)
 import { su2 as _su2, su2Precess as _su2Precess, su2ApplyField as _su2ApplyField, su2Lock as _su2Lock, qmulField as _qmulField, qcorrScore as _qcorrScore, su2PoseFit as _su2PoseFit, qmul as _qmulQ, qadd as _qaddQ, qconj as _qconjQ, toWXYZ as _qtoW, fromWXYZ as _qfromWraw } from "../quaternion-pair.js";   // ℍ = ℂ⊕ℂ·j: a slot PAIR = one quaternion torus (doc/quaternion-slot-pair.md). qedge couples the pair by the SU(2) register; su2Lock = the SU(2) spin-lock (the quaternion pin); qcorrScore = the ℍ content-address (recall by pair overlap + spin).
 import { dqScrew as _dqScrew, dqApplyField as _dqApplyField, dqLock as _dqLock, dqcorrScore as _dqcorrScore, dqPoseFit as _dqPoseFit, dqFromRotTrans as _dqFromRT } from "../dual-quaternion.js";   // ℍ⊗𝔻 = ℍ⊕ℍ·ε: FOUR slots = one dual-quaternion torus (doc/dual-quaternion-torus.md). dqedge = SE(3) SCREW register (rotation+translation); dqLock = the SE(3) screw-lock (pose pin); dqcorrScore = the ℍ⊗𝔻 content-address (recall by rotation+spin+translation).
+import { SYNC_KL, CG_OP_KEYS as _OPK, cgRaw as _cgRaw, cgDir as _cgDir, cgForm as _cgForm, cgStep as _cgStep, cgOpDom as _opDom, cgPartitionEdges as _cgPartitionEdges, cgPairingKind as _cgPairingKind, cgFlat as _cgFlat, cgBodyOf as _cgBodyOf, cgAllBodies as _cgAllBodies, cgBodiesIn as _cgBodiesIn, cgOpKey as _cgOpKey, cgOpInv as _cgOpInv, cgEdges as _cgEdges, cgLensSlots as _cgLensSlots, cgComp as _cgComp, cgDiag as _cgDiag, cgLeapSub as _cgLeapSub, symEigVals as _symEigVals, hermEigFast as _hermEigFast, hermEig as _hermEig, triEig as _triEig, cgLapAt as _cgLapAt, cgExpOps as _cgExpOps, cgPlan as _cgPlan, cgGauge as _cgGauge, cgHol as _cgHol, qsheafParams as _qsheafParams, dqsheafParams as _dqsheafParams } from "../sheaf-core.js";   // ⇄ pure cellular sheaf algebra on pairing slots (headless — verified by test/sheaf-core.test.mjs)
+import { qfPartnerTable as _qfPartnerTable, qfStep as _qfStepPure, qfId as _qfIdPure, qfComp as _qfCompPure, qfPow as _qfPowPure, qfInv as _qfInvPure, qfFwd as _qfFwdPure, qfCommuteErr as _qfCommuteErr } from "../bogoliubov-frame.js";   // ⊞ pure f64 symplectic Bogoliubov register frame (verified by test/bogoliubov-frame.test.mjs)
 
 // DIAGNOSTIC FLAGS — ALL OFF by default. Each of these does per-beat/per-frame GPU→CPU readPixels (measured 584ms /
 //   58% of a join profile when on) — turbo is otherwise RESIDENT with ZERO readback. Set one in the console to
@@ -399,10 +401,12 @@ const _SH_PROGS = {
   trichi: { n: 3, t: "△ chiral triangle — flux 2π/3", o: { 0: "blob", 1: "blob", 2: "blob" }, lin: { 0: 1, 1: 1, 2: 1 }, free: [0, 1, 2], E: [[0, 1, 0.05, 0], [1, 2, 0.05, 0], [2, 0, 0.05, 2 * _SH_PI / 3]], view: 0, d: "a gauge flux 2π/3: the ring's modes split ± (chirality) — the winding χ of ⟲ phases tells which" },
   trif: { n: 3, t: "△ F^⅓ ring — holonomy F¹", o: { 0: "letterA", 1: "void", 2: "void" }, lin: { 1: 1, 2: 1 }, E: [[0, 1, 0.15, 0, { frft: 1 / 3 }], [1, 2, 0.15, 0, { frft: 1 / 3 }], [2, 0, 0.15, 0, { frft: 1 / 3 }]], view: 2, d: "each edge a third of a Fourier transform: light that goes once around comes back transformed (operator holonomy F¹ in the readout) — one domain, stepped exactly" },
   relay: { n: 3, t: "W ⇄ V ⇄ P1 — a Fresnel relay (τ 8 + τ 8)", o: { 0: "letterA", 1: "void", 2: "void" }, lin: { 1: 1, 2: 1 }, E: [[0, 1, 0.2, 0, { tau: 8 }], [1, 2, 0.2, 0, { tau: 8 }]], view: 2, d: "a tree, no loop: P1 receives W through two propagators — W at twice the depth" },
+  frft_mux: { n: 3, t: "W ⇀ V (F^{-0.25}) & P1 (F^{-0.85}) — fractional-order optical bus", o: { 0: "letterA", 1: "void", 2: "void" }, lin: { 1: 1, 2: 1 }, E: [[0, 1, 0.25, 0, { frft: -0.25 }, true], [0, 2, 0.25, 0, { frft: -0.85 }, true]], view: 1, d: "one source slot W demultiplexed by two directed fractional Fourier arrows into V (a=−0.25) and P1 (a=−0.85) — tune F^a live in the edge card" },
   sqpi: { n: 4, t: "□ π plaquette (Aharonov–Bohm)", o: { 0: "blob", 1: "blob", 2: "blob", 3: "blob" }, lin: { 0: 1, 1: 1, 2: 1, 3: 1 }, free: [0, 1, 2, 3], E: [[0, 1, 0.05, 0], [1, 2, 0.05, 0], [2, 3, 0.05, 0], [3, 0, 0.05, _SH_PI]], view: 0, d: "a ring of four with flux π: the paths around cancel — the plaquette's two ways interfere destructively (⟲ phases)" },
   sqf4: { n: 4, t: "□ F⁴ = 1 — four FFTs around a square", o: { 0: "letterA", 1: "void", 2: "void", 3: "void" }, lin: { 1: 1, 2: 1, 3: 1 }, E: [[0, 1, 0.15, 0, { frft: 1 }], [1, 2, 0.15, 0, { frft: 1 }], [2, 3, 0.15, 0, { frft: 1 }], [3, 0, 0.15, 0, { frft: 1 }]], view: 2, d: "F⁴ = 1: the holonomy is the identity, the sheaf is consistent (a global gauge) — both paths bring P1 the same F² (parity) of W, V and P2 its spectrum; each slot then propagates what it received" },
   grp: { n: 4, t: "◎ groups of groups — A = [W V] ⇄ B = [P1 P2]", o: { 0: "letterA", 1: "letterA", 2: "void", 3: "void" }, lin: { 2: 1, 3: 1 }, E: [], Gr: { A: [0, 1], B: [2, 3] }, S: [["A", "B", 0.2, 0]], view: 2, d: "a sheaf of sheaves: the super-edge couples the two COLLECTIVE modes, pulled back as κ/2 on every member pair — P1 and P2 fill alike from A's common light" },
   obsring: { n: 4, t: "W ⇀ V ⇀ P1 ⇀ P2 — a chain of observations", o: { 0: "letterA", 1: "void", 2: "void", 3: "void" }, lin: { 1: 1, 2: 1, 3: 1 }, E: [[0, 1, 0.2, 0, null, true], [1, 2, 0.2, 0, null, true], [2, 3, 0.2, 0, null, true]], view: 3, d: "each layer watches the previous one, one way: the light reaches P2 through two observers, none of them disturbing its source" },
+  frft_d2nn: { n: 4, t: "W ⇀ V (F^½) ⇄ P2 (op.xk) ⇀ P1 (F^½) — fractional diffractive network", o: { 0: "letterA", 1: "void", 2: "void", 3: "blob" }, lin: { 1: 1, 2: 1, 3: 0 }, E: [[0, 1, 0.25, 0, { frft: 0.5 }, true], [1, 3, 2.5, 0, { xk: 1, xb: 0.001 }], [1, 2, 0.25, 0, { frft: 0.5 }, true]], view: 2, d: "cascaded fractional Fourier optical layer: W rotates by F^½ into V, gets phase-modulated by living slot P2 via cross-Kerr (op.xk), and rotates by another F^½ into P1 (total holonomy F¹)" },
 };
 const SOURCE = SLOT_CFG.findIndex((c) => c.source);   // the source slot index (was the literal 0) — the hologram operator + wCue anchor
 const BDELAY = (i) => 16 + 12 * i;        // per-slot ROOT-DELAY span = the dilation lever (16/28/40/52) — seeds TEMPO0 from the cascade (see THE PROPER-TIME CLOCK). (RHO, the retired makeIFSClock's per-slot structure, went with that clock.)
@@ -1183,10 +1187,34 @@ const _nhOfE = (e, cur) => (e && e.length >= 14) ? (+e[12] ? { k: +e[12], th: +e
 const _genomePot = (D, gen, G2, ox, oy, gd) => { const m0 = D.gm(gen, G2), maps = gd ? D.bl(m0, { K: gd[0], s: gd[1], r: gd[2], x: gd[3], y: gd[4] }) : m0;
     const ph = D.phase(maps, G2, 0.06, { sx: ox, sy: oy }), K = new Float64Array(ph.length); let mx = 0;
     for (let j = 0; j < ph.length; j++) mx = Math.max(mx, Math.abs(ph[j])); if (mx > 0) for (let j = 0; j < ph.length; j++) K[j] = ph[j] / mx; return K; };
-const _kernProfile = (lam, G, m, cx, cy) => { const N = G * G, mm = Math.max(1, m | 0), mu = Math.max(1e-9, -lam.re[mm % G]), re = new Float64Array(N), im = new Float64Array(N);
+const _kernProfile = (lam, G, m, cx, cy, ord = 1) => { const N = G * G, re = new Float64Array(N), im = new Float64Array(N), S = new Float64Array(N);
+    if (ord === 0) {
+      //   ◈ IFS-NATIVE HEAT KERNEL (ord = 0): K_nat(r) = F⁻¹[exp(τ·λ_re(k))], τ = R²/(4·c_K), exact sub-cell Fourier centering at (cx, cy).
+      //   100% derived from the medium's own ring eigenvalues lam.re, C^∞ smooth at r = 0 (no 2D log cusp), exact C_4 symmetry & grid invariance.
+      const R = Math.max(2, +m || 30), k1 = 2 * Math.PI / G, hG = G >> 1;
+      const cK = Math.max(1e-6, -0.5 * ((+lam.re[1] || 0) + (+lam.re[G] || 0)) / (k1 * k1));
+      const tau = (R * R) / (4 * cK);
+      for (let y = 0; y < G; y++) {
+        if (y === hG) continue;
+        const ky = y > hG ? y - G : y;
+        for (let x = 0; x < G; x++) {
+          if (x === hG) continue;
+          const kx = x > hG ? x - G : x, j = y * G + x;
+          const a = Math.exp(Math.max(-60, tau * Math.min(0, +lam.re[j] || 0)));
+          const ph = -k1 * (kx * cx + ky * cy);
+          re[j] = a * Math.cos(ph); im[j] = a * Math.sin(ph);
+        }
+      }
+      mixedRadix2d(re, im, G, true);
+      let mx = 0; for (let j = 0; j < N; j++) if (re[j] > mx) mx = re[j];
+      const inv = mx > 1e-18 ? 1 / mx : 1;
+      for (let j = 0; j < N; j++) S[j] = re[j] * inv;
+      return S;
+    }
+    const mm = Math.max(1, m | 0), mu = Math.max(1e-9, -lam.re[mm % G]);
     for (let j = 0; j < N; j++) re[j] = 1 / (mu + Math.max(0, -lam.re[j]));
     mixedRadix2d(re, im, G, true);
-    const w = 2 * Math.PI * mm / G, D = 2 / (w * w), g0 = re[0] || 1, ix = Math.round(cx), iy = Math.round(cy), S = new Float64Array(N);
+    const w = 2 * Math.PI * mm / G, D = 2 / (w * w), g0 = re[0] || 1, ix = Math.round(cx), iy = Math.round(cy);
     for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) S[(((y + iy) % G) + G) % G * G + (((x + ix) % G) + G) % G] = D * re[y * G + x] / g0;
     return S; };
 const _beamShells = (it, G) => { const q = G / (2 * Math.PI), K = Math.hypot(Math.round((+it.kx || 0) * q), Math.round((+it.ky || 0) * q)), dk = Math.max(1, Math.min(16, (it.dk | 0) || 4)); return Math.max(1, Math.min(4, (it.shells | 0) || 1, Math.floor((G / 2 - K) / dk) + 1)); };   // the shells _beamBins actually uses
@@ -1822,152 +1850,9 @@ const _hoP = (gd, b) => 1 - _hoD(gd, b) * (1 - _hoR(gd, b));
    reverses the edge's time, it is no longer a π flux). A one-way arrow a → b: H_ba = κe^{iφ}, H_bb = −κ (the target relaxes toward the source's image).
    form "hop": the coupled-mode form, kept as a declared choice. The mesh takes the traceless part (SU(n), the Givens decomposition as before) and
    returns the scalar part as ops.gph — a phase e^{i·gph} on every member per sub-step. */
-const _cgDiag = (ids, E, D = [], form = "lap") => { const d = ids.map(() => 0); if (form === "hop") return d; const ix = new Map(ids.map((v, k) => [v, k]));
-  for (const e of E) { const a = ix.get(e.a), b = ix.get(e.b); if (a === undefined || b === undefined) continue; d[a] -= +e.k || 0; d[b] -= +e.k || 0; }
-  for (const x of D) { const b = ix.get(x.to); if (b !== undefined && ix.get(x.from) !== undefined) d[b] -= +x.k || 0; } return d; };   /* H's diagonal (the degree term) */
-const _cgForm = (reg) => reg?.cgraph?.form === "hop" ? "hop" : "lap";
-/* ⇄ THE COUPLERS IN THE MEDIUM's OWN INTEGRATOR (2026-10-26, user: "do the native form with all steps needed"). The medium's physics IS its discrete
-   symplectic map (_modePhase is the leapfrog's exact eigenphase, not dt·λ); the couplers were an exact exponential exp(−iH·dt) over the slots
-   (the Givens mesh / the per-point Taylor) — exact, but a different law from the medium's. cgraph.step "leap": the component's coupling integrated
-   by the medium's own scheme — Störmer–Verlet on (R, I) for H's real part, exact rotations for its antisymmetric part (palindromic), per cell or
-   per mode (IFSGpu.cplLeapSlots, n ≤ 8, no mesh, no Givens, no ≤ 4 limit), h = dt/m under the Verlet bound (m from a Gershgorin bound on H:
-   h·ρ ≤ ½); the arrows stay exact (per-target passes). NOTE (why not ONE fused leapfrog with the medium): the medium's linear step and the plain /
-   Fourier–Mukai couplers COMMUTE (a Kronecker sum, one medium for all members), so splitting them costs nothing; only x-masks do not commute.
-   "exp" stays declared (exact at any κ). DEFAULT "leap" (MEASURED: the free-linear K₃ follows the leap law per sub-step to 1.6e-6 – 9e-5, the
-   exponential's 1.1e-4 – 2.7e-4; the kernel 0.004 – 0.015 ms per step for 2 – 8 slots, while the Givens mesh jumped to 1.1 – 4.8 ms from 6 slots
-   and FROZE a live 6-slot ring that the leap runs at 26 beats/s — the mesh's ops valid and unitary, the GPU-side cause not isolated). */
-const _cgStep = (reg) => reg?.cgraph?.step === "exp" ? "exp" : "leap";
-/* ⇄ THE LINK LAYER — a Fourier–Mukai edge's EDGE STALK made of medium (2026-10-26, user: "do the Fourier–Mukai edges as link layers of medium"). The
-   edge (a, b) is subdivided: a – ℓ₁ – … – ℓₙ – b, each ℓ a real slot — an EMPTY ("void"), FREE-LINEAR layer of the same medium, coupled by the
-   native (lap) couplers: the cellular sheaf with a non-trivial stalk on the edge (the sheaf on the subdivided graph). In ONE medium on one clock a
-   link layer adds NO k-dependent phase (the medium's rotation is common to every layer and cancels): P(τ) between layers of one medium needs a
-   DIFFERENCE in how much medium they traverse. So the layer carries its own optical length per step, linkRate s (its linear step × s — a layer of
-   another density; the same law as a proper-time rate): relative to the members the light in it gains P((s − 1)·dt) per step, accumulated over
-   its DWELL — a Fourier–Mukai kernel produced by propagation, with the delay a direct edge does not have. ⚡turbo (as every coupler). */
-const _cgLeapSub = (n, E, dg, dt) => { const r = new Array(n).fill(0); for (let i = 0; i < n; i++) r[i] = Math.abs(dg[i] || 0); for (const e of E) { r[e.a] += Math.abs(+e.k || 0); r[e.b] += Math.abs(+e.k || 0); } return Math.max(1, Math.ceil(2 * dt * Math.max(...r))); };   /* h·ρ ≤ ½ (Gershgorin) */
-/* ⇄ THE SHEAF's COHOMOLOGY (2026-10-26, user: "do all you recommend" — the readout that makes the native form legible). Where a component's operators
-   are diagonal in one domain (cells / Fourier modes / oscillator modes) the sheaf FACTORS: at every point p a sheaf on the graph with ℂ stalks,
-   the restriction phases φ_e + χ_e(p). Its sheaf Laplacian L(p) = Σ_e |κ_e|·(|a⟩⟨a| + |b⟩⟨b| − e^{iφ}|a⟩⟨b| − e^{−iφ}|b⟩⟨a|) (|κ|: the
-   positive-weight Laplacian, whose kernel is exactly the consistent sections whatever κ's signs): H⁰(p) = ker L(p) (the global sections — in
-   form "lap" they do not evolve), the frustration gap = its lowest eigenvalue, H¹(p) by the Euler characteristic |E| − |V| + dim H⁰ (the
-   circulating currents no vertex potential explains). _hermEig: a Hermitian n×n's eigenvalues (the real 2n×2n embedding, cyclic Jacobi). */
-/* ⇄ THE SYNCHRONIZATION THRESHOLD (2026-10-26, MEASURED — master stability on the sheaf Laplacian): identical unpinned nonlinear guided wells, native
-   couplers: a kick's transverse graph modes grow below κ·λ ≈ 2 and decay above ≈ 3, the same for pair, K₃ and the 4-ring (a graph through its LOWEST
-   κλ). The readout's margin = κλ_min / SYNC_KL (> 1: identical members synchronize). */
-const SYNC_KL = 2.5;
-const _hermEig = (Hr, Hi, n) => _hermEigFast(Hr, Hi, n);   // (2026-10-28: the Householder + QL spectrum — the same eigenvalues, MEASURED to 1e-12; the Jacobi original below for reference)
-const _hermEigJacobi = (Hr, Hi, n) => { const m = 2 * n, A = new Float64Array(m * m); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const r = Hr[i * n + j], q = Hi[i * n + j]; A[i * m + j] = r; A[(i + n) * m + j + n] = r; A[(i + n) * m + j] = q; A[i * m + j + n] = -q; }
-  for (let sw = 0; sw < 60; sw++) { let off = 0, nn = 0; for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) { const v = A[i * m + j] * A[i * m + j]; nn += v; if (i !== j) off += v; } if (off <= 1e-26 * (nn || 1)) break;
-    for (let p = 0; p < m - 1; p++) for (let q = p + 1; q < m; q++) { const apq = A[p * m + q]; if (Math.abs(apq) < 1e-300) continue; const th = (A[q * m + q] - A[p * m + p]) / (2 * apq), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
-      for (let k = 0; k < m; k++) { const akp = A[k * m + p], akq = A[k * m + q]; A[k * m + p] = c * akp - s * akq; A[k * m + q] = s * akp + c * akq; } for (let k = 0; k < m; k++) { const apk = A[p * m + k], aqk = A[q * m + k]; A[p * m + k] = c * apk - s * aqk; A[q * m + k] = s * apk + c * aqk; } } }
-  const ev = Array.from({ length: m }, (_, i) => A[i * m + i]).sort((x, y) => x - y); return ev.filter((_, i) => i % 2 === 0); };   /* (each eigenvalue appears twice in the embedding) */
-//   _symEigVals / _hermEigFast (2026-10-28) — the same exact spectrum as _hermEig (MEASURED equal to 1e-12) by Householder tridiagonalisation + implicit QL
-//   instead of Jacobi sweeps: one O(n³) pass (G 128: 32 ms vs ~1 s — the live ⚇ readout's periodic stall).
-const _symEigVals = (A, n) => { const a = Float64Array.from(A), d = new Float64Array(n), e = new Float64Array(n);   /* Householder → tridiagonal, then implicit QL (eigenvalues only) */
-  for (let i = n - 1; i > 0; i--) { const l = i - 1; let h = 0, sc = 0; if (l > 0) { for (let k = 0; k <= l; k++) sc += Math.abs(a[i * n + k]); if (sc === 0) e[i] = a[i * n + l]; else { for (let k = 0; k <= l; k++) { a[i * n + k] /= sc; h += a[i * n + k] * a[i * n + k]; } let f = a[i * n + l]; const g = f >= 0 ? -Math.sqrt(h) : Math.sqrt(h); e[i] = sc * g; h -= f * g; a[i * n + l] = f - g; f = 0;
-        for (let j = 0; j <= l; j++) { let gg = 0; for (let k = 0; k <= j; k++) gg += a[j * n + k] * a[i * n + k]; for (let k = j + 1; k <= l; k++) gg += a[k * n + j] * a[i * n + k]; e[j] = gg / h; f += e[j] * a[i * n + j]; }
-        const hh = f / (h + h); for (let j = 0; j <= l; j++) { f = a[i * n + j]; const gg = e[j] - hh * f; e[j] = gg; for (let k = 0; k <= j; k++) a[j * n + k] -= f * e[k] + gg * a[i * n + k]; } } } else e[i] = a[i * n + l]; d[i] = h; }
-  for (let i = 0; i < n; i++) d[i] = a[i * n + i]; for (let i = 1; i < n; i++) e[i - 1] = e[i]; e[n - 1] = 0;
-  for (let l = 0; l < n; l++) { let it = 0, m; do { for (m = l; m < n - 1; m++) { const dd = Math.abs(d[m]) + Math.abs(d[m + 1]); if (Math.abs(e[m]) <= 1e-16 * dd) break; }
-      if (m !== l) { if (it++ === 80) break; let g = (d[l + 1] - d[l]) / (2 * e[l]), r = Math.hypot(g, 1); g = d[m] - d[l] + e[l] / (g + (g >= 0 ? r : -r)); let s = 1, c = 1, p = 0, i, und = false;
-        for (i = m - 1; i >= l; i--) { const f = s * e[i], b = c * e[i]; e[i + 1] = r = Math.hypot(f, g); if (r === 0) { d[i + 1] -= p; e[m] = 0; und = true; break; } s = f / r; c = g / r; g = d[i + 1] - p; r = (d[i] - g) * s + 2 * c * b; p = s * r; d[i + 1] = g + p; g = c * r - b; }
-        if (und) continue; d[l] -= p; e[l] = g; e[m] = 0; } } while (m !== l); }
-  return Array.from(d).sort((x, y) => x - y); };
-const _hermEigFast = (Hr, Hi, n) => { if (!Hi || Hi.every((v) => !v)) return _symEigVals(Hr, n);   /* real symmetric: no embedding */
-  const m = 2 * n, A = new Float64Array(m * m); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const r = Hr[i * n + j], q = Hi[i * n + j]; A[i * m + j] = r; A[(i + n) * m + j + n] = r; A[(i + n) * m + j] = q; A[i * m + j + n] = -q; } return _symEigVals(A, m).filter((_, i) => i % 2 === 0); };
-//   _triEig — a TRIDIAGONAL symmetric matrix (a Lanczos T, a Mathieu band) straight by implicit QL, O(n²) (+ O(n³) eigenvectors when asked): residual 2e-15.
-const _triEig = (d0, e0, vec = false) => { const n = d0.length, d = Float64Array.from(d0, (v) => +v || 0), e = new Float64Array(n), V = vec ? new Float64Array(n * n) : null;   /* a real symmetric TRIDIAGONAL matrix (diagonal d0, off-diagonal e0[j] = (j, j + 1)) — implicit QL, eigenvalues (unsorted) + optional eigenvectors V[k·n + j] */
-  for (let j = 0; j < n - 1; j++) e[j] = +e0[j] || 0; if (V) for (let j = 0; j < n; j++) V[j * n + j] = 1;
-  for (let l = 0; l < n; l++) { let it = 0, m; do { for (m = l; m < n - 1; m++) { const dd = Math.abs(d[m]) + Math.abs(d[m + 1]); if (Math.abs(e[m]) <= 1e-16 * dd) break; }
-      if (m !== l) { if (it++ === 80) break; let g = (d[l + 1] - d[l]) / (2 * e[l]), r = Math.hypot(g, 1); g = d[m] - d[l] + e[l] / (g + (g >= 0 ? r : -r)); let s = 1, c = 1, p = 0, i, und = false;
-        for (i = m - 1; i >= l; i--) { const f = s * e[i], b = c * e[i]; e[i + 1] = r = Math.hypot(f, g); if (r === 0) { d[i + 1] -= p; e[m] = 0; und = true; break; } s = f / r; c = g / r; g = d[i + 1] - p; r = (d[i] - g) * s + 2 * c * b; p = s * r; d[i + 1] = g + p; g = c * r - b;
-          if (V) for (let k = 0; k < n; k++) { const fz = V[k * n + i + 1]; V[k * n + i + 1] = s * V[k * n + i] + c * fz; V[k * n + i] = c * V[k * n + i] - s * fz; } }
-        if (und) continue; d[l] -= p; e[l] = g; e[m] = 0; } } while (m !== l); }
-  return { ev: Array.from(d), V }; };
-const _cgLapAt = (n, E) => { const Hr = new Float64Array(n * n), Hi = new Float64Array(n * n); for (const e of E) { const w = Math.abs(+e.k || 0), c = Math.cos(e.p), s = Math.sin(e.p), a = e.a, b = e.b; Hr[a * n + a] += w; Hr[b * n + b] += w; Hr[a * n + b] -= w * c; Hi[a * n + b] -= w * s; Hr[b * n + a] -= w * c; Hi[b * n + a] += w * s; } return _hermEig(Hr, Hi, n); };   /* E: [{ a, b (indices), k, p (the phase at this point) }] */
-const _cgExpOps = (ids, E, dt, form = "lap") => { const n = ids.length, ix = new Map(ids.map((v, k) => [v, k])), Z = () => Array.from({ length: n }, () => Array.from({ length: n }, () => [0, 0]));
-  const mul = (A, B) => { const C = Z(); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { let r = 0, m = 0; for (let k = 0; k < n; k++) { const a = A[i][k], b = B[k][j]; r += a[0] * b[0] - a[1] * b[1]; m += a[0] * b[1] + a[1] * b[0]; } C[i][j] = [r, m]; } return C; };
-  const A = Z(); let nrm = 0; for (const e of E) { const a = ix.get(e.a), b = ix.get(e.b); if (a === undefined || b === undefined) continue; const k = +e.k || 0, ph = +e.ph || 0, hr = k * Math.cos(ph) * dt, hi = k * Math.sin(ph) * dt;   /* A = −i·H·dt, H_ab = κe^{iφ} */
-    A[a][b] = [A[a][b][0] + hi, A[a][b][1] - hr]; A[b][a] = [A[b][a][0] - hi, A[b][a][1] - hr]; nrm += Math.abs(k * dt); }
-  const dg = _cgDiag(ids, E, [], form), c = dg.reduce((s, x) => s + x, 0) / n; for (let i = 0; i < n; i++) { A[i][i] = [A[i][i][0], A[i][i][1] - (dg[i] - c) * dt]; nrm += Math.abs((dg[i] - c) * dt); }   /* the degree term's traceless part (A_ii = −i·(d_i − c)·dt) */
-  const sq = Math.max(0, Math.ceil(Math.log2(Math.max(1e-30, nrm))) + 2), f = Math.pow(2, -sq); for (const r of A) for (const c of r) { c[0] *= f; c[1] *= f; }
-  let U = Z(), T = Z(); for (let i = 0; i < n; i++) { U[i][i] = [1, 0]; T[i][i] = [1, 0]; } for (let t = 1; t <= 20; t++) { T = mul(T, A); for (const r of T) for (const c of r) { c[0] /= t; c[1] /= t; } for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { U[i][j][0] += T[i][j][0]; U[i][j][1] += T[i][j][1]; } }
-  for (let q = 0; q < sq; q++) U = mul(U, U);
-  const G = [];   /* Givens: zero U[r][c] with rows (r−1, r), G = SU2(α = x̄/ν, β = −y/ν) */
-  for (let c = 0; c < n - 1; c++) for (let r = n - 1; r > c; r--) { const x = U[r - 1][c], y = U[r][c], nu = Math.hypot(x[0], x[1], y[0], y[1]); if (!(nu > 1e-300) || Math.hypot(y[0], y[1]) < 1e-15) continue;
-    const al = [x[0] / nu, -x[1] / nu], be = [-y[0] / nu, -y[1] / nu]; for (let j = 0; j < n; j++) { const p = U[r - 1][j], q = U[r][j];
-      U[r - 1][j] = [al[0] * p[0] - al[1] * p[1] - (be[0] * q[0] + be[1] * q[1]), al[0] * p[1] + al[1] * p[0] - (be[0] * q[1] - be[1] * q[0])];   /* α·p − β̄·q */
-      U[r][j] = [be[0] * p[0] - be[1] * p[1] + al[0] * q[0] + al[1] * q[1], be[0] * p[1] + be[1] * p[0] + al[0] * q[1] - al[1] * q[0]]; }   /* β·p + ᾱ·q */
-    G.push({ a: r - 1, b: r, al, be }); }
-  const dl = Array.from({ length: n }, (_, k) => Math.atan2(U[k][k][1], U[k][k][0])), ops = []; let th = 0;
-  for (let k = 0; k < n - 1; k++) { th += dl[k]; if (th) ops.push({ a: ids[k], b: ids[k + 1], u0: [Math.cos(th), Math.sin(th)], u1: [0, 0] }); }   /* D as SU(2) diagonals on neighbours (Σδ = 0 mod 2π) */
-  for (let q = G.length - 1; q >= 0; q--) { const g = G[q]; ops.push({ a: ids[g.a], b: ids[g.b], u0: [g.al[0], -g.al[1]], u1: [-g.be[0], -g.be[1]] }); }   /* G† = SU2(ᾱ, −β), applied G_m† first … G_1† last */
-  ops.gph = -c * dt; return ops; };   /* (the scalar part: e^{−i·c·dt} on every member) */
-const _cgDir = (reg) => (reg && reg.cgraph && Array.isArray(reg.cgraph.d)) ? reg.cgraph.d : [];   /* ⇀ the one-way arrows */
-const _cgRaw = (reg) => (reg && reg.cgraph && Array.isArray(reg.cgraph.e)) ? reg.cgraph.e : [];
-/* NESTED GROUPS (2026-10-24): a named group is a VERTEX at the next level, its stalk the group's COLLECTIVE mode |A⟩ = Σ_a |a⟩/√|A| (members: slots
-   or other groups — flattened recursively, cycles ignored). A super-edge (A, B, κ, φ) is PULLED BACK to the members: κ/√(|A|·|B|)·e^{iφ} on every
-   member pair — exactly the coupling of the two collective modes (the pushforward's adjoint), so the flat sheaf and the exact mesh carry it
-   unchanged. Hoppings landing on one pair add (as complex numbers). */
-const _cgFlat = (G, name, seen = new Set()) => { if (typeof name === "number") return [name]; if (seen.has(name) || !G || !Array.isArray(G[name])) return []; seen.add(name); const out = new Set(); for (const m of G[name]) for (const v of _cgFlat(G, m, seen)) out.add(v); seen.delete(name); return [...out].sort((x, y) => x - y); };
-/* A BODY OF THE SHEAF (2026-11-16, user: "replace the quaternion and bi-quaternion uses with the new sheaf-based groups — start with the polarised light sources"): a named
-   group whose name begins with ⊕ is a MULTI-COMPONENT SECTION — its members are the components of ONE field (a polarised light's E_x, E_y: a Jones vector), stepped as
-   one group with one density (the joint Kerr and cap), seen by the eye as one. It is what the ℍ pair was used for at rate 0, without the quaternion register: no
-   axis, no angle, no separate verb — the components' mixing, when wanted, is an EDGE between them (a plain coupler turns the Jones vector: a wave plate; a level
-   difference is birefringence). */
-const _cgBodyOf = (reg, i) => { const g = reg && reg.cgraph && reg.cgraph.g; if (!g) return null; for (const nm of Object.keys(g)) if (nm[0] === "⊕") { const m = _cgFlat(g, nm); if (m.length >= 2 && m.includes(i)) return m; } return null; };
-/* OPERATOR SUPER-EDGES (2026-10-26): a super-edge may carry op (mx, my, lens, tau, frft, xtau) — pulled back to every member pair WITH its operator
-   (the reversed pair carries the inverse, as a direct edge). Hoppings add as complex numbers only when they carry the SAME operator; different
-   operators on one pair stay PARALLEL edges (a 2-cycle: the plan, the holonomy and both compiled steps treat it like any loop). */
-const _cgOpKey = (o) => o ? Object.keys(o).filter((q) => +o[q]).sort().map((q) => q + ":" + (+o[q])).join(",") : "";
-const _cgOpInv = (o) => o ? Object.fromEntries(Object.entries(o).filter(([, v]) => +v).map(([q, v]) => [q, q === "mx" || q === "my" ? -Math.round(+v) : -Math.round(1e6 * +v) / 1e6])) : null;
-const _cgEdges = (reg) => { const R = _cgRaw(reg), Gs = reg?.cgraph?.g || null, Su = reg?.cgraph?.s || []; if (!Su.length) return R; const acc = new Map(), key = (a, b, o) => a + ":" + b + "|" + _cgOpKey(o);
-  for (const e of R) { const k0 = key(e.a, e.b, e.op); acc.set(k0, { a: e.a, b: e.b, re: (+e.k || 0) * Math.cos(+e.ph || 0), im: (+e.k || 0) * Math.sin(+e.ph || 0), op: e.op || null }); }
-  for (const se of Su) { const A = _cgFlat(Gs, se.A), B = _cgFlat(Gs, se.B); if (!A.length || !B.length) continue; const w = (+se.k || 0) / Math.sqrt(A.length * B.length), ph = +se.ph || 0;
-    for (const x of A) for (const y of B) { if (x === y) continue; const a = Math.min(x, y), b = Math.max(x, y), sg = x < y ? 1 : -1, op = se.op ? (sg > 0 ? se.op : _cgOpInv(se.op)) : null, k0 = key(a, b, op), o = acc.get(k0) || { a, b, re: 0, im: 0, op }; o.re += w * Math.cos(ph); o.im += sg * w * Math.sin(ph); acc.set(k0, o); } }
-  return [...acc.values()].filter((o) => Math.hypot(o.re, o.im) > 1e-12).map((o) => ({ a: o.a, b: o.b, k: Math.round(1e9 * Math.hypot(o.re, o.im)) / 1e9, ph: Math.round(1e9 * ((Math.atan2(o.im, o.re) + 2 * Math.PI) % (2 * Math.PI))) / 1e9, ...(o.op && _cgOpKey(o.op) ? { op: o.op } : {}) })).sort((x, y) => x.a - y.a || x.b - y.b || (_cgOpKey(x.op) < _cgOpKey(y.op) ? -1 : _cgOpKey(x.op) > _cgOpKey(y.op) ? 1 : 0)); };
-/* EDGES AS MEDIUM OPERATORS (2026-10-24): an edge may carry op = { mx, my, lens } — the transferred light passes the medium's own phase operators: a
-   PRISM (a momentum kick k = 2π·m/G, lattice-exact, periodic — a grating coupler) and a LENS (a quadratic phase, the eye's well). The edge's
-   hopping is then κ·e^{iφ}·e^{iχ_e(x)}, χ_e the mask. EXACT through a GAUGE: along a spanning tree each slot gets θ_v (θ_b = θ_a − χ_e), so
-   H = M·H₀·M† with M = diag(e^{iθ_v}) and exp(−iH·dt) = M·exp(−iH₀·dt)·M† — the masks (applyEyePhaseTilt, exact inverse by negated parameters)
-   around the constant coupler mesh. Exact on trees and on loops whose masks multiply to the identity; a loop with a non-trivial MASK flux would
-   need a per-cell exponential — cgraph() flags it (maskFlux) and the tree's gauge is applied. */
-/* THE OPERATOR EDGES, GENERAL (2026-10-26): op = { mx, my, lens } — x-diagonal masks (prism, lens) · { tau } — a FOURIER–MUKAI kernel, k-diagonal:
-   the medium's own propagator made unitary, P(τ) = e^{iτΩ(k)} (Ω the per-mode phase rate, the ◈ frame's) · { frft } — the FRACTIONAL continuum
-   FFT F^a (the lattice form: diagonal in the lattice Hermite–Gauss basis, e^{−iaπ(n+m)/2}). Each is a one-parameter unitary group: the inverse
-   is the negated parameter, the reversed edge carries the inverse. THE STEP of a component (_cgPlan): no operators → the exact mesh; operators
-   consistent around every loop (or no loop) → a GAUGE, each slot's ordered product M_v of edge operators along its spanning-tree path (M_b = O_e†·M_a),
-   exp(−iH·dt) = M·exp(−iH₀·dt)·M†; a loop whose operators do NOT cancel, all of ONE domain (≤ 4 slots) → the POINTWISE exact exponential in that
-   domain (cells / Fourier modes / Hermite–Gauss modes); a loop mixing domains → its holonomy is diagonal in none: flagged (nonCommuting), the tree
-   gauge applied. */
-/* NATIVE OPERATORS (2026-10-26): lens is the CLASSICAL lattice lens (the nearest-neighbour symbol (1 − cos)/w² in x — kept, declared); xtau is the
-   NATIVE lens: e^{iτΩ(x)}, the medium's own propagator's Fourier dual (F·P(τ)·F⁻¹, periodic by construction); frft is F^a on the NATIVE oscillator
-   (latticeOscillator with the medium's own symbol at the reference cycle cgraph.fref — CKO's nearest-neighbour S replaced; F¹ = the DFT exactly). */
-/* ⇀ THE COMPLEX-τ ARROW (2026-10-26): taui = s ≥ 0 on a ONE-WAY arrow only — its Fourier–Mukai kernel continued into complex proper time on the
-   CONTRACTING side, e^{i(τ − i·s)Ω(k)} = e^{iτΩ}·e^{s·Ω} (Ω ≤ 0, relative to mode 0: |·| ≤ 1, the high modes damped — the medium's own heat flow,
-   a loss). The other half-plane would be gain growing without bound in the high modes (the Hardy one-sidedness as a physical rule), so it is
-   refused; a coupler (unitary) never carries it. */
-const _OPK = ["mx", "my", "lens", "tau", "frft", "xtau", "taui"], _opDom = (o) => !o ? [] : [...((+o.mx || +o.my || +o.lens || +o.xtau) ? ["x"] : []), ...((+o.tau || +o.taui) ? ["k"] : []), ...(+o.frft ? ["hg"] : [])];
-/* pw8 (2026-10-26 — the exact exponential COMPILED, IFSGpu.cplExpSlots): any component whose operators live in ONE domain (or none) takes the exact pointwise
-   step in that domain for up to 8 slots / 16 edges — the Givens mesh (which froze a live 6-slot ring) only for loops that mix domains. */
-const _cgPlan = (ids, E, D = [], pw8 = false) => { const NP = pw8 ? 8 : 4, NE = pw8 ? 16 : 8; if (D.length) { const dd = new Set([...E, ...D].flatMap((e) => _opDom(e.op))); if (dd.size <= 1 && ids.length <= NP && E.length + D.length <= NE) return { kind: "pointwise", dom: dd.size ? [...dd][0] : "x", directed: D.length };   /* one-way arrows: the joint pointwise exponential (exact) */
-    const base = _cgPlan(ids, E, [], pw8); return { ...base, split: D.length }; }   /* (a mix of domains with one-way arrows: the couplings exactly, then the arrows — a declared first-order split) */
-  const doms = new Set(E.flatMap((e) => _opDom(e.op))); if (!doms.size) return (pw8 && ids.length <= NP && E.length <= NE) ? { kind: "pointwise", dom: "x" } : { kind: "mesh" };
-  if (pw8 && doms.size === 1 && ids.length <= NP && E.length <= NE) return { kind: "pointwise", dom: [...doms][0] };
-  const seq = new Map([[ids[0], []]]), acc = new Map([[ids[0], Object.fromEntries(_OPK.map((k) => [k, 0]))]]), used = new Set(); let grown = true;
-  const inv = (o) => o ? Object.fromEntries(_OPK.map((k) => [k, -(+o[k] || 0)])) : null;
-  while (grown) { grown = false; E.forEach((e, k) => { if (used.has(k)) return; const sa = seq.get(e.a), sb = seq.get(e.b), o = e.op || null;
-    if (sa && !sb) { seq.set(e.b, o ? [...sa, inv(o)] : sa); acc.set(e.b, Object.fromEntries(_OPK.map((q) => [q, acc.get(e.a)[q] - (+o?.[q] || 0)]))); used.add(k); grown = true; }
-    else if (sb && !sa) { seq.set(e.a, o ? [...sb, o] : sb); acc.set(e.a, Object.fromEntries(_OPK.map((q) => [q, acc.get(e.b)[q] + (+o?.[q] || 0)]))); used.add(k); grown = true; } }); }
-  const loops = E.filter((_, k) => !used.has(k)), bad = loops.filter((e) => _OPK.some((q) => Math.abs(acc.get(e.a)[q] - acc.get(e.b)[q] - (+e.op?.[q] || 0)) > 1e-9));
-  if (!bad.length && (doms.size === 1 || !loops.some((e) => e.op))) return { kind: "gauge", seq, acc, single: doms.size === 1 ? [...doms][0] : null };   /* (a single domain commutes: the accumulated parameters suffice) */
-  if (doms.size === 1 && ids.length <= 4 && E.length <= 8) return { kind: "pointwise", dom: [...doms][0], acc, bad: bad.map((e) => e.a + "-" + e.b) };
-  return { kind: "gauge", seq, acc, single: null, nonCommuting: (bad.length ? bad : loops).map((e) => e.a + "-" + e.b) }; };
-const _cgGauge = (ids, E) => { const p = _cgPlan(ids, E); return { th: p.acc || new Map(), bad: p.nonCommuting || [] }; };   /* (the readout's flag) */
-const _cgComp = (E, i) => { const seen = new Set([i]), q = [i]; while (q.length) { const v = q.shift(); for (const e of E) { const L = ((e.op && +e.op.hb) | 0) - 1, nb = e.a === v ? [e.b] : e.b === v ? [e.a] : []; if (L >= 0) { if (e.a === v || e.b === v) nb.push(L); if (L === v) nb.push(e.a, e.b); } for (const w of nb) if (w >= 0 && !seen.has(w)) { seen.add(w); q.push(w); } } } return [...seen].sort((x, y) => x - y); };   /* (an op.hb edge's LENS — the condensate — is a neighbour of both members: it steps in their group, at their sub-step — its ψ₀² turns at 2μ) */
-const _cgHol = (E, form = "lap") => { const V = [...new Set(E.flatMap((e) => [e.a, e.b]))].sort((x, y) => x - y), pot = new Map(), tree = new Set(), fe = (e) => (+e.ph || 0) + (form === "hop" && (+e.k || 0) < 0 ? Math.PI : 0), out = [];   /* (lap: Σφ alone — κ < 0 reverses an edge's time, not a π flux) */   /* the fluxes: a spanning forest, then each non-tree edge's fundamental cycle */
-  for (const r of V) { if (pot.has(r)) continue; pot.set(r, 0); const q = [r]; while (q.length) { const v = q.shift(); E.forEach((e, k) => { if (tree.has(k)) return; const w = e.a === v ? e.b : e.b === v ? e.a : -1; if (w < 0 || pot.has(w)) return; tree.add(k); pot.set(w, pot.get(v) + (e.a === v ? fe(e) : -fe(e))); q.push(w); }); } }
-  E.forEach((e, k) => { if (tree.has(k)) return; let h = fe(e) - (pot.get(e.b) - pot.get(e.a)); h = h - 2 * Math.PI * Math.round(h / (2 * Math.PI)); out.push({ a: e.a, b: e.b, flux: +h.toFixed(6), frustrated: Math.abs(Math.abs(h) - Math.PI) < 1e-6 }); }); return out; };
+// ⇄ Cellular sheaf algebra (_cgDiag, _cgForm, _cgStep, _cgLeapSub, SYNC_KL, _hermEig, _hermEigFast, _symEigVals, _triEig,
+//    _cgLapAt, _cgExpOps, _cgDir, _cgRaw, _cgFlat, _cgBodyOf, _cgAllBodies, _cgBodiesIn, _cgOpKey, _cgOpInv, _cgEdges,
+//    _OPK, _opDom, _cgPlan, _cgGauge, _cgLensSlots, _cgComp, _cgHol, _cgPartitionEdges, _cgPairingKind) imported from ../sheaf-core.js.
 /* ⊙ THE ROTATING FRAME (2026-10-24): the pin's phase = the register's ∠ (the slow part, the user's ω) + a CARRIER Φ = ∫ Ω_struct dτ, the structure's
    own clock in first order, ω(V) = w0 + V·pv with the guide's own schedule V(b) = V0·_hoV(gd, b) — so the pin is a laser TUNED to the resonance of
    the structure it writes (feedforward: the solve is the design, no detection), and the register's per-beat ∠ never carries the fast clock (it
@@ -2153,9 +2038,138 @@ const _stAtBeat = (st, S) => { const h = st?._sh; if (!Array.isArray(h) || !h.le
 //   every beat, as the bath's key is (hist[15]): the renderer steps a beat with the terms of THAT beat, so a live U / width / ⚇sep change lands at the
 //   same beat on every peer however far its texture lags (the β pattern — replica determinism, 2026-10-29).
 //   (+ "|e…": ⫴ the declared ESCAPE landscape pot.esc — _escLand — rides the same stamp: one beat-named key for the slot's declared terms)
-const _tb2Key = (pot) => ((pot && (pot.sep2 || +pot.u2)) ? (pot.sep2 ? "s" : "") + (+pot.u2 ? "u" + +pot.u2 + "w" + (+pot.w2 || 0.75) : "") : "") + (pot && Array.isArray(pot.esc) && [5, 8, 11, 12].includes(pot.esc.length) ? "|e" + pot.esc.join(",") : "") + (pot && Array.isArray(pot.stir) && (pot.stir.length === 5 || pot.stir.length === 6) ? "|t" + pot.stir.join(",") : "") + (pot && Array.isArray(pot.rot) && (pot.rot.length === 3 || pot.rot.length === 4) ? "|r" + pot.rot.join(",") : "") + (pot && Array.isArray(pot.fp) && pot.fp.length === 4 ? "|f" + pot.fp.join(",") : "") + (pot && Array.isArray(pot.fq) && pot.fq.length >= 7 ? "|q" + pot.fq.join(",") : "") + (pot && Array.isArray(pot.rel) && pot.rel.length === 2 ? "|z" + pot.rel.join(",") : "") + (pot && Array.isArray(pot.rm) && pot.rm.length === 2 ? "|m" + pot.rm.join(",") : "") + (pot && Array.isArray(pot.lk) && pot.lk.length >= 6 ? "|l" + pot.lk.join(",") : "") + (pot && Array.isArray(pot.fg) && pot.fg.length === 10 ? "|G" + pot.fg.join(",") : "") + (pot && Array.isArray(pot.gm) && pot.gm.length === 3 ? "|H" + pot.gm.join(",") : "") + (pot && Array.isArray(pot.nlc) && (pot.nlc.length === 2 || pot.nlc.length === 5) ? "|N" + pot.nlc.join(",") : "") + (pot && Array.isArray(pot.hut) && pot.hut.length === 3 ? "|W" + pot.hut.join(",") : "") + (pot && Array.isArray(pot.drag) && pot.drag.length === 3 ? "|D" + pot.drag.join(",") : "");   // (+ |l — ⚛F the London lock [dr, nA, A…, nT, Tmax, J(T)/J₀…], 2026-11-09) (+ |t — ⚛ the stirrer [V, w, r, Ω, at], 2026-11-09)
-const _tb2Parse = (k) => { const [kD0, kD] = String(k || "").split("|D"), d3 = kD ? kD.split(",").map(Number) : null, drag = d3 && d3.length === 3 && d3.every(Number.isFinite) ? d3 : null, [kW0, kW] = kD0.split("|W"), w3 = kW ? kW.split(",").map(Number) : null, hut = w3 && w3.length === 3 && w3.every(Number.isFinite) ? w3 : null, [kN0, kN] = kW0.split("|N"), n2 = kN ? kN.split(",").map(Number) : null, nlc = n2 && (n2.length === 2 || n2.length === 5) && n2.every(Number.isFinite) ? n2 : null, [kH0, kH] = kN0.split("|H"), h3 = kH ? kH.split(",").map(Number) : null, gm = h3 && h3.length === 3 && h3.every(Number.isFinite) ? h3 : null, [kG0, kG] = kH0.split("|G"), g0 = kG ? kG.split(",").map(Number) : null, fg = g0 && g0.length === 10 && g0.every(Number.isFinite) ? g0 : null, [kl0, kl] = kG0.split("|l"), l0 = kl ? kl.split(",").map(Number) : null, lk = l0 && l0.length >= 6 && l0.every(Number.isFinite) ? l0 : null, [km0, km] = kl0.split("|m"), m2 = km ? km.split(",").map(Number) : null, rm = m2 && m2.length === 2 && m2.every(Number.isFinite) ? m2 : null, [kz0, kz] = km0.split("|z"), z2 = kz ? kz.split(",").map(Number) : null, rel = z2 && z2.length === 2 && z2.every(Number.isFinite) ? z2 : null, [kq0, kq] = kz0.split("|q"), fq0 = kq ? kq.split(",").map(Number) : null, fq = fq0 && fq0.length >= 7 && fq0.every(Number.isFinite) ? fq0 : null, [kf0, kf] = kq0.split("|f"), f4 = kf ? kf.split(",").map(Number) : null, fp = f4 && f4.length === 4 && f4.every(Number.isFinite) ? f4 : null, [kr0, kr] = kf0.split("|r"), r3 = kr ? kr.split(",").map(Number) : null, rot = r3 && (r3.length === 3 || r3.length === 4) && r3.every(Number.isFinite) ? r3 : null, [kk, kt] = kr0.split("|t"), st5 = kt ? kt.split(",").map(Number) : null, stir = st5 && (st5.length === 5 || st5.length === 6) && st5.every(Number.isFinite) ? st5 : null, [k0, k1] = kk.split("|e"), m = /^(s?)(?:u(-?[0-9.e-]+)w([0-9.]+))?$/.exec(k0), e = k1 ? k1.split(",").map(Number) : null, esc = e && [5, 8, 11, 12].includes(e.length) && e.every(Number.isFinite) ? e : null;
-  return (m && (m[1] || m[2])) || esc || stir || rot || fp || fq || rel || rm || lk || fg || gm || nlc || hut || drag ? { ...(drag ? { drag } : {}), ...(hut ? { hut } : {}), ...(gm ? { gm } : {}), ...(nlc ? { nlc } : {}), ...(fg ? { fg } : {}), ...(lk ? { lk } : {}), ...(fq ? { fq } : {}), ...(rel ? { rel } : {}), ...(rm ? { rm } : {}), sep2: !!(m && m[1]), u2: m && m[2] ? +m[2] : 0, w2: m && m[3] ? +m[3] : 0.75, ...(esc ? { esc } : {}), ...(stir ? { stir } : {}), ...(rot ? { rot } : {}), ...(fp ? { fp } : {}) } : null; };   // (+ |r — ⚛ the rotating trap [ε, Ω, at], 2026-11-09)
+const _tb2Key = (pot) => ((pot && (pot.sep2 || +pot.u2)) ? (pot.sep2 ? "s" : "") + (+pot.u2 ? "u" + +pot.u2 + "w" + (+pot.w2 || 0.75) : "") : "") + (pot && Array.isArray(pot.esc) && [5, 8, 11, 12].includes(pot.esc.length) ? "|e" + pot.esc.join(",") : "") + (pot && Array.isArray(pot.stir) && (pot.stir.length === 5 || pot.stir.length === 6) ? "|t" + pot.stir.join(",") : "") + (pot && Array.isArray(pot.rot) && (pot.rot.length === 3 || pot.rot.length === 4) ? "|r" + pot.rot.join(",") : "") + (pot && Array.isArray(pot.fp) && pot.fp.length === 4 ? "|f" + pot.fp.join(",") : "") + (pot && Array.isArray(pot.fq) && pot.fq.length >= 7 ? "|q" + pot.fq.join(",") : "") + (pot && Array.isArray(pot.rel) && pot.rel.length === 2 ? "|z" + pot.rel.join(",") : "") + (pot && Array.isArray(pot.rm) && pot.rm.length === 2 ? "|m" + pot.rm.join(",") : "") + (pot && Array.isArray(pot.lk) && pot.lk.length >= 6 ? "|l" + pot.lk.join(",") : "") + (pot && Array.isArray(pot.fg) && pot.fg.length === 10 ? "|G" + pot.fg.join(",") : "") + (pot && Array.isArray(pot.gm) && pot.gm.length === 3 ? "|H" + pot.gm.join(",") : "") + (pot && Array.isArray(pot.nlc) && (pot.nlc.length === 2 || pot.nlc.length === 5) ? "|N" + pot.nlc.join(",") : "") + (pot && Array.isArray(pot.hut) && pot.hut.length === 3 ? "|W" + pot.hut.join(",") : "") + (pot && Array.isArray(pot.drag) && pot.drag.length === 3 ? "|D" + pot.drag.join(",") : "") + (pot && Array.isArray(pot.pins) && pot.pins.length === 7 ? "|P" + pot.pins.join(",") : "") + (pot && Array.isArray(pot.hsteer) && (pot.hsteer.length === 9 || pot.hsteer.length === 10) ? "|Q" + pot.hsteer.join(",") : "") + (pot && Array.isArray(pot.hbeam) && (pot.hbeam.length === 10 || pot.hbeam.length === 11) ? "|B" + pot.hbeam.join(",") : "");   // (+ |P optical tweezers · |Q holographic vortex steering · |B live hologram beam slot)
+const _tb2Parse = (k) => { const [kB0, kB] = String(k || "").split("|B"), b10 = kB ? kB.split(",").map(Number) : null, hbeam = b10 && (b10.length === 10 || b10.length === 11) && b10.every(Number.isFinite) ? b10 : null, [kQ0, kQ] = kB0.split("|Q"), q9 = kQ ? kQ.split(",").map(Number) : null, hsteer = q9 && (q9.length === 9 || q9.length === 10) && q9.every(Number.isFinite) ? q9 : null, [kP0, kP] = kQ0.split("|P"), p7 = kP ? kP.split(",").map(Number) : null, pins = p7 && p7.length === 7 && p7.every(Number.isFinite) ? p7 : null, [kD0, kD] = kP0.split("|D"), d3 = kD ? kD.split(",").map(Number) : null, drag = d3 && d3.length === 3 && d3.every(Number.isFinite) ? d3 : null, [kW0, kW] = kD0.split("|W"), w3 = kW ? kW.split(",").map(Number) : null, hut = w3 && w3.length === 3 && w3.every(Number.isFinite) ? w3 : null, [kN0, kN] = kW0.split("|N"), n2 = kN ? kN.split(",").map(Number) : null, nlc = n2 && (n2.length === 2 || n2.length === 5) && n2.every(Number.isFinite) ? n2 : null, [kH0, kH] = kN0.split("|H"), h3 = kH ? kH.split(",").map(Number) : null, gm = h3 && h3.length === 3 && h3.every(Number.isFinite) ? h3 : null, [kG0, kG] = kH0.split("|G"), g0 = kG ? kG.split(",").map(Number) : null, fg = g0 && g0.length === 10 && g0.every(Number.isFinite) ? g0 : null, [kl0, kl] = kG0.split("|l"), l0 = kl ? kl.split(",").map(Number) : null, lk = l0 && l0.length >= 6 && l0.every(Number.isFinite) ? l0 : null, [km0, km] = kl0.split("|m"), m2 = km ? km.split(",").map(Number) : null, rm = m2 && m2.length === 2 && m2.every(Number.isFinite) ? m2 : null, [kz0, kz] = km0.split("|z"), z2 = kz ? kz.split(",").map(Number) : null, rel = z2 && z2.length === 2 && z2.every(Number.isFinite) ? z2 : null, [kq0, kq] = kz0.split("|q"), fq0 = kq ? kq.split(",").map(Number) : null, fq = fq0 && fq0.length >= 7 && fq0.every(Number.isFinite) ? fq0 : null, [kf0, kf] = kq0.split("|f"), f4 = kf ? kf.split(",").map(Number) : null, fp = f4 && f4.length === 4 && f4.every(Number.isFinite) ? f4 : null, [kr0, kr] = kf0.split("|r"), r3 = kr ? kr.split(",").map(Number) : null, rot = r3 && (r3.length === 3 || r3.length === 4) && r3.every(Number.isFinite) ? r3 : null, [kk, kt] = kr0.split("|t"), st5 = kt ? kt.split(",").map(Number) : null, stir = st5 && (st5.length === 5 || st5.length === 6) && st5.every(Number.isFinite) ? st5 : null, [k0, k1] = kk.split("|e"), m = /^(s?)(?:u(-?[0-9.e-]+)w([0-9.]+))?$/.exec(k0), e = k1 ? k1.split(",").map(Number) : null, esc = e && [5, 8, 11, 12].includes(e.length) && e.every(Number.isFinite) ? e : null;
+  return (m && (m[1] || m[2])) || esc || stir || rot || fp || fq || rel || rm || lk || fg || gm || nlc || hut || drag || pins || hsteer || hbeam ? { ...(hbeam ? { hbeam } : {}), ...(hsteer ? { hsteer } : {}), ...(pins ? { pins } : {}), ...(drag ? { drag } : {}), ...(hut ? { hut } : {}), ...(gm ? { gm } : {}), ...(nlc ? { nlc } : {}), ...(fg ? { fg } : {}), ...(lk ? { lk } : {}), ...(fq ? { fq } : {}), ...(rel ? { rel } : {}), ...(rm ? { rm } : {}), sep2: !!(m && m[1]), u2: m && m[2] ? +m[2] : 0, w2: m && m[3] ? +m[3] : 0.75, ...(esc ? { esc } : {}), ...(stir ? { stir } : {}), ...(rot ? { rot } : {}), ...(fp ? { fp } : {}) } : null; };
+//   ⚛F _pinsPos(pins, bt, G) — deterministic 4-tweezer coordinates at beat bt for 4+ co-rotating vortex braiding & fusion
+//   (0: static, 1: S = B₁₂, 2: X = B₂₃², 3: X·S, 4: √X = B₂₃, 5: H = B₁₂·B₂₃·B₁₂, 6: fuse I, 7: S+fuse, 8: X+fuse, 9: √X+fuse, 10: √X+diag, 11: √X+Born, 12: Ramsey Y = B₂₃⁻¹·B₁₂²·B₂₃ + fuse)
+const _pinsFuseWin = (pins) => {
+  if (!pins || (pins[0] | 0) < 6) return null;
+  const mode = pins[0] | 0, at = +pins[4] || 0, T = Math.max(1, +pins[5] || 900);
+  const tB = mode === 6 ? Math.max(40, Math.round(0.18 * T)) : (mode === 8 ? Math.max(60, Math.round(0.667 * T)) : (mode === 10 ? Math.max(40, Math.round(0.4545 * T)) : (mode === 12 ? Math.max(80, Math.round(0.857 * T)) : Math.max(40, Math.round(0.50 * T)))));
+  const tRest = 24;
+  const tF = Math.max(40, T - tB - tRest);
+  const fStart = at + tB + tRest, fEnd = at + T;
+  return { tB, tRest, tF, fStart, fEnd, holdStart: fStart + 0.38 * tF, holdEnd: fStart + 0.62 * tF };
+};
+const _pipBornOutcome = (seed, beat, z = 0) => {
+  let x = ((((seed | 0) || 1) * 2654435761) ^ (((beat | 0) + 1) * 2246822519) ^ 0x9e3779b9) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0;
+  const u = x / 4294967296, p = Math.max(0, Math.min(1, 0.5 * (1 + z)));
+  return { s: u < p ? 1 : -1, p, u };
+};
+const _pinsPos = (pins, bt, G = 128) => {
+  const [mode, , , h, at, TB, rx] = pins, c0 = (G - 1) / 2, T = Math.max(1, +TB || 900), rX = +rx || 8.5, ryS = Math.min(8.5, 0.72 * h);
+  const TL = [c0 - h, c0 - h], TR = [c0 + h, c0 - h], BR = [c0 + h, c0 + h], BL = [c0 - h, c0 + h];
+  const trap = (u, a = 0.06) => { if (u <= 0) return 0; if (u >= 1) return 1; const n = 1 - a; if (u < a) return (0.5 * u * u / a) / n; if (u <= 1 - a) return (0.5 * a + (u - a)) / n; const d = 1 - u; return 1 - (0.5 * d * d / a) / n; };
+  const topPair = (u, full = false) => { const th = (full ? 2 : 1) * Math.PI * trap(u, full ? 0.05 : 0.08); return [[c0 - h * Math.cos(th), c0 - h - ryS * Math.sin(th)], [c0 + h * Math.cos(th), c0 - h + ryS * Math.sin(th)]]; };
+  const rightPair = (u, full = false) => { const th = (full ? 2 : 1) * Math.PI * trap(u, full ? 0.05 : 0.08); return [[c0 + h + rX * Math.sin(th), c0 - h * Math.cos(th)], [c0 + h - rX * Math.sin(th), c0 + h * Math.cos(th)]]; };
+  const hFuse = Math.max(3.5, Math.min(4.2, 0.32 * h));
+  const fuseRamp = (u) => { const uu = Math.max(0, Math.min(1, u)); return uu < 0.38 ? trap(uu / 0.38, 0.14) : (uu <= 0.62 ? 1 : 1 - trap((uu - 0.62) / 0.38, 0.14)); };
+  const fuseTop = (u) => { const hx = h + (hFuse - h) * fuseRamp(u); return [[c0 - hx, c0 - h], [c0 + hx, c0 - h]]; };
+  const fuseDiag = (u) => { const hd = h + (hFuse / Math.SQRT2 - h) * fuseRamp(u); return [[c0 - hd, c0 - hd], [c0 + hd, c0 + hd]]; };
+  const dt = bt - at;
+  if (mode === 0 || dt <= 0) return [TL, TR, BR, BL];
+  if (mode === 1) { const [pL, pR] = topPair(Math.min(1, dt / T)); return [pL, pR, BR, BL]; }
+  if (mode === 2) { const [pT, pB] = rightPair(Math.min(1, dt / T), true); return [TL, pT, pB, BL]; }
+  if (mode === 4) { const [pT, pB] = rightPair(Math.min(1, dt / T), false); return [TL, pT, pB, BL]; }
+  if (mode === 5) {
+    //   H ∝ B₁₂ · B₂₃ · B₁₂ (three CCW half-exchanges with 16-beat corner rests, C¹-continuous):
+    //   [TL, TR, BR, BL] -> B₁₂(0↔1): [TR, TL, BR, BL] -> B₂₃(0↔2): [BR, TL, TR, BL] -> B₁₂(1↔2): [BR, TR, TL, BL]
+    const tRest = 16, t1 = Math.max(40, Math.round(0.32 * T)), t2 = Math.max(40, Math.round(0.32 * T)), t3 = Math.max(40, T - t1 - t2 - 2 * tRest);
+    if (dt <= t1) { const [p0, p1] = topPair(dt / t1); return [p0, p1, BR, BL]; }
+    if (dt <= t1 + tRest) return [TR, TL, BR, BL];
+    if (dt <= t1 + tRest + t2) { const [p0, p2] = rightPair((dt - t1 - tRest) / t2, false); return [p0, TL, p2, BL]; }
+    if (dt <= t1 + tRest + t2 + tRest) return [BR, TL, TR, BL];
+    const [p1, p2] = topPair(Math.min(1, (dt - t1 - t2 - 2 * tRest) / t3));
+    return [BR, p1, p2, BL];
+  }
+  if (mode === 6) {
+    //   Fuse I (|0⟩_L vacuum baseline): settle + pre-probe cool to match S/X/√X, then bridge probe on top pair (0,1) from ±h to ±hFuse
+    const tB = Math.max(40, Math.round(0.18 * T)), tRest = 24, tF = Math.max(40, T - tB - tRest);
+    if (dt <= tB + tRest) return [TL, TR, BR, BL];
+    const [fL, fR] = fuseTop(Math.min(1, (dt - tB - tRest) / tF));
+    return [fL, fR, BR, BL];
+  }
+  if (mode === 7) {
+    //   S + Fuse: B₁₂ half-exchange of top pair [TR, TL, BR, BL], rest, then bridge probe on top pair (0 on right, 1 on left)
+    const tB = Math.max(40, Math.round(0.50 * T)), tRest = 24, tF = Math.max(40, T - tB - tRest);
+    if (dt <= tB) { const [p0, p1] = topPair(dt / tB); return [p0, p1, BR, BL]; }
+    if (dt <= tB + tRest) return [TR, TL, BR, BL];
+    const [fL, fR] = fuseTop(Math.min(1, (dt - tB - tRest) / tF));
+    return [fR, fL, BR, BL];
+  }
+  if (mode === 8) {
+    //   X + Fuse (|1⟩_L fermion): full right-pair braid B₂₃² flips γ₁ → −γ₁, rest, then bridge probe on top pair (0,1)
+    const tB = Math.max(60, Math.round(0.667 * T)), tRest = 24, tF = Math.max(40, T - tB - tRest);
+    if (dt <= tB) { const [p1, p2] = rightPair(dt / tB, true); return [TL, p1, p2, BL]; }
+    if (dt <= tB + tRest) return [TL, TR, BR, BL];
+    const [fL, fR] = fuseTop(Math.min(1, (dt - tB - tRest) / tF));
+    return [fL, fR, BR, BL];
+  }
+  if (mode === 9 || mode === 11) {
+    //   √X + top probe (mode 9 = mean-field cov M_01,M_23 → 0; mode 11 = seeded Born collapse → ±1): B₂₃ moves pin 2 to TR, pin 1 to BR, then probe top (0,2)
+    const tB = Math.max(40, Math.round(0.50 * T)), tRest = 24, tF = Math.max(40, T - tB - tRest);
+    if (dt <= tB) { const [p1, p2] = rightPair(dt / tB, false); return [TL, p1, p2, BL]; }
+    if (dt <= tB + tRest) return [TL, BR, TR, BL];
+    const [fL, fR] = fuseTop(Math.min(1, (dt - tB - tRest) / tF));
+    return [fL, BR, fR, BL];
+  }
+  if (mode === 10) {
+    //   √X + diag probe (X/Y basis): B₂₃ moves pin 1 (V) to BR while pin 0 (W) stays at TL; bring correlated pair (0,1) along TL–BR diagonal to d = 2·hFuse (parked TR/BL ≥ 17.5 cells away)
+    const tB = Math.max(40, Math.round(0.4545 * T)), tRest = 24, tF = Math.max(40, T - tB - tRest);
+    if (dt <= tB) { const [p1, p2] = rightPair(dt / tB, false); return [TL, p1, p2, BL]; }
+    if (dt <= tB + tRest) return [TL, BR, TR, BL];
+    const [fTL, fBR] = fuseDiag(Math.min(1, (dt - tB - tRest) / tF));
+    return [fTL, fBR, TR, BL];
+  }
+  if (mode === 12) {
+    //   Topological Ramsey Interferometer Y = √X† · Z · √X ≡ B₂₃³ · B₁₂² · B₂₃ + top probe (|0⟩_L → |1⟩_L flip, exp −1):
+    //   100% co-rotating (CCW-only, using B₂₃⁴ = +I in SO(4) so B₂₃⁻¹ ≡ B₂₃³ moves WITH the +4 Magnus jet, zero counter-rotation):
+    //   5 C¹-continuous legs with 16-beat corner rests at full ~900b/half-ex speed (matching S/X/H):
+    //   [TL,TR,BR,BL] → B₂₃: [TL,BR,TR,BL] → B₁₂²(0↔2): [TL,BR,TR,BL] → B₂₃: [TL,TR,BR,BL] → B₂₃: [TL,BR,TR,BL] → B₂₃: [TL,TR,BR,BL] → fuseTop(0,1)
+    const tB = Math.max(80, Math.round(0.857 * T)), tRest = 24, tF = Math.max(40, T - tB - tRest), tR = 16;
+    const tMove = Math.max(60, tB - 4 * tR);
+    const t1 = Math.max(20, Math.round(tMove / 6)), t2 = Math.max(40, Math.round(tMove / 3)), t3 = t1, t4 = t1, t5 = Math.max(20, tMove - t1 - t2 - t3 - t4);
+    let u = dt;
+    if (u <= t1) { const [p1, p2] = rightPair(u / t1, false); return [TL, p1, p2, BL]; }
+    u -= t1; if (u <= tR) return [TL, BR, TR, BL];
+    u -= tR; if (u <= t2) { const [p0, p2] = topPair(u / t2, true); return [p0, BR, p2, BL]; }
+    u -= t2; if (u <= tR) return [TL, BR, TR, BL];
+    u -= tR; if (u <= t3) { const [p2, p1] = rightPair(u / t3, false); return [TL, p1, p2, BL]; }
+    u -= t3; if (u <= tR) return [TL, TR, BR, BL];
+    u -= tR; if (u <= t4) { const [p1, p2] = rightPair(u / t4, false); return [TL, p1, p2, BL]; }
+    u -= t4; if (u <= tR) return [TL, BR, TR, BL];
+    u -= tR; if (u <= t5) { const [p2, p1] = rightPair(Math.min(1, u / t5), false); return [TL, p1, p2, BL]; }
+    if (dt <= tB + tRest) return [TL, TR, BR, BL];
+    const [fL, fR] = fuseTop(Math.min(1, (dt - tB - tRest) / tF));
+    return [fL, fR, BR, BL];
+  }
+  const tS = Math.max(40, Math.round(0.33 * T)), tRest = 16, tX = Math.max(60, T - tS - tRest);
+  if (dt <= tS) { const [p0, p1] = topPair(dt / tS); return [p0, p1, BR, BL]; }
+  if (dt <= tS + tRest) return [TR, TL, BR, BL];
+  const [p0, p2] = rightPair(Math.min(1, (dt - tS - tRest) / tX), true);
+  return [p0, TL, p2, BL];
+};
+//   ⚛F _holoPos(hs, bt, G) — Fourier-plane holographic focus coordinates [mode, V, w, h, atBeat, TB, rx, kNA, phaseOnly]
+//   (0: static 2-focus hold, 1: Complex 2-focus S = B₁₂, 2: Phase-Only SLM 2-focus S = B₁₂, 3: Complex 2-focus Z = B₁₂²,
+//    4: Complex 4-focus X = B₂₃², 5: Phase-Only SLM 4-focus X = B₂₃², 6: Back-Action 2-focus S = B₁₂, 7: Back-Action 4-focus X = B₂₃²)
+const _holoPos = (hs, bt, G = 128) => {
+  if (!hs || hs.length < 7) return [];
+  const [mode, , , h, at, TB, rx] = hs, c0 = (G - 1) / 2, T = Math.max(1, +TB || 900), rX = +rx || 7.5;
+  if (mode === 4 || mode === 5 || mode === 7) return _pinsPos([2, hs[1], hs[2], h, at, T, rX], bt, G);
+  const L0 = [c0 - h, c0], R0 = [c0 + h, c0], dt = bt - at;
+  if (mode === 0 || dt <= 0) return [L0, R0];
+  const trap = (u, a = 0.08) => { if (u <= 0) return 0; if (u >= 1) return 1; const n = 1 - a; if (u < a) return (0.5 * u * u / a) / n; if (u <= 1 - a) return (0.5 * a + (u - a)) / n; const d = 1 - u; return 1 - (0.5 * d * d / a) / n; };
+  const full = mode === 3, th = (full ? 2 : 1) * Math.PI * trap(Math.min(1, dt / T), full ? 0.05 : 0.08);
+  return [[c0 - h * Math.cos(th), c0 - rX * Math.sin(th)], [c0 + h * Math.cos(th), c0 + rX * Math.sin(th)]];
+};
+const _holoPhases = (phMode, K) => {
+  if ((phMode | 0) === 1) return [0, Math.PI, 0, Math.PI].slice(0, Math.max(1, K | 0));
+  return null;
+};
 //   ⫴ _escLand(esc, G) — THE DECLARED ESCAPE LANDSCAPE (2026-11-01, user: test REAL tunnelling): the textbook metastable well of macroscopic quantum
 //   tunnelling, written on the x-ring (uniform in y), esc = [ΔU, q_b, x0, fl, A0]. With q = x − x0 (wrapped) and r = q/q_b: U = ΔU·(3r² − 2r³) — the CUBIC
 //   well (bottom at x0, the barrier ΔU at q_b, the exit U = 0 at 1.5·q_b), capped at 6ΔU on the wall side and floored at −fl·ΔU past the exit. An ABSORBER
@@ -2471,7 +2485,7 @@ const CLK_C = BEAT_UNIT / FRESNEL_RATE;
 const WDT = _urlNum("WDT", FDT * BEAT_UNIT, (x) => x >= 0.02 && x <= 0.5);
 const DT_BEAT = WDT / BEAT_UNIT;
 const TEMPO0 = SLOT_RATE.map((r) => Math.round((r / SLOT_RATE[SOURCE]) * 1e4) / 1e4);
-const TEMPO_MIN = 0.05, TEMPO_MAX = 2;
+const TEMPO_MIN = 0.02, TEMPO_MAX = 4;
 //   SUB_REF — the sub-steps per pulse the clock units are CALIBRATED at (⚡turbo's default SUB=8). Every per-pulse clock
 //   increment (cascade age, proper beats → ∠ and τ, the pair's orientation, the Kuramoto cadence) is scaled by the FIELD
 //   TIME the slots actually lived that pulse, f = (sub-steps taken)/SUB_REF: SUB and CPU_SUB are then PURE SPEED dials —
@@ -2916,6 +2930,7 @@ function makeWorldProgram() {
   const _fopForW = (k) => { if (!k) return _fop; let F = _fopsW.get(k); if (!F) { F = _fopMk(k, { G, base: ${FRESNEL_BASE}, ...${JSON.stringify(MEDIUM_K)} }, makeFresnelCascade, (c) => makeFresnelOperator(c, G)); _fopsW.set(k, F); if (_fopsW.size > 8) _fopsW.delete(_fopsW.keys().next().value); } return F; };
   const _pkOf = ${_pkOf.toString()};   // ◐ a plate's operator coordinate (module note)
   const _pkSplit = ${_pkSplit.toString()};
+  const _pipBornOutcome = ${_pipBornOutcome.toString()};   // ⚛F ㉝ KWE-replicated Born-rule trajectory draw (module note at _pinsPos)
   const _opAtAge = (a0, mk0 = "") => { const [a, mk] = _pkSplit(a0, mk0); return _fopForW(mk).at(Math.max(0, Math.floor((Number.isFinite(a) ? a : _kNow.t) / K_PERIOD))); };
   const _clkA = (st, k) => (st && Number.isFinite(st._cA)) ? Math.max(0, st._cA + (st._cDA || 0) * ((k | 0) - (st._cK | 0))) : _kNow.t;
   const _clkCasW = (mk) => (mk && /(^|,)g[0-9]/.test(mk)) ? (_fopForW(mk).cas || _fcas) : _fcas;
@@ -3010,19 +3025,22 @@ function makeWorldProgram() {
   const _potNorm = (q) => ({ m: Math.max(1, Math.min(G / 4, (+q.m | 0) || 1)),   // m ≤ G/4: the landscape's period ≥ 4 cells (2 is the grid's Nyquist; 4 keeps a resolved slope)
     follow: !!q.follow, cx: Math.max(-G / 2, Math.min(G / 2, +q.cx || 0)), cy: Math.max(-G / 2, Math.min(G / 2, +q.cy || 0)),
     shape: (q.shape === "trap" || q.shape === "roll" || q.shape === "kern" || q.shape === "genome") ? q.shape : "tilt", gen: Math.max(0, Math.min(GEN_N - 1, (+q.gen | 0) || 0)), disp: Math.round(Math.max(0, Math.min(1, +q.disp || 0)) * 20) / 20,
-    V: Math.round(Math.max(-2, Math.min(2, +q.V || 0)) * 100) / 100, kick: !!q.kick,
+    V: Math.round(Math.max(-2, Math.min(2, +q.V || 0)) * 1000) / 1000, kick: !!q.kick,
     cph: Math.round(Math.max(0, Math.min(1, +q.cph || 0)) * 100) / 100, ksub: !!q.ksub,   // ✿ the kick's CLOCK LAG (a share of a cascade cycle: this slot reads the IFS clock that much later — independent bursts, the same law) · ⇢ each cascade beat on ITS OWN sub-step (not lumped onto the beat's first)
     wa: !!q.wa,   // ⊕ψatt: a ψatt adoption passes the field through the genome's coherent Hutchinson element (_wattW)
     ...(Array.isArray(q.esc) && [5, 8, 11, 12].includes(q.esc.length) && q.esc.every((v) => Number.isFinite(+v)) ? { esc: [+Math.max(1e-6, Math.min(1, +q.esc[0])).toPrecision(6), Math.round(Math.max(1, Math.min(G / 6, +q.esc[1])) * 100) / 100, ((Math.round(+q.esc[2]) % G) + G) % G, Math.round(Math.max(0.5, Math.min(20, +q.esc[3])) * 10) / 10, Math.round(Math.max(0, Math.min(5, +q.esc[4])) * 1000) / 1000,
       ...(q.esc.length >= 8 && (+q.esc[5] > 0 || +q.esc[6] > 0 || q.esc.length >= 11) ? [Math.max(0, Math.min(10000, Math.round(+q.esc[5]))), Math.round(Math.max(0, Math.min(2, +q.esc[6])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(Math.PI, +q.esc[7])) * 1e6) / 1e6] : []),
       ...(q.esc.length >= 11 ? [Math.round(Math.max(0, Math.min(4, +q.esc[8])) * 1e4) / 1e4, +Math.max(1e-6, Math.min(10, +q.esc[9])).toPrecision(6), Math.round(Math.max(0.5, Math.min(G / 4, +q.esc[10])) * 1e3) / 1e3] : []), ...(q.esc.length === 12 ? [Math.max(0, Math.min(4, Math.round(+q.esc[11]) || 0))] : [])] } : {}),   // (+ the y environment [g, k_b, ℓ]; [11]: the geometry — 1 = RADIAL)   // ⫴ the declared escape landscape [ΔU, q_b, x0, fl, A0] (module note at _escLand)
     ...(Array.isArray(q.stir) && (q.stir.length === 5 || q.stir.length === 6) && q.stir.every((v) => Number.isFinite(+v)) ? { stir: [Math.round(Math.max(0, Math.min(20, +q.stir[0])) * 1e4) / 1e4, Math.round(Math.max(1, Math.min(16, +q.stir[1])) * 100) / 100, Math.round(Math.max(0, Math.min(G / 2, +q.stir[2])) * 100) / 100, Math.round(Math.max(-1, Math.min(1, +q.stir[3])) * 1e6) / 1e6, Math.max(0, Math.round(+q.stir[4])), ...(q.stir.length === 6 ? [+q.stir[5] === 1 ? 1 : 0] : [])] } : {}),   /* ⚛ the STIRRER [V, w, r, Ω rad/beat, the beat it starts] — declared, beat-named (_tb2Key |t) */
+    ...(Array.isArray(q.pins) && q.pins.length === 7 && q.pins.every((v) => Number.isFinite(+v)) ? { pins: [Math.max(0, Math.min(12, Math.round(+q.pins[0]))), Math.round(Math.max(0, Math.min(20, +q.pins[1])) * 1e3) / 1e3, Math.round(Math.max(1, Math.min(12, +q.pins[2])) * 100) / 100, Math.round(Math.max(4, Math.min(G / 3, +q.pins[3])) * 100) / 100, Math.max(0, Math.round(+q.pins[4])), Math.max(20, Math.min(20000, Math.round(+q.pins[5]))), Math.round(Math.max(2, Math.min(G / 4, +q.pins[6])) * 100) / 100] } : {}),   /* ⚛F OPTICAL TWEEZERS [mode, V, w, h, atBeat, TB, rx] — beat-named (_tb2Key |P) */
+    ...(Array.isArray(q.hsteer) && (q.hsteer.length === 9 || q.hsteer.length === 10) && q.hsteer.every((v) => Number.isFinite(+v)) ? { hsteer: [Math.max(0, Math.min(7, Math.round(+q.hsteer[0]))), Math.round(Math.max(0, Math.min(20, +q.hsteer[1])) * 1e3) / 1e3, Math.round(Math.max(1, Math.min(12, +q.hsteer[2])) * 100) / 100, Math.round(Math.max(4, Math.min(G / 3, +q.hsteer[3])) * 100) / 100, Math.max(0, Math.round(+q.hsteer[4])), Math.max(20, Math.min(20000, Math.round(+q.hsteer[5]))), Math.round(Math.max(2, Math.min(G / 4, +q.hsteer[6])) * 100) / 100, Math.round(Math.max(0, Math.min(4, +q.hsteer[7])) * 1000) / 1000, +q.hsteer[8] ? 1 : 0, ...(q.hsteer.length === 10 ? [Math.round(Math.max(0.05, Math.min(1, +q.hsteer[9])) * 1000) / 1000] : [])] } : {}),   /* ⚛F HOLOGRAPHIC VORTEX STEERING [mode, V, w, h, atBeat, TB, rx, kNA, phaseOnly(, frftA)] — beat-named (_tb2Key |Q) */
+    ...(Array.isArray(q.hbeam) && (q.hbeam.length === 10 || q.hbeam.length === 11) && q.hbeam.every((v) => Number.isFinite(+v)) ? { hbeam: [Math.max(0, Math.min(7, Math.round(+q.hbeam[0]))), Math.round(Math.max(1, Math.min(24, +q.hbeam[1])) * 100) / 100, Math.round(Math.max(4, Math.min(G / 3, +q.hbeam[2])) * 100) / 100, Math.max(0, Math.round(+q.hbeam[3])), Math.max(20, Math.min(20000, Math.round(+q.hbeam[4]))), Math.round(Math.max(2, Math.min(G / 4, +q.hbeam[5])) * 100) / 100, Math.round(Math.max(0, Math.min(4, +q.hbeam[6])) * 1000) / 1000, +q.hbeam[7] ? 1 : 0, Math.round(Math.max(0.001, Math.min(1, +q.hbeam[8])) * 1000) / 1000, Math.max(0, Math.min(4, Math.round(+q.hbeam[9]))), ...(q.hbeam.length === 11 ? [Math.round(Math.max(0.05, Math.min(1, +q.hbeam[10])) * 1000) / 1000] : [])] } : {}),   /* ⚛F LIVE HOLOGRAM BEAM SLOT [mode, w, h, atBeat, TB, rx, kNA, phaseOnly, alpha, phMode(, frftA)] — beat-named (_tb2Key |B) */
     ...(Array.isArray(q.rep) && q.rep.length === 6 && q.rep.every((v) => Number.isFinite(+v)) ? { rep: [Math.max(0, Math.min(GEN_N - 1, Math.round(+q.rep[0]))), Math.max(-1, Math.min(15, Math.round(+q.rep[1]))), Math.round(Math.max(1, Math.min(1e6, +q.rep[2]))), Math.max(1, Math.min(10000, Math.round(+q.rep[3]))), Math.max(-1, Math.round(+q.rep[4])), Math.round(Math.max(0.5, Math.min(20, +q.rep[5])) * 100) / 100] } : {}),   /* ⚛ ㊺ REPLICATION BY FEEDBACK [genome, mirror, n_div atoms, every P beats, start, frame F] (module note at _repDivide) */
     ...(Array.isArray(q.sg) && q.sg.length === 3 && q.sg.every((v) => Number.isFinite(+v)) ? { sg: [Math.round(Math.max(0, Math.min(10, +q.sg[0])) * 1e4) / 1e4, Math.round(Math.max(1e-3, Math.min(100, +q.sg[1])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(1, +q.sg[2])) * 1e5) / 1e5] } : {}),   /* ⚛ ㊸ THE RESERVOIR's GAIN [g, n_b, κ] per unit time — stimulated, saturating (ifs-gpu applyEyeStimGain); the energy cap steps aside: the gain's balance sets the norm */
     ...(Array.isArray(q.drag) && q.drag.length === 3 && q.drag.every((v) => Number.isFinite(+v)) ? { drag: [Math.round(Math.max(0, Math.min(20, +q.drag[0])) * 1e4) / 1e4, Math.round(Math.max(-4, Math.min(4, +q.drag[1])) * 1e4) / 1e4, Math.max(-1, Math.round(+q.drag[2]))] } : {}),   /* ⚛ ㊷ THE DRAG [height in μ = gn, speed in c_s, the beat it starts] — dimensionless: each peer's step derives gn and c_s from its own slot (_tb2Key |D) */
     ...(Array.isArray(q.gm) && q.gm.length === 3 && q.gm.every((v) => Number.isFinite(+v)) ? { gm: [Math.round(Math.max(0, Math.min(1, +q.gm[0])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(8, +q.gm[1])) * 1e6) / 1e6, Math.max(-1, Math.round(+q.gm[2]))] } : {}),   /* ⚛ ㊶ THE PARAMETRIC CARRIER [a, Ω_d rad per unit PROPER TIME (the step converts with its own dt), the beat it starts]: γ(t) = γ·(1 + a·cos Ω_d·t), t the slot's proper beats — declared, beat-named (_tb2Key |H) */
     ...(Array.isArray(q.hut) && q.hut.length === 3 && q.hut.every((v) => Number.isFinite(+v)) ? { hut: [Math.max(0, Math.min(GEN_N - 1, Math.round(+q.hut[0]))), Math.max(-1, Math.min(15, Math.round(+q.hut[1]))), Math.max(-1, Math.round(+q.hut[2]))] } : {}),   /* ⚛ ㊹ THE HUTCHINSON COPY [genome, the mirrored map (−1 none), the beat it acts] — once, in the slot's own step (_tb2Key |W) */
-    ...(Array.isArray(q.mj) && q.mj.length === 6 && q.mj.every((v) => Number.isFinite(+v)) ? { mj: [Math.max(4, Math.min(16, Math.round(+q.mj[0]))), Math.round(Math.max(0.1, Math.min(1.5, +q.mj[1])) * 100) / 100, Math.round(Math.max(0.2, Math.min(2, +q.mj[2])) * 1e4) / 1e4, Math.max(0, Math.min(4, Math.round(+q.mj[3]))), Math.max(1, Math.round(+q.mj[4])), Math.max(0, Math.round(+q.mj[5]))] } : {}),   /* ⚛F ⑳ ㉑ THE MAJORANAS [d, Δ₀/μ, k_F, turns, the braid's beats, the beat it starts] — declared on the host; every peer steps the same BdG (module note at _mjTick) */
+    ...(Array.isArray(q.mj) && (q.mj.length === 6 || ((q.mj.length === 7 || q.mj.length === 9) && ["exchange", "x-gate", "double", "exchange-b", "seq", "rest", "magnus", "magnus-bowl", "tdhfb"].includes(q.mj[6]))) && q.mj.slice(0, 6).every((v) => Number.isFinite(+v)) && (q.mj.length !== 9 || (Number.isFinite(+q.mj[7]) && Number.isFinite(+q.mj[8]))) ? { mj: [Math.max(4, Math.min(16, Math.round(+q.mj[0]))), Math.round(Math.max(0.1, Math.min(1.5, +q.mj[1])) * 100) / 100, Math.round(Math.max(0.2, Math.min(2, +q.mj[2])) * 1e4) / 1e4, Math.max(0, Math.min(4, Math.round(+q.mj[3]))), Math.max(1, Math.round(+q.mj[4])), Math.max(0, Math.round(+q.mj[5])), ...(q.mj.length >= 7 ? [q.mj[6]] : []), ...(q.mj.length === 9 ? [(+q.mj[7] | 0) ? 1 : 0, Math.round(Math.max(0, Math.min(0.3, +q.mj[8])) * 100) / 100] : [])] } : {}),   /* ⚛F ⑳ ㉑ ㉓–㉘ THE MAJORANAS [d, Δ₀/μ, k_F, turns/nEx, the braid's beats, the beat it starts(, quad mode, fluidFlag, noiseAmp)] — declared on the host; every peer steps the same BdG (module note at _mjTick) */
     ...(Array.isArray(q.nlc) && (q.nlc.length === 2 || q.nlc.length === 5) && q.nlc.every((v) => Number.isFinite(+v)) ? { nlc: [Math.round(Math.max(0, Math.min(20, +q.nlc[0])) * 1e4) / 1e4, Math.round(Math.max(0.5, Math.min(32, +q.nlc[1])) * 100) / 100, ...(q.nlc.length === 5 ? [Math.max(-1, Math.min(NS - 1, Math.round(+q.nlc[2]))), Math.round(Math.max(0, Math.min(2000, +q.nlc[3])) * 100) / 100, Math.max(-1, Math.round(+q.nlc[4]))] : [])] } : {}),   /* ⚛ ㊸ COMPETING NONLINEARITIES [U_nl, σ] — instantaneous kernel; [U_nl, σ, mediator slot, τ_r, start]: the attraction CARRIED by a slow field in a held slot (module note at ifs-gpu mediatorStepSlots) */
     ...(Array.isArray(q.rot) && (q.rot.length === 3 || q.rot.length === 4) && q.rot.every((v) => Number.isFinite(+v)) ? { rot: [Math.round(Math.max(0, Math.min(0.5, +q.rot[0])) * 1e4) / 1e4, Math.round(Math.max(-1, Math.min(1, +q.rot[1])) * 1e6) / 1e6, Math.max(-1, Math.round(+q.rot[2])), ...(q.rot.length === 4 && +q.rot[3] === 1 ? [1] : [])] } : {}),   /* (a 4th 1: ⑩′ the DRIVE only — the bath at rest in the lab frame) */
     ...(Array.isArray(q.rm) && q.rm.length === 2 && q.rm.every((v) => Number.isFinite(+v)) ? { rm: [Math.round(Math.max(-1, Math.min(1, +q.rm[0])) * 1e6) / 1e6, Math.max(0, Math.round(+q.rm[1]))] } : {}),   /* ⚛ THE MEDIUM ROTATES [Ω rad per reference beat, the beat it starts] — its own per-mode Ω(k) turned, θ in its proper time (beat-named |m) */   /* ⚛ the ROTATING TRAP [ε the ellipticity, Ω rad/beat, the beat it starts] — declared, beat-named (_tb2Key |r) */
@@ -3030,7 +3048,7 @@ function makeWorldProgram() {
     ...(Array.isArray(q.rel) && q.rel.length === 2 && q.rel.every((v) => Number.isFinite(+v)) ? { rel: [Math.round(Math.max(0, Math.min(50, +q.rel[0])) * 1e5) / 1e5, Math.round(Math.max(0, Math.min(20, +q.rel[1])) * 1e6) / 1e6] } : {}),   /* ⚛F THE PAIR's RELATIVE FIELD [U the contact on the site G/2, E_block: the Fermi sea's modes ε < E_block blocked (0: none)] — beat-named (_tb2Key |z) */
     ...(Array.isArray(q.fq) && q.fq.length >= 7 && q.fq.length <= 67 && q.fq.every((v) => Number.isFinite(+v)) ? { fq: q.fq.map((v, j) => +(+v).toPrecision(6)) } : {}),
     ...(Array.isArray(q.fv) && q.fv.length >= 3 && q.fv.length <= 4 * G + 1 && q.fv.every((v) => Number.isFinite(+v)) ? { fv: q.fv.map((v) => +(+v).toPrecision(6)) } : {}),   /* ⚛F the pair field's loaded radial profile [dr, A…] (⑥ — the London lock's amplitude at T = 0) */
-    ...(Array.isArray(q.lv) && q.lv.length === 1 && Number.isFinite(+q.lv[0]) && +q.lv[0] ? { lv: [Math.round(Math.max(-40, Math.min(40, +q.lv[0])) * 1e4) / 1e4] } : {}),   /* ⚛ A LEVEL: a uniform energy offset of the slot, e^{iδ·dt} each sub-step — the atom laser's rf detuning (the output slot against the trap) */
+    ...(Array.isArray(q.lv) && (q.lv.length === 1 || (q.lv.length === 2 && +q.lv[1] > 0)) && q.lv.every((v) => Number.isFinite(+v)) && (+q.lv[0] || (q.lv.length === 2 && +q.lv[1] > 0)) ? { lv: q.lv.length === 2 ? [Math.round(Math.max(-40, Math.min(40, +q.lv[0])) * 1e4) / 1e4, Math.round(Math.max(0.05, Math.min(3.14, +q.lv[1])) * 1e4) / 1e4] : [Math.round(Math.max(-40, Math.min(40, +q.lv[0])) * 1e4) / 1e4] } : {}),   /* ⚛ A LEVEL: [δ] uniform energy offset e^{iδ·dt}, or [δ, k_F] live medium Fermi level μ(k_F) − V₀_guide + δ from _cgOmTexR */
     ...(Array.isArray(q.ar) && q.ar.length === 2 && q.ar.every((v) => Number.isFinite(+v)) ? { ar: [Math.max(0, Math.min(NS - 1, Math.round(+q.ar[0]))), Math.max(0, Math.min(1000, Math.round(+q.ar[1])))] } : {}),   /* ◎ AN ARROW INTO THIS SLOT [the source slot, T]: this slot IS the source seen through the source's own law run back by T — the reconstruction as a slot (module note at _arSub) */
     ...(Array.isArray(q.ck) && q.ck.length === 4 && q.ck.every((v) => Number.isFinite(+v)) && +q.ck[2] ? { ck: [Math.max(0, Math.min(NS - 1, Math.round(+q.ck[0]))), Math.max(0, Math.min(NS - 1, Math.round(+q.ck[1]))), Math.round(Math.max(-8, Math.min(8, +q.ck[2])) * 1e6) / 1e6, Math.round(+q.ck[3])] } : {}),   /* ⚛ THE CLOCK's SERVO STEP [lower slot, upper slot, gain, the beat]: at that beat this slot's field (the light) turns by gain·asin of the two slots' imbalance — module note at act ㉛; a beat < 0 is stamped by the world when the verb lands (setpot) */
     ...(Array.isArray(q.lf) && q.lf.length === 2 && q.lf.every((v) => Number.isFinite(+v)) && +q.lf[1] ? { lf: [Math.max(0, Math.min(NS - 1, Math.round(+q.lf[0]))), Math.round(Math.max(-2, Math.min(2, +q.lf[1])) * 1e6) / 1e6] } : {}),   /* ⚛ A LEVEL FROM A MEMORY SLOT's PHASE [the slot, gain]: this slot's level += gain·arg(that slot's mean field) each sub-step — the clock's integrator (module note at act ㉛) */
@@ -5090,7 +5108,7 @@ function makeWorldProgram() {
         if (p.mode === "genome") { ctx.send("register", "setGenome", { g: p.g, d: p.d, reset: !!p.reset }); return st; }   // ◇ a genome redefined (module note at _gtKey)
         if (p.mode === "bath") { ctx.send("register", "setBath", { D: p.D, seed: p.seed, gd: p.gd, ...(p.dm !== undefined ? { dm: p.dm } : {}), ...(p.sl !== undefined ? { sl: p.sl } : {}), ...(p.guIn !== undefined ? { guIn: p.guIn } : {}), ...(p.pc !== undefined ? { pc: p.pc } : {}), ...(p.rp !== undefined ? { rp: p.rp } : {}), reset: !!p.reset }); return st; }   // ◌ the bath (replicated)   // ◇ the live medium (replicated)
         if (p.mode === "act") { ctx.send("register", "runAct", { kind: p.kind === "fer" ? "fer" : "bec", n: p.n | 0, slot: p.slot | 0 }); return st; }   /* ⚛ an ACT is only its trigger — the register derives everything from the replicated knobs (module note at runAct) */
-        if (p.mode === "quant") { ctx.send("register", "setQuant", { pcCsInc: p.pcCsInc, d: p.d, m: p.m, ph: p.ph, eps: p.eps, seed: p.seed, K: p.K, T: p.T, nq: p.nq, dU: p.dU, M: p.M, sx: p.sx, kp: p.kp, sw: p.sw, st2: p.st2, U: p.U, uw: p.uw, sep: p.sep, qq: p.qq, gt: p.gt, qct: p.qct, eB: p.eB, en: p.en, eQ: p.eQ, eD: p.eD, eF: p.eF, eT: p.eT, eK: p.eK, eE: p.eE, eR: p.eR, eY: p.eY, eG: p.eG, eV: p.eV, eN: p.eN, eS: p.eS, eL: p.eL, eA: p.eA, eFk: p.eFk, eBk: p.eBk, dqT: p.dqT, dqD: p.dqD, dqL: p.dqL, dqC: p.dqC, dqCs: p.dqCs, dqSo: p.dqSo, dqSa: p.dqSa, dqOn: p.dqOn, dqN: p.dqN, pdOn: p.pdOn, pdN: p.pdN, pdQ: p.pdQ, pdW: p.pdW, hmOn: p.hmOn, hmN: p.hmN, hmD: p.hmD, hmQ: p.hmQ, pcC: p.pcC, pcCs: p.pcCs, bcOn: p.bcOn, bcN: p.bcN, bcU: p.bcU, bcV: p.bcV, bcR: p.bcR, bcH: p.bcH, bcC: p.bcC, bcQ: p.bcQ, bcF: p.bcF, bcS: p.bcS, bcGd: p.bcGd, bcSd: p.bcSd, bcTr: p.bcTr, bcNq: p.bcNq, bcL: p.bcL, bcOff: p.bcOff, bcLz: p.bcLz, bcLk: p.bcLk, bcBf: p.bcBf, bcMx: p.bcMx, lbL: p.lbL, lbP: p.lbP, lbQ: p.lbQ, bcFk: p.bcFk, bcFw: p.bcFw, bcFa: p.bcFa, bcNl: p.bcNl, bcNs: p.bcNs, bcNt: p.bcNt, bcRt: p.bcRt, bcPv: p.bcPv, bcNm: p.bcNm, bcRw: p.bcRw, bcRg: p.bcRg, bcGg: p.bcGg, bcGb: p.bcGb, bcGk: p.bcGk, bcDn: p.bcDn, bcDp: p.bcDp, bcDf: p.bcDf, mjD: p.mjD, mjDr: p.mjDr, mjN: p.mjN, mjT: p.mjT, bcLm: p.bcLm, bcLd: p.bcLd, bcLg: p.bcLg, bcLt: p.bcLt, bcMu: p.bcMu, bcGc: p.bcGc, bcIp: p.bcIp, bcIk: p.bcIk, bcIf: p.bcIf, bcIb: p.bcIb, bcCw: p.bcCw, bcCd: p.bcCd, bcCt: p.bcCt, bcCk: p.bcCk, bcCn: p.bcCn, bcCg: p.bcCg, bcCa: p.bcCa, bcCb: p.bcCb, bcCz: p.bcCz, bcCs: p.bcCs, bcTm: p.bcTm, bcRp: p.bcRp, frAuto: p.frAuto, bcCc: p.bcCc, bcCv: p.bcCv, bcCx: p.bcCx, bcSv: p.bcSv, bcSb: p.bcSb, bcW1: p.bcW1, bcW2: p.bcW2, bcMg: p.bcMg, bcSr: p.bcSr, bcSs: p.bcSs, bcRo: p.bcRo, bcRe: p.bcRe, fmOn: p.fmOn, fmA: p.fmA, fmN: p.fmN, fmEb: p.fmEb, fmT: p.fmT, fmR: p.fmR, fmV: p.fmV, fmB: p.fmB, fmS: p.fmS, fmH: p.fmH, fmHB: p.fmHB, fmQ: p.fmQ, fmX: p.fmX, fmLH: p.fmLH, fmU: p.fmU, fmP: p.fmP, fmI: p.fmI, fmTh: p.fmTh, fmC: p.fmC, fmE: p.fmE, fmK: p.fmK, fmPk: p.fmPk, fmPw: p.fmPw, fmPx: p.fmPx, fmVX: p.fmVX }); return st; }   // ∿ the quantum panel's knobs (replicated)
+        if (p.mode === "quant") { ctx.send("register", "setQuant", { pcCsInc: p.pcCsInc, d: p.d, m: p.m, ph: p.ph, eps: p.eps, seed: p.seed, K: p.K, T: p.T, nq: p.nq, dU: p.dU, M: p.M, sx: p.sx, kp: p.kp, sw: p.sw, st2: p.st2, U: p.U, uw: p.uw, sep: p.sep, qq: p.qq, gt: p.gt, qct: p.qct, eB: p.eB, en: p.en, eQ: p.eQ, eD: p.eD, eF: p.eF, eT: p.eT, eK: p.eK, eE: p.eE, eR: p.eR, eY: p.eY, eG: p.eG, eV: p.eV, eN: p.eN, eS: p.eS, eL: p.eL, eA: p.eA, eFk: p.eFk, eBk: p.eBk, dqT: p.dqT, dqD: p.dqD, dqL: p.dqL, dqC: p.dqC, dqCs: p.dqCs, dqSo: p.dqSo, dqSa: p.dqSa, dqOn: p.dqOn, dqN: p.dqN, pdOn: p.pdOn, pdN: p.pdN, pdQ: p.pdQ, pdW: p.pdW, hmOn: p.hmOn, hmN: p.hmN, hmD: p.hmD, hmQ: p.hmQ, pcC: p.pcC, pcCs: p.pcCs, bcOn: p.bcOn, bcN: p.bcN, bcU: p.bcU, bcV: p.bcV, bcR: p.bcR, bcH: p.bcH, bcC: p.bcC, bcQ: p.bcQ, bcF: p.bcF, bcS: p.bcS, bcGd: p.bcGd, bcSd: p.bcSd, bcTr: p.bcTr, bcNq: p.bcNq, bcL: p.bcL, bcOff: p.bcOff, bcLz: p.bcLz, bcLk: p.bcLk, bcBf: p.bcBf, bcMx: p.bcMx, lbL: p.lbL, lbP: p.lbP, lbQ: p.lbQ, bcFk: p.bcFk, bcFw: p.bcFw, bcFa: p.bcFa, bcNl: p.bcNl, bcNs: p.bcNs, bcNt: p.bcNt, bcRt: p.bcRt, bcPv: p.bcPv, bcNm: p.bcNm, bcRw: p.bcRw, bcRg: p.bcRg, bcGg: p.bcGg, bcGb: p.bcGb, bcGk: p.bcGk, bcDn: p.bcDn, bcDp: p.bcDp, bcDf: p.bcDf, mjD: p.mjD, mjDr: p.mjDr, mjN: p.mjN, mjT: p.mjT, mjNs: p.mjNs, bcLm: p.bcLm, bcLd: p.bcLd, bcLg: p.bcLg, bcLt: p.bcLt, bcMu: p.bcMu, bcGc: p.bcGc, bcIp: p.bcIp, bcIk: p.bcIk, bcIf: p.bcIf, bcIb: p.bcIb, bcCw: p.bcCw, bcCd: p.bcCd, bcCt: p.bcCt, bcCk: p.bcCk, bcCn: p.bcCn, bcCg: p.bcCg, bcCa: p.bcCa, bcCb: p.bcCb, bcCz: p.bcCz, bcCs: p.bcCs, bcTm: p.bcTm, bcRp: p.bcRp, frAuto: p.frAuto, bcCc: p.bcCc, bcCv: p.bcCv, bcCx: p.bcCx, bcSv: p.bcSv, bcSb: p.bcSb, bcW1: p.bcW1, bcW2: p.bcW2, bcMg: p.bcMg, bcSr: p.bcSr, bcSs: p.bcSs, bcRo: p.bcRo, bcRe: p.bcRe, fmOn: p.fmOn, fmA: p.fmA, fmN: p.fmN, fmEb: p.fmEb, fmT: p.fmT, fmR: p.fmR, fmV: p.fmV, fmB: p.fmB, fmS: p.fmS, fmH: p.fmH, fmHB: p.fmHB, fmQ: p.fmQ, fmX: p.fmX, fmLH: p.fmLH, fmU: p.fmU, fmP: p.fmP, fmI: p.fmI, fmTh: p.fmTh, fmC: p.fmC, fmE: p.fmE, fmK: p.fmK, fmPk: p.fmPk, fmPw: p.fmPw, fmPx: p.fmPx, fmVX: p.fmVX }); return st; }   // ∿ the quantum panel's knobs (replicated)
         if (p.mode === "ownclock") { ctx.send("register", "setOwnClock", { slot: p.slot ?? id, on: !!p.on }); return st; }   // ⧗ (replicated)
         if (p.mode === "slottempo") { ctx.send("register", "setSlotTempo", { slot: p.slot ?? id, s: p.s }); return st; }   // ⧗ a slot's clock tempo (LIVE, replicated) — distinct from the world ⏱÷tempo divisor
         if (p.mode === "clockgrain") { ctx.send("register", "setClockGrain", { grain: p.grain }); return st; }   // ⧗ clock grain (GLOBAL, replicated)
@@ -5202,7 +5220,8 @@ function makeWorldProgram() {
           const _pstr = p.stripes && [p.stripes.x1, p.stripes.x2, p.stripes.w].every((v) => Number.isFinite(+v)) && +p.stripes.w > 0 ? [Math.round(+p.stripes.x1 * 100) / 100, Math.round(+p.stripes.x2 * 100) / 100, Math.round(Math.max(0.5, Math.min(G / 4, +p.stripes.w)) * 100) / 100, Math.round((+p.stripes.ph || 0) * 1e6) / 1e6, Math.round(Math.max(0, Math.min(8, Number.isFinite(+p.stripes.a) ? +p.stripes.a : 1)) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(8, Number.isFinite(+p.stripes.a2) ? +p.stripes.a2 : Number.isFinite(+p.stripes.a) ? +p.stripes.a : 1)) * 1e4) / 1e4] : null;   /* ⚛ TWO STRIPES across x (the beam clock's light: [x1, x2 from the centre, width, the second's phase, amplitude]) */
           const _pring = Array.isArray(p.pring) && p.pring.length === 2 && p.pring.every((v) => Number.isFinite(+v)) ? [Math.max(-4, Math.min(4, Math.round(+p.pring[0]))), Math.round(Math.max(1, Math.min(G / 4, +p.pring[1])) * 100) / 100] : null;   /* ⚛ ㊸ a DECLARED ring seed [ℓ, w] — built in the world from the two numbers (module note at cutPresent) */
           const _prad = p.prad && Array.isArray(p.prad.v) && p.prad.v.length >= 2 && p.prad.v.length <= 4 * G ? [Math.round(Math.max(0.05, Math.min(4, +p.prad.dr || 0.5)) * 1e4) / 1e4, Math.max(-4, Math.min(4, Math.round(+p.prad.kappa || 0))) + (p.prad.site ? 100 : 0), ...p.prad.v.map((v) => Number.isFinite(+v) ? +(+v).toPrecision(7) : 0)] : null;   /* ⚛F a radial pair field A(r)·e^{iκθ} (from BdG) */
-          if (!_l && _ps === null && !(+p.meas >= 2) && !_tq && !_two && !_qc && !_esc && !_escR2 && !_prad && !_pstr && !_pring) return st; const _mz = Number.isFinite(+p.meas) && +p.meas >= 2 ? Math.round(+p.meas) : 0; const _pc = _prad && Array.isArray(p.prad.c) && p.prad.c.length === 2 && p.prad.c.every((v) => Number.isFinite(+v)) && (+p.prad.c[0] || +p.prad.c[1]) ? [Math.round(+p.prad.c[0]), Math.round(+p.prad.c[1])] : null;   /* (prad.c: the profile's centre moved off the trap's, cells — a packet launched from outside) */ const _kc = _pstr ? { pstr: _pstr } : _pring ? { pring: _pring } : _prad ? { prad: _prad, ...(_pc ? { pradc: _pc } : {}) } : _escR2 ? { pescr: _escR2 } : _esc ? { pesc: _esc } : _two ? { ptwo: _two } : _qc ? { pqc: [_qc, (+p.seed >>> 0) || 1] } : _tq ? { ptwa: [_tq, (+p.seed >>> 0) || 1, p.white ? 1 : 0, ...(Number.isFinite(+p.kb) && +p.kb > 0 ? [Math.min(G >> 1, Math.round(+p.kb))] : [])] } : _mz ? { pmeas: [_mz, (+p.seed >>> 0) || 1, Math.max(0, Math.min(1, Number.isFinite(+p.eps) ? +p.eps : 1))] } : _ps !== null ? { pstep: [_ps, Math.max(0, Math.min(32, Math.round(+p.m || 0)))] } : { swirl: [_l, Number.isFinite(+p.cx) && p.cx !== null ? +p.cx : null, Number.isFinite(+p.cy) && p.cy !== null ? +p.cy : null, ...(Number.isFinite(+p.core) && +p.core > 0 ? [+(+p.core).toPrecision(9)] : [])] };   // ⟳ a WINDING imprint (cutPresent note) — the kick's replicated path
+          const _pv = _prad && Array.isArray(p.prad.vorts) && p.prad.vorts.length && p.prad.vorts.length <= 16 ? p.prad.vorts.filter((q) => Array.isArray(q) && q.length >= 3 && q.every((x) => Number.isFinite(+x))).map((q) => [Math.max(-8, Math.min(8, Math.round(+q[0]))), +(+q[1]).toPrecision(7), +(+q[2]).toPrecision(7), q.length >= 4 && +q[3] > 0 ? +(+q[3]).toPrecision(7) : 0]) : null;   /* ⚛F atomic multi-vortex list on prad: [[l, cx, cy, core], …] — single cutPresent beat, zero cutP overwrite race */
+          if (!_l && _ps === null && !(+p.meas >= 2) && !_tq && !_two && !_qc && !_esc && !_escR2 && !_prad && !_pstr && !_pring) return st; const _mz = Number.isFinite(+p.meas) && +p.meas >= 2 ? Math.round(+p.meas) : 0; const _pc = _prad && Array.isArray(p.prad.c) && p.prad.c.length === 2 && p.prad.c.every((v) => Number.isFinite(+v)) && (+p.prad.c[0] || +p.prad.c[1]) ? [Math.round(+p.prad.c[0]), Math.round(+p.prad.c[1])] : null; const _pph = _prad && Number.isFinite(+p.prad.ph) && +p.prad.ph !== 0 ? Math.round(+p.prad.ph * 1e6) / 1e6 : 0;   /* (prad.c: the profile's centre moved off the trap's, cells; prad.ph: optional constant seed phase offset rad) */ const _kc = _pstr ? { pstr: _pstr } : _pring ? { pring: _pring } : _prad ? { prad: _prad, ...(_pc ? { pradc: _pc } : {}), ...(_pph ? { pradph: _pph } : {}), ...(_pv && _pv.length ? { pradv: _pv } : {}) } : _escR2 ? { pescr: _escR2 } : _esc ? { pesc: _esc } : _two ? { ptwo: _two } : _qc ? { pqc: [_qc, (+p.seed >>> 0) || 1] } : _tq ? { ptwa: [_tq, (+p.seed >>> 0) || 1, p.white ? 1 : 0, ...(Number.isFinite(+p.kb) && +p.kb > 0 ? [Math.min(G >> 1, Math.round(+p.kb))] : [])] } : _mz ? { pmeas: [_mz, (+p.seed >>> 0) || 1, Math.max(0, Math.min(1, Number.isFinite(+p.eps) ? +p.eps : 1))] } : _ps !== null ? { pstep: [_ps, Math.max(0, Math.min(32, Math.round(+p.m || 0)))] } : { swirl: [_l, Number.isFinite(+p.cx) && p.cx !== null ? +p.cx : null, Number.isFinite(+p.cy) && p.cy !== null ? +p.cy : null, ...(Number.isFinite(+p.core) && +p.core > 0 ? [+(+p.core).toPrecision(9)] : [])] };   // ⟳ a WINDING imprint (cutPresent note) — the kick's replicated path
           if (st.turbo && st.abstract && (st.abstractMode ?? "living") === "living") return { ...st, cutSeq: (st.cutSeq | 0) + 1, cutP: _kc, cutAt: st.step ?? 0 };
           const _kf = st.abstract ? _declProject(st, _regAngle(st)) : (st.re ? { re: st.re, im: st.im } : null); if (!_kf?.re) return st;
           ctx.send("register", "cutPresent", { slot: id, ...((st.linMode | 0) === 4 ? { ds: true } : {}), ...(_glOf(st.tileItems) ? { gl: _glLaw(st) } : {}), re: _kf.re, im: _kf.im, ..._kc, unrot: st.abstract ? _regAngle(st) : null }); return st; }
@@ -5257,7 +5276,7 @@ function makeWorldProgram() {
         if (p.mode === "holo")        { ctx.send("register", "holoRec", { on: p.on !== false, plate: p.plate, mx: p.mx, my: p.my, A: p.A, ph: p.ph, filter: p.filter, src: p.src }); return st; }   // ◐ VIRTUAL HOLOGRAM (register.holo) — see holoRec
         if (p.mode === "qedge")       { ctx.send("register", "qedge", { on: !!p.on, a: p.a | 0, b: p.b | 0, axis: p.axis, rate: p.rate }); return st; }   // GLOBAL quaternion pair (a,b) → the register (replicated)
         if (p.mode === "qlock")       { ctx.send("register", "qlockSet", { on: !!p.on }); return st; }
-        if (p.mode === "qsheaf")      { ctx.send("register", "qsheafSet", { on: !!p.on, a: p.a | 0, b: p.b | 0 }); return st; }   // ℍ the pair as a SHEAF body: its members and its beat → the register (replicated)   // SU(2) spin-lock toggle → the register (replicated)
+        if (p.mode === "qsheaf")      { ctx.send("register", "qsheafSet", { on: !!p.on, a: p.a | 0, b: p.b | 0, ...(Array.isArray(p.ids) ? { ids: p.ids.map((x) => x | 0) } : {}) }); return st; }   // ℍ / ℍ⊗𝔻 as SHEAF body: its members (2 or 4) and its beat → the register (replicated)
         if (p.mode === "qspin")       { ctx.send("register", "qspinSet", { qspin: +p.qspin || 0 }); return st; }   // qcorr spin-penalty weight → the register (replicated; 0 = today's real-overlap recall)
         if (p.mode === "qrate")       { ctx.send("register", "qrateSet", { qrate: +p.qrate || 0 }); return st; }   // ℍ coupling speed (per-beat angle = qrate·2π) → the register (replicated)
         if (p.mode === "dqedge")      { ctx.send("register", "dqedge", { on: !!p.on, a: p.a | 0, b: p.b | 0, c: p.c | 0, d: p.d | 0, axis: p.axis, rate: p.rate, pitch: p.pitch }); return st; }   // GLOBAL dual-quaternion pair [a,b,c,d] → the register (replicated)
@@ -5292,7 +5311,7 @@ function makeWorldProgram() {
             if (Number.isFinite(+p.swhp) && +p.swhp > 0 && !gd.shape) { if (gp.swhp !== 0.9) gd.swhp = gp.swhp; else delete gd.swhp; }
             if (Number.isFinite(+p.swhr) && +p.swhr >= 0 && !gd.shape) { if (gp.swhr > 0) gd.swhr = gp.swhr; else delete gd.swhr; } }   // ✍✿ρ (live)   // ✍✿ the pupil (live)   // ✍✿ the fractal write (live; module note at _swHMaps)
           return { ...st, gpref: gp, ...(gd !== st.guide ? { guide: _wcMark(st.guide, gd, st.step | 0) } : {}) }; }   /* ⊙ w (cells) · tau: the messenger's relaxation (local + delayed) · d: the loop DELAY of the global self-phase (Lang–Kobayashi), proper time */   // ⊙ the local self-phase pin (module note): w cells, 0/none = the register's clock
-        if (p.mode === "linkrate") { const v = +p.s; return { ...st, linkRate: v === 0 ? 0 /* (2026-11-15: a layer of ZERO optical length — a HELD slot: its kinetic step is not taken, every cell keeps its own field; module note at the step) */ : (Number.isFinite(v) && v > 0 && Math.abs(v - 1) > 1e-9) ? Math.round(Math.max(0.05, Math.min(2, v)) * 1e4) / 1e4 : null }; }   // ⇄ a link layer's rate (replicated; module note at _cgLink)
+        if (p.mode === "linkrate") { const v = +p.s; return { ...st, linkRate: v === 0 ? 0 /* (2026-11-15: a layer of ZERO optical length — a HELD slot: its kinetic step is not taken, every cell keeps its own field; module note at the step) */ : (Number.isFinite(v) && v > 0 && Math.abs(v - 1) > 1e-9) ? Math.round(Math.max(0.05, Math.min(4, v)) * 1e4) / 1e4 : null }; }   // ⇄ a link layer's rate (replicated; module note at _cgLink)
         if (p.mode === "setbootloss") return { ...st, bootLoss: Math.round(Math.max(0, Math.min(0.1, +p.loss || 0)) * 1000) / 1000 };   // the bootstrap's linear loss per step (mode 3)
         //   ⌖ THE PROBE (2026-11-02, the unification's phase 2 — renderer note at _prbTick): armed on this slot at THIS beat (prb.at — every peer
         //   measures from the same beat), r the survival region's radius (cells; an r change keeps the arm). A read: nothing is written to the field.
@@ -5485,12 +5504,18 @@ function makeWorldProgram() {
             //   reconstruction's share fades to 0 (fidelity 0.08 → 0.03); with the loss: phase fidelity 0.71 and the −T refocus 0.77, steady (control 0.0005 / 0.17).
             return { ...st, linMode: 2, guide: g }; }
           if (shp === "kern" || shp === "genome") { const P = new Array(N); let mx = 0;
-            //   (+ p.sep, kern only — ⚛ TWO native wells at x = c ∓ sep/2: the larger of the two profiles, each the medium's own lens; 0 = the one well)
-            const sep = shp === "kern" ? Math.max(0, Math.min(G / 2, Math.round(+p.sep || 0))) : 0, kc = (x0) => _kernProfile(_opAtAge(_clkA(st, st.kstep ?? 0), st._dop?.mkk).lam, G, Math.max(1, Math.round(G / (Math.PI * Rg))), x0, (G - 1) / 2);
+            //   (+ p.sep, kern only — ⚛ TWO native wells at x = c ∓ sep/2; p.ord = 0: IFS-native heat kernel K_nat = F⁻¹[exp(τ·λ_re)] with smooth r=0 peak & optional clip boundary floor)
+            const ord = shp === "kern" ? (p.ord !== undefined ? (p.ord | 0) : (st.guide?.ord !== undefined ? (st.guide.ord | 0) : 1)) : 1;
+            const sep = shp === "kern" ? Math.max(0, Math.min(G / 2, Math.round(+p.sep || 0))) : 0;
+            const kc = (x0) => _kernProfile(_opAtAge(_clkA(st, st.kstep ?? 0), st._dop?.mkk).lam, G, ord === 0 ? Rg : Math.max(1, Math.round(G / (Math.PI * Rg))), x0, (G - 1) / 2, ord);
             const K = shp === "kern" ? (sep > 0 ? (() => { const a = kc((G - 1) / 2 - sep / 2), b = kc((G - 1) / 2 + sep / 2); return Float64Array.from(a, (v, j) => Math.max(v, b[j])); })() : kc((G - 1) / 2)) : _genomePot(_genDk(_gtkW(st)), gen, G, 0, 0, st.pot?.gd);
-            if (shp === "kern") { for (let j = 0; j < N; j++) mx = Math.max(mx, K[j]); for (let j = 0; j < N; j++) P[j] = mx > 0 ? Math.round(1e4 * Math.max(0, K[j]) / mx) / 1e4 : 0; }
+            if (shp === "kern") {
+              for (let j = 0; j < N; j++) mx = Math.max(mx, K[j]);
+              const cMid = Math.floor((G - 1) / 2), kFloor = (ord === 0 && clip) ? Math.max(K[cMid * G], K[cMid]) : 0, denom = Math.max(1e-9, mx - kFloor);
+              for (let j = 0; j < N; j++) P[j] = mx > 0 ? Math.round(1e4 * Math.max(0, (K[j] - kFloor) / denom)) / 1e4 : 0;
+            }
             else for (let j = 0; j < N; j++) P[j] = Math.round(1e4 * (1 + K[j])) / 1e4;
-            return { ...st, ...((st.linMode | 0) === 2 ? { linMode: 1 } : {}), guide: { at: st.step ?? 0, seq: ((st.guide?.seq | 0) + 1), V0, sk: 0, osc, shape: shp, R: Rg, ...(shp === "genome" ? { gen } : {}), ...(sep > 0 ? { sep } : {}), P } }; }
+            return { ...st, ...((st.linMode | 0) === 2 ? { linMode: 1 } : {}), guide: { at: st.step ?? 0, seq: ((st.guide?.seq | 0) + 1), V0, sk: 0, osc, shape: shp, R: Rg, ...(shp === "kern" && ord !== 1 ? { ord } : {}), ...(shp === "kern" && clip ? { clip: true } : {}), ...(shp === "genome" ? { gen } : {}), ...(sep > 0 ? { sep } : {}), P } }; }
           if (shp) { const c0 = (G - 1) / 2, P = new Array(N), Rb = Math.min(Rg, G / 2 - 2);   // (a box as wide as the torus would be no structure at all)
             const sp = Math.max(0, Math.min(G / 2, Math.round(+p.sep || 0))), pf = (dx, dy) => shp === "grin" ? (clip ? Math.max(0, 1 - (dx * dx + dy * dy) / (Rg * Rg)) : 1 - (dx * dx + dy * dy) / (Rg * Rg)) : Math.max(0, Math.min(1, Rb + 0.5 - Math.abs(dx))) * Math.max(0, Math.min(1, Rb + 0.5 - Math.abs(dy)));   /* (+ p.sep — ⚛ TWO of them at x = c ∓ sep/2, the larger of the two) */
             for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const dx = x - c0, dy = y - c0;
@@ -6400,9 +6425,9 @@ function makeWorldProgram() {
         if (p.form !== undefined) { const c = { ...C0 }; if (p.form === "hop") c.form = "hop"; else delete c.form; return { ...st, cgraph: keep(c) || ((c.metric !== undefined || c.form || c.fref || c.step || c.l) ? c : null) }; }   // ⇄ the couplers' form: "lap" (default — the medium's own, with the degree term) · "hop" (coupled-mode, declared)
         if (p.directed) { const f = p.from | 0, t = p.to | 0; if (f === t || (p.op && +p.op.taui < 0)) return st;   /* (taui < 0 — the GAIN half-plane — refused) */ const D = (C0.d || []).filter((x) => !(x.from === f && x.to === t)), op = p.op ? Object.fromEntries(["mx", "my", "lens", "tau", "frft", "xtau", "taui"].map((q) => [q, q === "mx" || q === "my" ? Math.round(+p.op[q] || 0) : q === "taui" ? Math.max(0, r6(p.op[q])) : r6(p.op[q])]).filter(([, v]) => v)) : null;   /* (the non-zero kinds only — the couplers' shape; taui clamped to the contracting side) */   // ⇀ a ONE-WAY arrow (observation re-injected): ψ_to += −i·ε·dt·O(ψ_from), the source untouched
           if (p.on && +p.kappa) D.push({ from: f, to: t, k: r6(Math.max(-20, Math.min(20, +p.kappa))), ph: wrap(p.ph), ...((op && Object.values(op).some((v) => v)) ? { op } : {}) }); D.sort((x, y) => x.from - y.from || x.to - y.to); return { ...st, cgraph: keep({ ...C0, d: D }) }; }
-        const a = Math.min(p.from | 0, p.to | 0), b = Math.max(p.from | 0, p.to | 0); if (a === b) return st;
-        const E = _cgRaw(st).filter((e) => !(e.a === a && e.b === b)), sg = (p.from | 0) <= (p.to | 0) ? 1 : -1, op = p.op ? { mx: sg * Math.round(+p.op.mx || 0), my: sg * Math.round(+p.op.my || 0), lens: sg * r6(p.op.lens), tau: sg * r6(p.op.tau), frft: sg * r6(p.op.frft), xtau: sg * r6(p.op.xtau), pc: Math.max(0, Math.min(NS, Math.round(+p.op.pc || 0))), rb: sg * Math.max(0, Math.min(NS, Math.round(Math.abs(+p.op.rb || 0)))), ba: +p.op.rb && +p.op.ba ? 1 : 0, pp: (+p.op.rb || +p.op.sq) ? Math.max(0, Math.min(4096, Math.round(+p.op.pp || 0))) : 0, pw: (+p.op.rb || +p.op.sq) && +p.op.pp ? Math.round(Math.max(0.25, Math.min(4096, +p.op.pw || 1)) * 1e3) / 1e3 : 0, pb: (+p.op.rb || +p.op.sq) && +p.op.pp ? (Number.isFinite(+p.op.pb) && +p.op.pb >= 0 ? Math.round(+p.op.pb) : (st.kstep | 0) + 2) : 0, pt: (+p.op.rb || +p.op.sq) && +p.op.pp && +p.op.pt ? 1 : 0, pn: (+p.op.rb || +p.op.sq) && +p.op.pp ? Math.max(0, Math.min(4096, Math.round(+p.op.pn || 0))) : 0, pf: (+p.op.rb || +p.op.sq) && +p.op.pp && +p.op.pf ? 1 : 0, pq: (+p.op.rb || +p.op.sq) && +p.op.pp ? Math.round((+p.op.pq || 0) * 1e6) / 1e6 : 0   /* (+ pf: a FLAT window of pw instead of a Gaussian — a gate of an exact proper duration; pq: the phase added to the edge's at every further pulse — Ramsey's φ, a comb's carrier step) */   /* (+ pt: the train counted in PROPER TIME — pp, pw in mean beats of the medium's own time; pn: it ends after that many pulses) */   /* (+ pp, pw, pb: a PULSE TRAIN on the light edge — period and width in beats, its first beat stamped by the world: the frequency comb, module note at act ㊳) */, ds: +p.op.ds ? sg : 0, sq: +p.op.sq ? sg : 0, dr: [1, 2].includes(+p.op.dr) ? +p.op.dr : 0, dm: +p.op.dr === 1 ? r6(Math.max(0, Math.min(20, +p.op.dm || 0))) : 0, hb: Math.max(0, Math.min(NS, Math.round(+p.op.hb || 0)))   /* (+ dr: the DIRAC edge — 1: H_k = m σ_z + c σ·k, c the edge's k, m = dm; 2: the medium's NATIVE Dirac, |D| = √(2m·ε(k)), m the edge's k — between two HELD slots (their own kinetic not taken: the edge is their kinetic); hb: the BOSONS' ANDREEV edge — its lens a condensate slot (hb = that slot + 1): particle a, hole b (conjugated), the cross phase −2U|ψ₀|² and the hyperbolic coupling through ψ₀², U the edge's k) */, xk: +p.op.xk ? r6(sg > 0 ? +p.op.xk : (p.op.xb !== undefined ? +p.op.xb : +p.op.xk)) : 0, xb: +p.op.xk ? r6(sg > 0 ? (p.op.xb !== undefined ? +p.op.xb : +p.op.xk) : +p.op.xk) : 0   /* (+ xk, xb: the DENSITY–DENSITY edge — each side's phase turned by the other's density, weights xk (a) and xb (b); the Bose–Fermi mixture) */   /* (+ ds: the DISPERSIVE light edge, from the matter slot to the light's — IFSGpu.dispersiveEyeSlots, module note at act ㊱) */, rb2: +p.op.rb ? sg * Math.max(0, Math.min(NS, Math.round(Math.abs(+p.op.rb2 || 0)))) : 0, k2: +p.op.rb && +p.op.rb2 ? Math.round(Math.max(0, Math.min(20, +p.op.k2 || 0)) * 1e4) / 1e4 : 0 } : null;   /* (+ rb2, k2: a SECOND light on the same edge, with back-action, its own coupling — the leaky light of the cooling, module note at act ㊱) */   /* (+ ba: the light takes the BACK-ACTION — IFSGpu.threeWaveEyeSlots, module note at act ㉜) */   /* (+ rb = ±(slot + 1): the edge is DRIVEN BY THAT SLOT's FIELD — the light: a Rabi rotation with the light's phase, from → to absorbing; module note at act ㉚) */   /* (+ pc = slot + 1: the edge's LENS IS THAT SLOT's FIELD, acting by phase conjugation — the Andreev edge, module note at _ferNbLevel; κ scales it) */   /* (the reversed edge carries the inverse: every kind is a one-parameter group) */
-        if (p.on && +p.kappa) E.push({ a, b, k: Math.round(Math.max(-20, Math.min(20, +p.kappa)) * 1e4) / 1e4, ph: wrap(p.ph), ...((op && (op.mx || op.my || op.lens || op.tau || op.frft || op.xtau || op.pc || op.rb || op.ds || op.sq || op.xk || op.dr || op.hb)) ? { op: Object.fromEntries(Object.entries(op).filter(([, v]) => v)) } : {}) });
+        const a = Math.min(p.from | 0, p.to | 0), b = Math.max(p.from | 0, p.to | 0); if (a === b && !(+p.op?.pip > 0)) return st;
+        const E = _cgRaw(st).filter((e) => !(e.a === a && e.b === b)), sg = (p.from | 0) <= (p.to | 0) ? 1 : -1, op = p.op ? { mx: sg * Math.round(+p.op.mx || 0), my: sg * Math.round(+p.op.my || 0), lens: sg * r6(p.op.lens), tau: sg * r6(p.op.tau), frft: sg * r6(p.op.frft), xtau: sg * r6(p.op.xtau), pc: Math.max(0, Math.min(NS, Math.round(+p.op.pc || 0))), pip: Math.max(0, Math.min(NS, Math.round(+p.op.pip || 0))), pkf: +p.op.pip ? r6(Math.max(0.1, Math.min(3.14, +p.op.pkf || 0.8))) : 0, pba: +p.op.pip ? r6(Math.max(0, Math.min(20, +p.op.pba || 0))) : 0, pfb: (+p.op.pip && +p.op.pfb && a !== b) ? r6(sg * Math.max(-1, Math.min(1, +p.op.pfb))) : 0, pfw: (+p.op.pip && Array.isArray(p.op.pfw) && p.op.pfw.length >= 2 && +p.op.pfw[1] > +p.op.pfw[0]) ? [Math.max(0, Math.round(+p.op.pfw[0])), Math.max(0, Math.round(+p.op.pfw[1]))] : 0, pcool: +p.op.pip ? r6(Math.max(0, Math.min(2, +p.op.pcool || 0))) : 0, pcu: (+p.op.pip && +p.op.pcu > 0) ? Math.max(0, Math.round(+p.op.pcu)) : 0, pcr: (+p.op.pip && Array.isArray(p.op.pcr) && p.op.pcr.length >= 2 && +p.op.pcr[1] > +p.op.pcr[0]) ? [Math.max(0, Math.round(+p.op.pcr[0])), Math.max(0, Math.round(+p.op.pcr[1]))] : 0, posc: (+p.op.pip && +p.op.posc) ? Math.max(0, Math.min(8, Math.round(+p.op.posc))) : 0, rb: sg * Math.max(0, Math.min(NS, Math.round(Math.abs(+p.op.rb || 0)))), ba: +p.op.rb && +p.op.ba ? 1 : 0, pp: (+p.op.rb || +p.op.sq) ? Math.max(0, Math.min(4096, Math.round(+p.op.pp || 0))) : 0, pw: (+p.op.rb || +p.op.sq) && +p.op.pp ? Math.round(Math.max(0.25, Math.min(4096, +p.op.pw || 1)) * 1e3) / 1e3 : 0, pb: (+p.op.rb || +p.op.sq) && +p.op.pp ? (Number.isFinite(+p.op.pb) && +p.op.pb >= 0 ? Math.round(+p.op.pb) : (st.kstep | 0) + 2) : 0, pt: (+p.op.rb || +p.op.sq) && +p.op.pp && +p.op.pt ? 1 : 0, pn: (+p.op.rb || +p.op.sq) && +p.op.pp ? Math.max(0, Math.min(4096, Math.round(+p.op.pn || 0))) : 0, pf: (+p.op.rb || +p.op.sq) && +p.op.pp && +p.op.pf ? 1 : 0, pq: (+p.op.rb || +p.op.sq) && +p.op.pp ? Math.round((+p.op.pq || 0) * 1e6) / 1e6 : 0   /* (+ pf: a FLAT window of pw instead of a Gaussian — a gate of an exact proper duration; pq: the phase added to the edge's at every further pulse — Ramsey's φ, a comb's carrier step) */   /* (+ pt: the train counted in PROPER TIME — pp, pw in mean beats of the medium's own time; pn: it ends after that many pulses) */   /* (+ pp, pw, pb: a PULSE TRAIN on the light edge — period and width in beats, its first beat stamped by the world: the frequency comb, module note at act ㊳) */, ds: +p.op.ds ? sg : 0, sq: +p.op.sq ? sg : 0, dr: [1, 2].includes(+p.op.dr) ? +p.op.dr : 0, dm: +p.op.dr === 1 ? r6(Math.max(0, Math.min(20, +p.op.dm || 0))) : 0, hb: Math.max(0, Math.min(NS, Math.round(+p.op.hb || 0)))   /* (+ dr: the DIRAC edge — 1: H_k = m σ_z + c σ·k, c the edge's k, m = dm; 2: the medium's NATIVE Dirac, |D| = √(2m·ε(k)), m the edge's k — between two HELD slots (their own kinetic not taken: the edge is their kinetic); hb: the BOSONS' ANDREEV edge — its lens a condensate slot (hb = that slot + 1): particle a, hole b (conjugated), the cross phase −2U|ψ₀|² and the hyperbolic coupling through ψ₀², U the edge's k) */, xk: +p.op.xk ? r6(sg > 0 ? +p.op.xk : (p.op.xb !== undefined ? +p.op.xb : +p.op.xk)) : 0, xb: +p.op.xk ? r6(sg > 0 ? (p.op.xb !== undefined ? +p.op.xb : +p.op.xk) : +p.op.xk) : 0   /* (+ xk, xb: the DENSITY–DENSITY edge — each side's phase turned by the other's density, weights xk (a) and xb (b); the Bose–Fermi mixture) */   /* (+ ds: the DISPERSIVE light edge, from the matter slot to the light's — IFSGpu.dispersiveEyeSlots, module note at act ㊱) */, rb2: +p.op.rb ? sg * Math.max(0, Math.min(NS, Math.round(Math.abs(+p.op.rb2 || 0)))) : 0, k2: +p.op.rb && +p.op.rb2 ? Math.round(Math.max(0, Math.min(20, +p.op.k2 || 0)) * 1e4) / 1e4 : 0 } : null;   /* (+ pip = slot + 1: CHIRAL p+ip ANDREEV SHEAF EDGE — living spinor slots (u, w = v̄) or self-dual Majorana (a===b) coupled through ½κ{Δ_lens, D(k)}; pba: optional three-wave/fusion back-action gain; pfb: signed Majorana covariance weight M_ab ∈ [−1,+1] for cross-slot fusion back-action onto lens P2; pfw: [b0, b1] active fusion probe window; pkf: k_F; pcool: full-BdG H² cooling η; pcu: beat-named cool-until beat; pcr: [b0, b1] post-braid readout projection window; posc: 1 autonomous topological C₄ oscillator telemetry) */
+        if (p.on && +p.kappa) E.push({ a, b, k: Math.round(Math.max(-20, Math.min(20, +p.kappa)) * 1e4) / 1e4, ph: wrap(p.ph), ...((op && (op.mx || op.my || op.lens || op.tau || op.frft || op.xtau || op.pc || op.pip || op.rb || op.ds || op.sq || op.xk || op.dr || op.hb)) ? { op: Object.fromEntries(Object.entries(op).filter(([, v]) => v)) } : {}) });
         E.sort((x, y) => x.a - y.a || x.b - y.b); return { ...st, cgraph: keep({ ...C0, e: E }) }; },
       edge: (st, p, ctx) => {   // symmetric κ, replicated — and RE-ARMS the entrainment certificate (see __residual)
         const edge = dopEdgeSet(st.edge, NS, p.from, p.to, p.kappa);
@@ -6509,7 +6534,7 @@ function makeWorldProgram() {
       qlockSet: (st, p) => ({ ...st, qlock: !!p.on }),
       //   ℍ THE PAIR AS A SHEAF BODY (2026-11-19): its members and the beat it began — the spin-lock, the pose servo and the pair-weighted recall read the pair from here
       //   when there is no register pair; its orientation is the edge's (the renderer's _qFrame), counted in proper time from qsheafB
-      qsheafSet: (st, p) => (p.on ? { ...st, qsheafPair: [Math.min(p.a | 0, p.b | 0), Math.max(p.a | 0, p.b | 0)], qsheafB: (st.kstep | 0) + 2 } : { ...st, qsheafPair: null, qsheafB: null, qlock: false }),
+      qsheafSet: (st, p) => (p.on ? { ...st, qsheafPair: Array.isArray(p.ids) && p.ids.length === 4 ? p.ids.map((x) => x | 0) : [Math.min(p.a | 0, p.b | 0), Math.max(p.a | 0, p.b | 0)], qsheafB: (st.kstep | 0) + 2 } : { ...st, qsheafPair: null, qsheafB: null, qlock: false }),
       // qcorr SPIN PENALTY (the ℍ content-address weight): recall scores each pair-plate by qcorr.score = w −
       //   qspin·‖vec‖ (scalar overlap minus spin mismatch). qspin=0 ⇒ score=w ⇒ the recall ranking is BYTE-identical
       //   to today's real overlap (conservative). qspin>0 ⇒ recall prefers the plate matching in AMPLITUDE *and* SPIN.
@@ -6888,9 +6913,18 @@ function makeWorldProgram() {
           const sc = Math.sqrt((E0 > 0 ? E0 : 1) / Math.max(1e-30, E1)); for (let c = 0; c < N; c++) { kr[c] *= sc; ki[c] *= sc; }
           ctx.send("slot_" + _sl, "refreshField", { re: kr, im: ki, unrot: Number.isFinite(p.unrot) ? p.unrot : null, at: Number.isFinite(p.at) ? p.at : null, keepE0: true });
           return st; }
-        if (Array.isArray(p.prad)) {   // ⚛F THE PAIR FIELD loaded: ψ(x, y) = A(r)·e^{iκθ} about the trap's centre (A from BdG: √(n/2), n the atoms' density; samples every dr) — the field REPLACED, its norm the pairs (not kept)
+        if (Array.isArray(p.prad)) {   // ⚛F THE PAIR FIELD loaded: ψ(x, y) = A(r)·e^{iκθ} about the trap's centre (A from BdG: √(n/2), n the atoms' density; samples every dr) — the field REPLACED, its norm the pairs (not kept); optional atomic p.pradv = [[l, cx, cy, core], …] imprints all vortices simultaneously in one cutPresent beat
           const dr = +p.prad[0], k0 = +p.prad[1], site = k0 >= 50, ka = site ? k0 - 100 : k0, A = p.prad.slice(2), c0 = site ? G / 2 : (G - 1) / 2, kr = new Array(N), ki = new Array(N);   /* (site: centred ON the lattice site G/2 — the pair's relative origin, where a contact acts) */
-          const _ox = Array.isArray(p.pradc) ? +p.pradc[0] || 0 : 0, _oy = Array.isArray(p.pradc) ? +p.pradc[1] || 0 : 0; for (let c = 0; c < N; c++) { const X = (c % G) - c0 - _ox, Y = ((c / G) | 0) - c0 - _oy, r = Math.sqrt(X * X + Y * Y), x = r / dr, j = Math.floor(x), a = j >= A.length - 1 ? 0 : A[j] * (1 - (x - j)) + A[j + 1] * (x - j), th = ka * Math.atan2(Y, X); kr[c] = a * Math.cos(th); ki[c] = a * Math.sin(th); }
+          const _ox = Array.isArray(p.pradc) ? +p.pradc[0] || 0 : 0, _oy = Array.isArray(p.pradc) ? +p.pradc[1] || 0 : 0, _ph0 = Number.isFinite(+p.pradph) ? +p.pradph : 0; for (let c = 0; c < N; c++) { const X = (c % G) - c0 - _ox, Y = ((c / G) | 0) - c0 - _oy, r = Math.sqrt(X * X + Y * Y), x = r / dr, j = Math.floor(x), a = j >= A.length - 1 ? 0 : A[j] * (1 - (x - j)) + A[j + 1] * (x - j), th = ka * Math.atan2(Y, X) + _ph0; kr[c] = a * Math.cos(th); ki[c] = a * Math.sin(th); }
+          if (Array.isArray(p.pradv) && p.pradv.length) {
+            const wr = (d) => d - G * Math.round(d / G);
+            for (const v of p.pradv) {
+              const l = +v[0] || 0, cx = +v[1], cy = +v[2], core = +v[3] || 0; if (!l) continue;
+              let xi2 = 0;
+              if (core > 0) { let sn = 0, nn = 0; const ix = Math.round(cx), iy = Math.round(cy); for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const c = (((iy + dy) % G + G) % G) * G + (((ix + dx) % G + G) % G); sn += kr[c] * kr[c] + ki[c] * ki[c]; nn++; } const n0 = sn / nn; if (n0 > 0) xi2 = core / n0; }
+              for (let c = 0; c < N; c++) { const dy = wr(((c / G) | 0) - cy), dx = wr((c % G) - cx), ph = l * Math.atan2(dy, dx), r2 = dx * dx + dy * dy, a = xi2 > 0 ? Math.pow(r2 / (r2 + 2 * xi2), Math.abs(l) / 2) : 1, cs = a * Math.cos(ph), sn = a * Math.sin(ph), r0 = kr[c], i0 = ki[c]; kr[c] = r0 * cs - i0 * sn; ki[c] = r0 * sn + i0 * cs; }
+            }
+          }
           ctx.send("slot_" + _sl, "refreshField", { re: kr, im: ki, unrot: Number.isFinite(p.unrot) ? p.unrot : null, at: Number.isFinite(p.at) ? p.at : null });
           return st; }
         if (Array.isArray(p.swirl)) {   // ⟳ a WINDING imprint ψ ← ψ·e^{iℓθ} (2026-10-27, the slip inside one field): θ about the light's OWN centre (the circular mean of |ψ|²
@@ -7028,7 +7062,7 @@ function makeWorldProgram() {
       //   (seqAdd: births, seeds, the bath, the post, the carrier, the drag, the copy, the Majoranas). Physical quantities that need the medium (gn, c_s, the beat's dt) are
       //   declared dimensionless and derived by each peer's step from its own slot (pot.drag, pot.gm) — nothing computed is sent
       runAct: (st, p, ctx) => { const q = { ..._ACT_QDEF, ...(st.quant || {}) }, k = st.kstep | 0, n = p.n | 0, i = Math.max(0, Math.min(NS - 1, p.slot | 0)), U = Math.max(0, +q.bcU || 0), gd = Math.max(0.005, +q.bcGd || 0.05), sd = Math.max(1, q.bcSd | 0), Dof = (lt) => 2 * gd * Math.pow(10, +lt || 0), hot = Dof(q.bcH), cold = Dof(q.bcC);
-        const S = [], at = (d, sl, mode, ex = {}) => S.push([d, [sl, mode, ex]]), CLR = { sep2: false, u2: 0, esc: null, stir: null, rot: null, fp: null, fq: null, rel: null, rm: null, lk: null, fm: null, gm: null, nlc: null, hut: null, mj: null, drag: null, sg: null, rep: null }; let qn = q;
+        const S = [], at = (d, sl, mode, ex = {}) => S.push([d, [sl, mode, ex]]), CLR = { sep2: false, u2: 0, esc: null, stir: null, pins: null, hsteer: null, hbeam: null, rot: null, fp: null, fq: null, rel: null, rm: null, lk: null, fm: null, gm: null, nlc: null, hut: null, mj: null, drag: null, sg: null, rep: null }; let qn = q;
         if (p.kind === "bec") {
           if (n === 57 || n === 62) { qn = { ...q, bcOn: (+q.bcOn | 0) + 1, bcN: n, pdOn: 0, hmOn: 0, pcC: 0 };
             at(1, i, "lensobj", { obj: "blob" }); at(1, i, "start", {}); at(1, i, "setgamma", { slot: i, gamma: -U }); at(1, i, "setisat", { slot: i, isat: 1000 });   /* (routed THROUGH slot i: a sequence step's routing slot overrides a verb's own slot param — through slot 0 the γ landed on slot 0) */ at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
@@ -7047,13 +7081,929 @@ function makeWorldProgram() {
           else if (n === 64) { qn = { ...q, bcN: 64 }; at(1, i, "setpot", { patch: { rep: +q.bcDn > 0 ? [Math.max(0, Math.min(GEN_N - 1, +q.lbP | 0)), +q.lbQ >= 0 ? +q.lbQ | 0 : -1, Math.max(1, +q.bcDn), Math.max(1, q.bcDp | 0), -1, Math.max(0.5, +q.bcDf || 3)] : null } }); }   /* (㊺ replication by feedback — module note at _repDivide; bcDn 0: off) */
           else if (n === 63) { qn = { ...q, bcN: 63 }; at(1, i, "setpot", { patch: { hut: [Math.max(0, Math.min(GEN_N - 1, +q.lbP | 0)), +q.lbQ >= 0 ? +q.lbQ | 0 : -1, -1] } }); } }
         if (p.kind === "fer") { const ab = [1, 2], h = i;
-          if (n === 22) at(1, h, "setpot", { patch: { mj: null } });
-          else if (n === 20 || n === 21) { for (const j of [...ab, h]) { at(1, j, "lensobj", { obj: "blob" }); at(1, j, "start", {}); at(1, j, "setpot", { patch: { stir: null, rot: null, fp: null, fq: null, rel: null, rm: null, lk: null, gm: null, nlc: null, drag: null, hut: null } }); at(1, j, "setguide", { on: false }); at(30, j, "stop", {}); }
-            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 }); at(30, h, "setpot", { patch: { mj: [q.mjD | 0 || 12, +q.mjDr || 0.6, 0.8, n === 21 ? Math.max(1, q.mjN | 0) : 0, Math.max(200, q.mjT | 0), k + 32] } }); } }
+          if (Array.isArray(st._seq) && st._seq.length) st = { ...st, _seq: st._seq.filter((e) => !/^act(2[0-9]|3[0-8])$/.test(e.tag || "")) };   /* clear any in-flight Majorana act sequence so rapid re-triggers with different turns never collide */
+          if (n !== 32 && n !== 34 && n !== 35 && n !== 37 && n !== 38) { at(1, 0, "homog", { on: true }); at(1, h, "ownclock", { slot: h, on: false }); for (let j = 0; j < NS; j++) { at(1, j, "slottempo", { slot: j, s: TEMPO0[j] }); at(1, j, "linkrate", { s: 1 }); } }   /* restore homog, default tempos & linkrate when leaving dilated/linkrate Acts 32/34/35/37/38 */
+          const _medScale = (kF = 0.58, kAt = k) => {
+            const op = _opAtAge(_clkA(st, kAt), _mkKey(st.medium)), lam = op.lam, li = lam.im, dt = _dtAtK(st, kAt) || (DT_BEAT * BEAT_UNIT);
+            const p0 = _modePhase(lam.re[0], li ? (+li[0] || 0) : 0, dt);
+            const omAt = (j) => { const d = _modePhase(lam.re[j], li ? (+li[j] || 0) : 0, dt) - p0; return Math.atan2(Math.sin(d), Math.cos(d)) / dt; };
+            const k1 = 2 * Math.PI / G, cK = Math.max(0.2, -0.5 * (omAt(1) + omAt(G)) / (k1 * k1));
+            const mF = kF * G / (2 * Math.PI), m0 = Math.max(1, Math.min((G >> 1) - 2, Math.floor(mF))), tt = mF - m0;
+            const muF = Math.max(0.05, (-omAt(m0)) * (1 - tt) + (-omAt(m0 + 1)) * tt);
+            const vxAt = (m) => Math.abs((omAt(m + 1) - omAt(m - 1)) / (2 * k1));
+            const vF = Math.max(0.05, vxAt(m0) * (1 - tt) + vxAt(m0 + 1) * tt);
+            return { cK, muF, vF, lam };
+          };
+          const _kernTfV = (lam, R, amp0) => {
+            const K = _kernProfile(lam, G, R, (G - 1) / 2, (G - 1) / 2, 0), c0 = (G - 1) / 2;
+            let mx = 0; for (let j = 0; j < N; j++) if (K[j] > mx) mx = K[j];
+            const cMid = Math.floor(c0), kF0 = Math.max(K[cMid * G], K[cMid]), dn = Math.max(1e-9, mx - kF0);
+            const samp = (x, y) => {
+              const x0 = Math.max(0, Math.min(G - 1, Math.floor(x))), y0 = Math.max(0, Math.min(G - 1, Math.floor(y)));
+              const x1 = Math.min(G - 1, x0 + 1), y1 = Math.min(G - 1, y0 + 1), fx = x - x0, fy = y - y0;
+              return (K[y0 * G + x0] * (1 - fx) + K[y0 * G + x1] * fx) * (1 - fy) + (K[y1 * G + x0] * (1 - fx) + K[y1 * G + x1] * fx) * fy;
+            };
+            const tf = [], rMax = Math.floor(G / 2);
+            for (let r = 0; r <= rMax; r += 0.5) {
+              const kv = 0.5 * (samp(c0 + Math.min(c0, r), c0) + samp(c0, c0 + Math.min(c0, r)));
+              tf.push(+(amp0 * Math.sqrt(Math.max(0, (kv - kF0) / dn))).toPrecision(6));
+            }
+            return tf;
+          };
+          const _disApply = (dAt, allSlots, ns) => {
+            if (ns > 0) {
+              const vP2 = +(ns * DT * 2.4).toFixed(3), vM = +(ns * DT * 1.2).toFixed(3);   /* exact 2:1 pair-to-fermion potential ratio */
+              for (const j of allSlots) {
+                at(dAt, j, "setfieldtilt", { on: true });
+                at(dAt, j, "setpot", { patch: { shape: "genome", gen: 0, V: j === h ? vP2 : vM } });
+              }
+            } else {
+              for (const j of allSlots) {
+                at(dAt, j, "setfieldtilt", { on: false });
+                at(dAt, j, "setpot", { patch: { shape: "tilt", V: 0 } });
+              }
+            }
+          };
+          if (n === 22) { for (let j = 0; j < NS; j++) { at(1, j, "setfieldtilt", { on: false }); at(1, j, "setpot", { patch: { mj: null, pins: null, hsteer: null, hbeam: null, rot: null, dk: null, ob: null, lv: null, shape: "tilt", V: 0 } }); } at(1, 0, "coupler", { clear: true }); at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 }); }
+          else if (n === 29) {
+            //   ⚛F ㉙ MAJORANA SHEAF (Phase 1 — 100% living slots, 0 static matrices, 0 stopped slots, real medium bowl, live knobs, KWE-replicated):
+            //   All physical scales (c_K, μ(k_F), vCore = c_K/U, Ω_bath = 0.385·√(c_K·V_eff)/R) are derived directly from the live medium dispersion Ω(k).
+            const { cK } = _medScale(0.8);
+            const R = Math.max(12, Math.min((G >> 1) - 4, q.fmR | 0 || 28));
+            const V_eff = +(Math.max(0.35, Math.min(1.75, 0.483 * (+q.fmV || 3)))).toFixed(4);
+            const V_spin = +(0.5 * V_eff).toFixed(4);
+            const U_p2 = +(Math.max(0.15, V_eff * (Math.max(0.05, +q.bcU || 0.25) / 0.25))).toFixed(4);
+            const kap = Math.max(0.1, +q.mjDr || 0.9);
+            const dX = Math.max(6, Math.min(Math.round(0.42 * R), Math.round((q.mjD | 0 || 8) * 1.25)));
+            const omRot = +(0.385 * Math.sqrt(cK * V_eff) / R).toFixed(4);
+            const vCore = +(cK / U_p2).toFixed(3);
+            const c0 = (G - 1) / 2;
+            const pairs = NS >= 5 ? [[1, 2, -dX], [0, 4, +dX]] : [[1, 2, -dX]];
+            const spinSlots = pairs.flatMap(([u, w]) => [u, w]);
+            const allSlots = [h, ...spinSlots];
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            for (const j of allSlots) {
+              at(1, j, "lensobj", { obj: "blob" });
+              at(1, j, "start", {});
+              at(1, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+              at(1, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = [];
+            for (let r = 0; r <= R + 4; r += 0.5) tfV.push(+(r < R ? amp0 * Math.sqrt(Math.max(0, 1 - (r / R) * (r / R))) : 0).toPrecision(6));
+            const sg = Math.max(3, Math.min(7, R * 0.16)), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const d0 = 30;
+            for (const j of allSlots) {
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: j === h ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              at(d0, j, "setguide", { on: true, shape: "grin", clip: true, R, V0: j === h ? V_eff : V_spin });
+              at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1] } : { lv: [0, 0.8] }) } });
+              at(d0, j, "start", {});
+            }
+            //   Atomic Thomas-Fermi condensate + two +1 Fetter vortices in ONE single beat (zero multi-beat cutP overwrite race)
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: [[1, c0 - dX, c0, vCore], [1, c0 + dX, c0, vCore]] } });
+            at(d0 + 3, 0, "bath", { D: 0, gd: 0.08, seed: 1, sl: 1 << h, rp: null });
+            for (const [u, w, ox] of pairs) {
+              at(d0 + 6, u, "swirl", { prad: { dr: 0.5, kappa: 0, v: pv, c: [ox, 0] } });
+              at(d0 + 6, w, "swirl", { prad: { dr: 0.5, kappa: 0, v: pv, c: [ox, 0] } });
+            }
+            for (const [u, w] of pairs) {
+              at(d0 + 10, u, "coupler", { to: w, kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: 0.8, pba: 0.03 } });
+            }
+          }
+          else if (n === 30) {
+            //   ⚛F ㉚ NATIVE MAJORANA EXCHANGE — B₁₂ (100% living slots · 0 pins · 0 antivortices · 0 static matrices · KWE-replicated):
+            //   All physical scales (c_K, μ(k_F), v_F, ξ_BdG = v_F/Δ₀, V_spin = 1.85·μ, lvTop = 0.35·μ, vCore = c_K/U, Ω_bath = 0.385·√(c_K·V_eff)/R) are derived live from Ω(k).
+            //   k_F = 1.00 (monotonic Fresnel band, 2.2× larger μ & CdGM gap than 0.58) with p_x - i p_y pairing gives exact m = 0 core-peaked Majoranas (>97% core).
+            //   turns ≥ 1 (default): Bose-style co-rotating T=0 bath (gd = 0.08, Ω_bath) keeps a crisp circular Magnus orbit;
+            //   turns === 0: closed Hamiltonian control — turns OFF bath (gd = 0) and rot at pcu to prove free dissipationless Magnus exchange.
+            const kF30 = 1.00;
+            const { cK, muF, vF } = _medScale(kF30);
+            const R = Math.max(16, Math.min((G >> 1) - 4, q.fmR | 0 || 28));
+            const V_eff = +(Math.max(0.35, Math.min(1.75, 0.483 * (+q.fmV || 3)))).toFixed(4);
+            const V_spin = +(1.85 * muF).toFixed(4);   // live 1.85·μ(k_F) → topological core μ_eff(0) = +1.35·μ, trivial vacuum μ_eff(R) = −0.50·μ
+            const lvTop = +(0.35 * muF).toFixed(4);
+            const U_p2 = +(Math.max(0.15, V_eff * (Math.max(0.05, +q.bcU || 0.25) / 0.25))).toFixed(4);
+            const kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+            const xiBdG = vF / Math.max(0.05, kap * muF);
+            const dX = Math.max(6, Math.min(Math.round(0.42 * R), Math.round((q.mjD | 0 || 8) * 1.25)));
+            const omRot = +(0.385 * Math.sqrt(cK * V_eff) / R).toFixed(4);
+            const vCore = +(cK / U_p2).toFixed(3);
+            const closedMode = (q.mjN | 0) === 0;
+            const c0 = (G - 1) / 2;
+            const mSlots = [1, 2], mOff = [-dX, +dX];
+            const allSlots = [h, ...mSlots];
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            for (const j of allSlots) {
+              at(1, j, "lensobj", { obj: "blob" });
+              at(1, j, "start", {});
+              at(1, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+              at(1, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = [];
+            for (let r = 0; r <= R + 4; r += 0.5) tfV.push(+(r < R ? amp0 * Math.sqrt(Math.max(0, 1 - (r / R) * (r / R))) : 0).toPrecision(6));
+            const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const d0 = 30, pcu = k + d0 + 36;
+            for (const j of allSlots) {
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: j === h ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              at(d0, j, "setguide", { on: true, shape: "grin", clip: true, R, V0: j === h ? V_eff : V_spin });
+              at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1] } : { lv: [lvTop, kF30] }) } });
+              at(d0, j, "start", {});
+            }
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: [[1, c0 - dX, c0, vCore], [1, c0 + dX, c0, vCore]] } });
+            at(d0 + 3, 0, "bath", { D: 0, gd: 0.08, seed: 1, sl: 1 << h, rp: null });
+            if (closedMode) {
+              at(d0 + 36, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+              at(d0 + 36, h, "setpot", { patch: { rot: null } });
+            }
+            for (let m = 0; m < mSlots.length; m++) {
+              at(d0 + 6, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, v: pv, c: [mOff[m], 0] } });
+              at(d0 + 10, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF30, pcool: 0.45, pcu } });
+            }
+          }
+          else if (n === 31) {
+            //   ⚛F ㉛ NATIVE MAJORANA QUBIT — S / X / X·S / √X / H (5 living slots · 4+ co-rotating tweezers · 0 antivortices · 0 static matrices · KWE-replicated):
+            //   All physical scales (c_K, μ(k_F), v_F, ξ_BdG = v_F/Δ₀, V_spin = 1.85·μ, lvTop = 0.35·μ, vCore = c_K/U, Ω_bath = 7.2·c_K/R²) derived live from Ω(k).
+            //   All 4 vortices are +1 (+4 −0, making pair annihilation topologically impossible) imprinted ATOMICALLY in ONE prad.vorts beat (d0+2).
+            //   GLSL_PINS uses exp(-d²/w²) (Gaussian σ = w/√2); Vpin=10, wPin=2.0 (σ = 1.414) keeps all 4 vortices captured (maxLag ≤ 1.75) across S/X/X·S/√X/H.
+            //   P2 pre-relaxes for 34 beats (d0+2..d0+36) before Majorana cooling (d0+40..d0+66) so radial condensate chemical-potential drift settles before refU.
+            const kF31 = 1.00;
+            const { cK, muF, vF } = _medScale(kF31);
+            const R = 52, h0 = 12, V_eff = 5.5, U_p2 = 5.5;
+            const V_spin = +(1.85 * muF).toFixed(4), lvTop = +(0.35 * muF).toFixed(4), vCore = +(cK / U_p2).toFixed(3);
+            const omRot = +(7.2 * cK / (R * R)).toFixed(4);
+            const kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+            const xiBdG = vF / Math.max(0.05, kap * muF);
+            const turns = q.mjN === undefined ? 1 : Math.max(0, Math.min(5, q.mjN | 0));
+            const nEx = (turns <= 1 || turns === 4) ? 1 : (turns === 2 ? 2 : 3);
+            const baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700))));
+            const mode = turns, Vpin = 10, wPin = 2.0, TB = nEx * baseT, pcrLen = nEx * 4, rx = 7.5, gdPin = 0.25;
+            const c0 = (G - 1) / 2;
+            const vCorners = [[-h0, -h0, 1], [h0, -h0, 1], [h0, h0, 1], [-h0, h0, 1]];
+            const mSlots = []; for (let j = 0; j < NS && mSlots.length < 4; j++) if (j !== h) mSlots.push(j);
+            const allSlots = [h, ...mSlots];
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            for (const j of allSlots) {
+              at(1, j, "lensobj", { obj: "blob" });
+              at(1, j, "start", {});
+              at(1, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+              at(1, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = [];
+            for (let r = 0; r <= R + 4; r += 0.5) tfV.push(+(r < R ? amp0 * Math.sqrt(Math.max(0, 1 - (r / R) * (r / R))) : 0).toPrecision(6));
+            const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const d0 = 30, pcu = k + d0 + 66, atBeat = k + d0 + 68, pcr = [atBeat + TB + 10, atBeat + TB + 10 + pcrLen];
+            for (const j of allSlots) {
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: j === h ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              at(d0, j, "setguide", { on: true, shape: "grin", clip: true, R, V0: j === h ? V_eff : V_spin });
+              at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1], pins: [mode, Vpin, wPin, h0, atBeat, TB, rx] } : { lv: [lvTop, kF31] }) } });
+              at(d0, j, "start", {});
+            }
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) } });
+            at(d0 + 3, 0, "bath", { D: 0, gd: gdPin, seed: 1, sl: 1 << h, rp: null });
+            for (let m = 0; m < mSlots.length; m++) {
+              at(d0 + 36, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, v: pv, c: [vCorners[m][0], vCorners[m][1]] } });
+              at(d0 + 40, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF31, pcool: 0.45, pcu, pcr } });
+            }
+          }
+          else if (n === 32) {
+            //   ⚛F ㉜ NATIVE +4 MAGNUS BOWL — C₄ (5 living slots · IFS-native kern bowl · 0 pins · 0 antivortices · 0 static matrices · KWE-replicated):
+            //   Four +1 vortices on a square (±h0, ±h0) inside the medium's IFS-native heat-kernel bowl K_nat = F⁻¹[exp(τ·λ_re)] orbit purely under their own mutual Magnus flow + bowl precession.
+            //   V_eff = 1.80 sits cleanly below the Fresnel band edge (~2.07) with R = 52 and h0 = 13..18 (15 at d=8, r ≈ 21); P2 uses its native per-slot clock (ownclock + slottempo sP2 = 0.15,
+            //   Cooper-pair effective mass M_pair = m_F / 0.15) so vortex orbital speed drops from 0.36 → 0.044 cells/beat (4× below the 0.18 Majorana adiabatic unbinding cliff, matching Act ㊱ H!).
+            //   P2 pre-relaxes for 64 beats (d0+2..d0+66, gd=0.25) with matched Ω = (17·15/h0·sP2)·c_K/R²; Majoranas seed dead-center on the b34 cores at d0+36 and cool through d0+66 (pcu = k+d0+66).
+            //   turns = 0: closed γ_d = 0 free unitary Magnus after cooling; turns ≥ 1 (default): gentle co-rotating bath γ_d = 0.08 locking the orbit radius cleanly for repeatable π/2 C₄ ticks.
+            const kF32 = 1.00, d0 = 30;
+            const { cK, muF, vF, lam } = _medScale(kF32, k + d0);
+            const R = 52, sP2 = 0.15;
+            const h0 = Math.max(13, Math.min(18, Math.round(11 + (q.mjD | 0 || 8) * 0.5)));
+            const V_eff = +(Math.max(1.0, Math.min(1.95, 0.60 * (+q.fmV || 3)))).toFixed(4);
+            const U_p2 = V_eff;
+            const V_spin = +(1.85 * muF).toFixed(4), lvTop = +(0.35 * muF).toFixed(4), vCore = +(cK / U_p2).toFixed(3);
+            const omRot = +((17.0 * (15 / h0) * sP2) * cK / (R * R)).toFixed(4);
+            const kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+            const xiBdG = vF / Math.max(0.05, kap * muF);
+            const closedMode = (q.mjN | 0) === 0;
+            const ns = Math.max(0, Math.min(0.3, +q.mjNs || 0));
+            const c0 = (G - 1) / 2;
+            const vCorners = [[-h0, -h0, 1], [h0, -h0, 1], [h0, h0, 1], [-h0, h0, 1]];
+            const thSeed = +(0.035 * (15 / h0)).toFixed(3), cS = 0.97 * Math.cos(thSeed), sS = 0.97 * Math.sin(thSeed);
+            const seedPos = vCorners.map(([ox, oy]) => [Math.round(ox * cS - oy * sS), Math.round(ox * sS + oy * cS)]);
+            const mSlots = []; for (let j = 0; j < NS && mSlots.length < 4; j++) if (j !== h) mSlots.push(j);
+            const allSlots = [h, ...mSlots];
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(1, 0, "homog", { on: false });   /* honest dilated mode in UI: all 4 Majoranas at 1.0×, P2 Cooper-pair condensate at sP2 = 0.15× */
+            at(1, h, "ownclock", { slot: h, on: false });
+            for (const j of mSlots) at(1, j, "slottempo", { slot: j, s: 1 });
+            at(1, h, "slottempo", { slot: h, s: sP2 });
+            for (const j of allSlots) {
+              at(1, j, "lensobj", { obj: "blob" });
+              at(1, j, "start", {});
+              at(1, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+              at(1, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+            const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const pcu = k + d0 + 66;
+            for (const j of allSlots) {
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: j === h ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: j === h ? V_eff : V_spin });
+              at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1] } : { lv: [lvTop, kF32] }) } });
+              at(d0, j, "start", {});
+            }
+            _disApply(d0, allSlots, ns);
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) } });
+            at(d0 + 3, 0, "bath", { D: 0, gd: 0.25, seed: 1, sl: 1 << h, rp: null });
+            if (closedMode) {
+              at(d0 + 66, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+              at(d0 + 66, h, "setpot", { patch: { rot: null } });
+            } else {
+              at(d0 + 66, 0, "bath", { D: 0, gd: 0.08, seed: 1, sl: 1 << h, rp: null });
+            }
+            for (let m = 0; m < mSlots.length; m++) {
+              at(d0 + 36, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, v: pv, c: seedPos[m] } });
+              at(d0 + 40, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF32, pcool: 0.45, pcu } });
+            }
+          }
+          else if (n === 33) {
+            //   ⚛F ㉝ NATIVE MAJORANA FUSION BRIDGE PROBE & FAULT-TOLERANT RAMSEY CIRCUIT (5 living slots · IFS-native kern bowl · live genome disorder · KWE-replicated):
+            //   Four self-dual Majoranas (W, V, P1, P3) in an IFS-native heat-kernel bowl K_nat = F⁻¹[exp(τ·λ_re)] on P2, plus covariance-weighted cross-slot fusion edges (pfb = M_ab ∈ [−1,+1])
+            //   driving P2 directly: ∂_t Δ(x) = ½κ_ba Σ M_ab (u_a D†[u_b] − D†[u_a] u_b). Initial |0⟩_L is encoded by valid pure Gaussian covariance M_01 = +1, M_23 = +1.
+            //   turns knob: 0 = I + top (+1), 1 = S + top (+1), 2 = X + top (−1), 3 = √X + top (0 mean-field), 4 = √X + diag TL–BR (±1), 5 = √X + Born top (seeded ±1), 6 = Ramsey Y = √X†·Z·√X + top (−1).
+            //   noise knob (mjNs > 0): injects live IFS-native fractal genome spatial disorder on P2 & all 4 Majorana slots to prove topological gap protection.
+            const kF33 = 1.00, d0 = 30;
+            const { cK, muF, vF, lam } = _medScale(kF33, k + d0);
+            const R = 52, h0 = 12, V_eff = 5.5, U_p2 = 5.5;
+            const V_spin = +(1.85 * muF).toFixed(4), lvTop = +(0.35 * muF).toFixed(4), vCore = +(cK / U_p2).toFixed(3);
+            const omRot = +(7.2 * cK / (R * R)).toFixed(4);
+            const kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+            const xiBdG = vF / Math.max(0.05, kap * muF);
+            const fMode = q.mjN === undefined ? 0 : Math.max(0, Math.min(6, q.mjN | 0));
+            const ns = Math.max(0, Math.min(0.3, +q.mjNs || 0));
+            const baseF = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700))));
+            const TB = fMode === 0 ? Math.round(1.22 * baseF) : (fMode === 2 ? 3 * baseF : (fMode === 4 ? Math.round(2.2 * baseF) : (fMode === 6 ? 7 * baseF : 2 * baseF)));
+            const mode = 6 + fMode, Vpin = 10, wPin = 2.0, rx = 7.5, gdPin = 0.25;
+            const c0 = (G - 1) / 2;
+            const vCorners = [[-h0, -h0, 1], [h0, -h0, 1], [h0, h0, 1], [-h0, h0, 1]];
+            const mSlots = []; for (let j = 0; j < NS && mSlots.length < 4; j++) if (j !== h) mSlots.push(j);
+            const allSlots = [h, ...mSlots];
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            for (const j of allSlots) {
+              at(1, j, "lensobj", { obj: "blob" });
+              at(1, j, "start", {});
+              at(1, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+              at(1, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+            const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const pcu = k + d0 + 66, atBeat = k + d0 + 68;
+            for (const j of allSlots) {
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: j === h ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: j === h ? V_eff : V_spin });
+              at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1], pins: [mode, Vpin, wPin, h0, atBeat, TB, rx] } : { lv: [lvTop, kF33] }) } });
+              at(d0, j, "start", {});
+            }
+            _disApply(d0, allSlots, ns);
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) } });
+            at(d0 + 3, 0, "bath", { D: 0, gd: gdPin, seed: 1, sl: 1 << h, rp: null });
+            const tB33 = mode === 6 ? Math.max(40, Math.round(0.18 * TB)) : (mode === 8 ? Math.max(60, Math.round(0.667 * TB)) : (mode === 10 ? Math.max(40, Math.round(0.4545 * TB)) : (mode === 12 ? Math.max(80, Math.round(0.857 * TB)) : Math.max(40, Math.round(0.50 * TB)))));
+            const tRest33 = 24, fStart33 = atBeat + tB33 + tRest33, tF33 = Math.max(40, TB - tB33 - tRest33);
+            const pfw33 = [fStart33 + Math.round(0.24 * tF33), fStart33 + Math.round(0.76 * tF33)], pcr33 = [atBeat + tB33 + 4, atBeat + tB33 + (mode === 12 ? 18 : 12)];
+            for (let m = 0; m < mSlots.length; m++) {
+              //   Geometric vortex-frame phase α_m/2 aligns all 4 Majorana seeds to the same condensate U(1) gauge before GLSL_PIP_PHASE_ROT (0% ±π branch-cut flip rate across all starting beats k)
+              let al = 0;
+              for (let j = 0; j < vCorners.length; j++) if (j !== m) al += vCorners[j][2] * Math.atan2(vCorners[m][1] - vCorners[j][1], vCorners[m][0] - vCorners[j][0]);
+              at(d0 + 36, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, ph: 0.5 * al, v: pv, c: [vCorners[m][0], vCorners[m][1]] } });
+              at(d0 + 40, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF33, pcool: 0.45, pcu, pcr: pcr33 } });
+            }
+            if (mSlots.length >= 2) at(d0 + 40, mSlots[0], "coupler", { to: mSlots[1], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF33, pba: 0.35, pfb: 1, pfw: pfw33, pcu } });
+            if (mSlots.length >= 4) at(d0 + 40, mSlots[2], "coupler", { to: mSlots[3], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF33, pba: 0.35, pfb: 1, pfw: pfw33, pcu } });
+            if (fMode === 5 && mSlots.length >= 4) {
+              const dColl = d0 + 68 + tB33 + 14;
+              const born = _pipBornOutcome(+q.seed || 1, k, 0);
+              at(dColl, mSlots[0], "coupler", { to: mSlots[1], kappa: 0, ph: 0, on: false, op: { pip: h + 1 } });
+              at(dColl, mSlots[2], "coupler", { to: mSlots[3], kappa: 0, ph: 0, on: false, op: { pip: h + 1 } });
+              at(dColl, mSlots[0], "coupler", { to: mSlots[2], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF33, pba: 0.35, pfb: born.s, pfw: pfw33, pcu } });
+              at(dColl, mSlots[1], "coupler", { to: mSlots[3], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF33, pba: 0.35, pfb: -born.s, pfw: pfw33, pcu } });   /* even total parity P_tot = -(iγ₀γ₂)(iγ₁γ₃) = +1 => Pf(M) = -M_02·M_13 = +1 */
+            }
+          }
+          else if (n === 34) {
+            //   ⚛F ㉞ AUTONOMOUS SELF-CLOCKED TOPOLOGICAL OSCILLATOR & NATIVE CLOCK DRIVERS (5–7 living slots · IFS-native kern bowl · 0 pins · 0 external drives · KWE-replicated):
+            //   Six modes via the turns knob (mjN = 0..5, encoded in op.pip posc = oscMode + 1):
+            //     0 = Closed warm C₄ (γ_d=0, dilated P2 0.21× / Majoranas 1.4× — exact 0.15 Born–Oppenheimer ratio, low splitting heating)
+            //     1 = Warm co-rot bath C₄ (DEFAULT: γ_d=0.08, dilated P2 0.21× / Majoranas 1.4×)
+            //     2 = Realtime homog (1.0× clock on all 5 slots!) exact Hamiltonian-rescaled linkrate mode (P2 linkrate=0.14, V_eff=U_p2=0.14·V_base → invariant ξ & |Δ|=1, sub-Landau v_eff=0.14)
+            //     3 = Use Case A: Parity-Modulated Back-Action Pulse Train (live covariant pfb +1 on W–V & P1–P3 pulsing P2 in sync with ⟨Z⟩(t); compact h0=9..12 for strong overlap)
+            //     4 = Use Case B: Period-Doubled (4π) Topological Clock Driver (zero-back-action op.rb lens = Majorana γ₀ driving held 2-level interferometer |g⟩,|e⟩ on orbit ring; 4v on ?slots=7+, 2v on 5–6 slots)
+            //     5 = Use Case C: Self-Powered C₄/C₂ Floquet Stirrer (op.xk P2 → resonance-matched cooled target BEC T pumping azimuthal multipole |c_m|/N & ⟨L_z⟩_T; 4v+slot5 on ?slots=6+, 2v+P3 on 5 slots)
+            const kF34 = 1.00, d0 = 30;
+            const { cK, muF, vF, lam } = _medScale(kF34, k + d0);
+            const oscMode = q.mjN === undefined ? 1 : Math.max(0, Math.min(5, q.mjN | 0));
+            const closedMode = oscMode === 0, homogLkMode = oscMode === 2, pulseMode = oscMode === 3, rabiClkMode = oscMode === 4, floqMode = oscMode === 5;
+            const use2v = (rabiClkMode && NS < 7) || (floqMode && NS < 6);
+            const R = 52;
+            const sM = homogLkMode ? 1.0 : 1.4;
+            const sP2 = homogLkMode ? 1.0 : (pulseMode ? 0.18 : 0.21);
+            const lkP2 = homogLkMode ? 0.14 : 1.0;
+            const h0 = pulseMode
+              ? Math.max(9, Math.min(12, Math.round(7 + (q.mjD | 0 || 8) * 0.3)))
+              : Math.max(10, Math.min(16, Math.round(8 + (q.mjD | 0 || 8) * 0.5)));
+            const V_base = Math.max(1.0, Math.min(1.95, 0.60 * (+q.fmV || 3)));
+            const V_eff = +(homogLkMode ? lkP2 * V_base : V_base).toFixed(4);
+            const U_p2 = V_eff;
+            const V_spin = +(1.85 * muF).toFixed(4), lvTop = +(0.35 * muF).toFixed(4), vCore = +((lkP2 * cK) / U_p2).toFixed(3);
+            const omScale = (use2v ? 5.5 : 13.5) * (12 / h0) * (sP2 * lkP2);
+            const omRot = +(omScale * cK / (R * R)).toFixed(4);
+            const kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+            const xiBdG = vF / Math.max(0.05, kap * muF);
+            const ns = Math.max(0, Math.min(0.3, +q.mjNs || 0));
+            const c0 = (G - 1) / 2;
+            const vCorners = use2v
+              ? [[-h0, 0, 1], [h0, 0, 1]]
+              : [[-h0, -h0, 1], [h0, -h0, 1], [h0, h0, 1], [-h0, h0, 1]];
+            const thSeed = +(0.035 * (12 / h0) * (use2v ? 0.5 : 1.0)).toFixed(3), cS = 0.98 * Math.cos(thSeed), sS = 0.98 * Math.sin(thSeed);
+            const seedPos = vCorners.map(([ox, oy]) => [Math.round(ox * cS - oy * sS), Math.round(ox * sS + oy * cS)]);
+            const mSlots = use2v
+              ? [1, 2]
+              : (() => { const a = []; for (let j = 0; j < NS && a.length < 4; j++) if (j !== h) a.push(j); return a; })();
+            const clkG = rabiClkMode ? (NS >= 7 ? 5 : 0) : -1;
+            const clkE = rabiClkMode ? (NS >= 7 ? 6 : 4) : -1;
+            const flqT = floqMode ? (NS >= 6 ? 5 : 4) : -1;
+            const drvSlots = rabiClkMode ? [clkG, clkE] : (floqMode ? [flqT] : []);
+            const allSlots = [h, ...mSlots, ...drvSlots];
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(1, 0, "homog", { on: homogLkMode });   /* dilated for modes 0,1,3,4,5; pure 1.0× homog for mode 2 (exact Hamiltonian-rescaled linkrate) */
+            at(1, h, "ownclock", { slot: h, on: false });
+            for (let j = 0; j < NS; j++) {
+              at(1, j, "linkrate", { s: j === h ? lkP2 : ((j === clkG || j === clkE) ? 0 : 1) });
+              at(1, j, "slottempo", { slot: j, s: j === h ? sP2 : (j === flqT ? 0.30 : ((j === clkG || j === clkE) ? 1.0 : sM)) });
+              if (!allSlots.includes(j)) {
+                at(1, j, "stop", {});
+                at(1, j, "lensobj", { obj: "void" });
+                at(1, j, "setguide", { on: false });
+                at(1, j, "setpot", { patch: { ...CLR } });
+              }
+            }
+            for (const j of allSlots) {
+              at(1, j, "lensobj", { obj: "blob" });
+              at(1, j, "start", {});
+              at(1, j, "setgamma", { slot: j, gamma: (j === h || j === flqT) ? -U_p2 : 0 });
+              at(1, j, "setisat", { slot: j, ...((j === h || j === flqT) ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+            const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const pcu = k + d0 + 66;
+            for (const j of allSlots) {
+              const isDrvRabi = j === clkG || j === clkE, isFlq = j === flqT;
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: (j === h || isFlq) ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              if (isDrvRabi) {
+                at(d0, j, "setguide", { on: false });
+                at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1] } });
+              } else {
+                at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: (j === h || isFlq) ? V_eff : V_spin });
+                at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1] } : (isFlq ? {} : { lv: [lvTop, kF34] })) } });
+              }
+              at(d0, j, "start", {});
+            }
+            _disApply(d0 + 1, [h, ...mSlots], ns);   /* beat d0+1 keeps beat d0 ≤ 56 steps (safely under seqAdd's 64-step per-beat slice cap on 7-slot runs) */
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) } });
+            if (floqMode && flqT >= 0) {
+              at(d0 + 2, flqT, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: [] } });   /* vortex-free ground-state BEC stirred solely by P2's autonomous crystal */
+            }
+            if (rabiClkMode && clkG >= 0 && clkE >= 0) {
+              const rRing = Math.round((use2v ? 0.90 : 1.03) * h0 * (G / 128)), sgS = 1.4, pvG = [], pvE = [];
+              let nS = 0;
+              for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nS += Math.exp(-r2 / (sgS * sgS)); }
+              const invS = 1 / Math.sqrt(nS || 1);
+              for (let r = 0; r <= 4.5 * sgS; r += 0.5) { const a = Math.exp(-r * r / (2 * sgS * sgS)) * invS; pvG.push(+a.toPrecision(6)); pvE.push(+(1e-4 * a).toPrecision(6)); }
+              at(d0 + 36, clkG, "swirl", { prad: { dr: 0.5, kappa: 0, v: pvG, c: [rRing, 0] } });   /* tight σ=1.4 |g⟩ probe at 3 o'clock (rRing, 0: 12 at G=128, 25 at G=256) — W sweeps dead-center at ΔΘ=1.5×(π/2) once orbit settles (r_eq≈24.2→25.8) */
+              at(d0 + 36, clkE, "swirl", { prad: { dr: 0.5, kappa: 0, v: pvE, c: [rRing, 0] } });   /* initially empty |e⟩ receiver (primed at 1e-8 prob) */
+            }
+            at(d0 + 3, 0, "bath", { D: 0, gd: 0.25, seed: 1, sl: (1 << h) | (flqT >= 0 ? (1 << flqT) : 0), rp: null });
+            if (closedMode) {
+              at(d0 + 66, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+              at(d0 + 66, h, "setpot", { patch: { rot: null } });
+            } else {
+              at(d0 + 66, 0, "bath", { D: 0, gd: 0.08, seed: 1, sl: (1 << h) | (flqT >= 0 ? (1 << flqT) : 0), rp: null });
+            }
+            for (let m = 0; m < mSlots.length; m++) {
+              const al = Math.atan2(seedPos[m][1], seedPos[m][0]);
+              at(d0 + 36, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, ph: 0.5 * al, v: pv, c: seedPos[m] } });
+              at(d0 + 40, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF34, pcool: 0.45, pcu, posc: oscMode + 1 } });
+            }
+            if (pulseMode && mSlots.length >= 4) {
+              const pfw34 = [pcu + 4, pcu + 500000];
+              at(d0 + 40, mSlots[0], "coupler", { to: mSlots[1], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF34, pba: 0.18, pfb: 1, pfw: pfw34, pcu, posc: oscMode + 1 } });
+              at(d0 + 40, mSlots[2], "coupler", { to: mSlots[3], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF34, pba: 0.18, pfb: 1, pfw: pfw34, pcu, posc: oscMode + 1 } });
+            } else if (rabiClkMode && clkG >= 0 && clkE >= 0) {
+              const kapRb = +(0.030 * (G / 128)).toFixed(4);
+              at(d0 + 68, clkG, "coupler", { to: clkE, kappa: kapRb, ph: 0, on: true, op: { rb: mSlots[0] + 1 } });   /* grid-invariant crossing area Θ_pass ≈ π/4 (0.030 at G=128, 0.060 at G=256) — coherent Rabi pulse & 4π sign-flip echo */
+            } else if (floqMode && flqT >= 0) {
+              at(d0 + 68, h, "coupler", { to: flqT, kappa: 1.40, ph: 0, on: true, op: { xk: 0.001, xb: 1.0 } });   /* one-way rotating crystal potential P2 → resonance-matched (0.30×) cooled target BEC */
+            }
+          }
+          else if (n === 35) {
+            //   ⚛F ㉟ HOLOGRAPHIC VORTEX STEERING — FOURIER-PLANE SLM & LIVE BEAM SLOT (0 Gaussian tweezers · IFS-native kern bowl · KWE-replicated):
+            //   Reconstructs moving optical dipole foci solely from a Fourier-plane hologram Ĥ(k, t) = exp(-τ·Ω_med(k))·1_{|k|≤k_NA}·Σ exp(-i k·r_k(t))
+            //   via GPU 2D Stockham inverse FFT (E_rec = F⁻¹[Ĥ], V_holo = |E_rec|²/peak²), AND materializes E_rec(x, t) directly into a real visible
+            //   living hologram slot H (W in 2v modes; P4 on ?slots=6+ in 4v modes) inspectable in both space-x (moving foci + SLM ghosts) and dual-k!
+            //   turns knob (0..6):
+            //     0 = static 2-focus hold (2v + live beam W)
+            //     1 = Complex Fourier S = B₁₂ (2v + live beam W)
+            //     2 = Phase-Only SLM S = B₁₂ (2v + live beam W showing real ~9.5% 3rd-order diffraction ghosts)
+            //     3 = Complex Fourier Z = B₁₂² (2v + live beam W)
+            //     4 = Complex Fourier 4v X = B₂₃² (4v + live beam P4 on ?slots=6+)
+            //     5 = Phase-Only SLM 4v X = B₂₃² (4v intermodulation ghost stress test + live beam P4 on ?slots=6+)
+            //     6 = Self-Consistent Optical Back-Action (mutual op.xk: P2 vortices refract live hologram cavity beam H; 4v+P4 on ?slots=6+, 2v+W on 5 slots)
+            const kF35 = 1.00, d0 = 30;
+            const { cK, muF, vF, lam } = _medScale(kF35, k + d0);
+            const tMode = q.mjN === undefined ? 1 : Math.max(0, Math.min(6, q.mjN | 0));
+            const backAct = tMode === 6;
+            const hMode = backAct ? (NS >= 6 ? 7 : 6) : tMode;
+            const is4v = hMode === 4 || hMode === 5 || hMode === 7;
+            const phaseOnly = (hMode === 2 || hMode === 5) ? 1 : 0;
+            const ns = Math.max(0, Math.min(0.3, +q.mjNs || 0));
+            const R = 52, h0 = 12, V_eff = 5.5, U_p2 = 5.5;
+            const V_spin = +(1.85 * muF).toFixed(4), lvTop = +(0.35 * muF).toFixed(4), vCore = +(cK / U_p2).toFixed(3);
+            const omRot = +((is4v ? 7.2 : 3.6) * cK / (R * R)).toFixed(4);
+            const kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+            const xiBdG = vF / Math.max(0.05, kap * muF);
+            const nEx = (hMode === 3 || is4v) ? 2 : 1;
+            const baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700))));
+            const TB = nEx * baseT, pcrLen = nEx * 4, Vpin = 10, wSpot = 2.8, rx = 7.5, kNA = 1.25, gdPin = 0.25;
+            const c0 = (G - 1) / 2;
+            const vCorners = is4v ? [[-h0, -h0, 1], [h0, -h0, 1], [h0, h0, 1], [-h0, h0, 1]] : [[-h0, 0, 1], [h0, 0, 1]];
+            const mSlots = is4v ? (() => { const a = []; for (let j = 0; j < NS && a.length < 4; j++) if (j !== h) a.push(j); return a; })() : [1, 2];
+            const holoSlot = is4v ? (NS >= 6 ? 5 : -1) : 0;   /* W (slot 0) in 2v modes; P4 (slot 5) in 4v modes when ?slots=6+ */
+            const allSlots = holoSlot >= 0 ? [h, ...mSlots, holoSlot] : [h, ...mSlots];
+            const beamAlpha = backAct ? 0.08 : 1;
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(1, 0, "homog", { on: true });
+            at(1, h, "ownclock", { slot: h, on: false });
+            for (let j = 0; j < NS; j++) {
+              at(1, j, "linkrate", { s: j === holoSlot ? 0 : 1 });
+              at(1, j, "slottempo", { slot: j, s: 1 });
+              if (!allSlots.includes(j)) {
+                at(2, j, "stop", {});
+                at(2, j, "lensobj", { obj: "void" });
+                at(2, j, "setguide", { on: false });
+                at(2, j, "setpot", { patch: { ...CLR } });
+              }
+            }
+            for (const j of allSlots) {
+              at(2, j, "lensobj", { obj: "blob" });
+              at(2, j, "start", {});
+              at(2, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+              at(2, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+            const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const pcu = k + d0 + 66, atBeat = k + d0 + 68, pcr = [atBeat + TB + 10, atBeat + TB + 10 + pcrLen];
+            for (const j of allSlots) {
+              const isBeam = j === holoSlot;
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: j === h ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              if (isBeam) {
+                at(d0, j, "setguide", { on: false });
+                at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], hbeam: [hMode, wSpot, h0, atBeat, TB, rx, kNA, phaseOnly, beamAlpha, 0] } });
+              } else {
+                at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: j === h ? V_eff : V_spin });
+                at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1], hsteer: [hMode, Vpin, wSpot, h0, atBeat, TB, rx, kNA, phaseOnly] } : { lv: [lvTop, kF35] }) } });
+              }
+              at(d0, j, "start", {});
+            }
+            _disApply(d0 + 1, [h, ...mSlots], ns);
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) } });
+            at(d0 + 3, 0, "bath", { D: 0, gd: gdPin, seed: 1, sl: 1 << h, rp: null });
+            for (let m = 0; m < mSlots.length; m++) {
+              let al = 0;
+              for (let j = 0; j < vCorners.length; j++) if (j !== m) al += vCorners[j][2] * Math.atan2(vCorners[m][1] - vCorners[j][1], vCorners[m][0] - vCorners[j][0]);
+              at(d0 + 36, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, ph: 0.5 * al, v: pv, c: [vCorners[m][0], vCorners[m][1]] } });
+              at(d0 + 40, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF35, pcool: 0.45, pcu, pcr } });
+            }
+            if (backAct && holoSlot >= 0) {
+              //   Bidirectional cross-Kerr optical back-action: P2's vortex density refracts cavity beam H (xb=1.0 -> 6.0|ψ_P2|²) while H weakly reinforces P2 (xk=0.05 -> 0.30|E_H|²)
+              at(d0 + 40, h, "coupler", { to: holoSlot, kappa: 6.0, ph: 0, on: true, op: { xk: 0.05, xb: 1.0 } });
+            }
+          }
+          else if (n === 36) {
+            //   ⚛F ㊱ NATIVE IFS MAJORANA QUBIT — S / X / X·S / √X / H (5 living slots · IFS-native kern bowl · live genome disorder · 4+ co-rotating tweezers · KWE-replicated):
+            //   Direct IFS-native twin of Act ㉛ (Act ㉛ preserves the classical harmonic grin bowl for A/B comparison): replaces the parabolic grin trap with the medium's own
+            //   heat-kernel ground state K_nat = F⁻¹[exp(τ·λ_re)] (shape: "kern", ord: 0, exact 0.000 torus seam floor, matched _kernTfV condensate profile) and wires the noise slider
+            //   (mjNs) to live fractal genome spatial disorder (_disApply) across all 5 slots to benchmark topological Clifford gate fidelity in the native IFS medium.
+            const kF36 = 1.00, d0 = 30;
+            const { cK, muF, vF, lam } = _medScale(kF36, k + d0);
+            const R = 52, h0 = 12, V_eff = 5.5, U_p2 = 5.5;
+            const V_spin = +(1.85 * muF).toFixed(4), lvTop = +(0.35 * muF).toFixed(4), vCore = +(cK / U_p2).toFixed(3);
+            const omRot = +(7.2 * cK / (R * R)).toFixed(4);
+            const kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+            const xiBdG = vF / Math.max(0.05, kap * muF);
+            const turns = q.mjN === undefined ? 1 : Math.max(0, Math.min(5, q.mjN | 0));
+            const ns = Math.max(0, Math.min(0.3, +q.mjNs || 0));
+            const nEx = (turns <= 1 || turns === 4) ? 1 : (turns === 2 ? 2 : 3);
+            const baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700))));
+            const mode = turns, Vpin = 10, wPin = 2.0, TB = nEx * baseT, pcrLen = nEx * 4, rx = 7.5, gdPin = 0.25;
+            const c0 = (G - 1) / 2;
+            const vCorners = [[-h0, -h0, 1], [h0, -h0, 1], [h0, h0, 1], [-h0, h0, 1]];
+            const mSlots = []; for (let j = 0; j < NS && mSlots.length < 4; j++) if (j !== h) mSlots.push(j);
+            const allSlots = [h, ...mSlots];
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            for (const j of allSlots) {
+              at(1, j, "lensobj", { obj: "blob" });
+              at(1, j, "start", {});
+              at(1, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+              at(1, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+            const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const pcu = k + d0 + 66, atBeat = k + d0 + 68, pcr = [atBeat + TB + 10, atBeat + TB + 10 + pcrLen];
+            for (const j of allSlots) {
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: j === h ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: j === h ? V_eff : V_spin });
+              at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1], pins: [mode, Vpin, wPin, h0, atBeat, TB, rx] } : { lv: [lvTop, kF36] }) } });
+              at(d0, j, "start", {});
+            }
+            _disApply(d0, allSlots, ns);
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) } });
+            at(d0 + 3, 0, "bath", { D: 0, gd: gdPin, seed: 1, sl: 1 << h, rp: null });
+            for (let m = 0; m < mSlots.length; m++) {
+              at(d0 + 36, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, v: pv, c: [vCorners[m][0], vCorners[m][1]] } });
+              at(d0 + 40, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF36, pcool: 0.45, pcu, pcr } });
+            }
+          }
+          else if (n === 37) {
+            //   ⚛F ㊲ HOLOGRAPHIC OPTICAL BUS — FAN-OUT & PHASE-MULTIPLEXED READOUT (5–7 living slots · IFS-native kern bowl · KWE-replicated):
+            //   Demonstrates native in-medium optical fan-out and phase multiplexing from a single live Fourier-plane hologram slot H:
+            //     turns 0 = Parallel Dual-Medium Fan-Out (Complex Fourier H → P2 Majoranas + Twin BEC via native op.xk; 4v+P4+P5 on ?slots=7+, 2v+W+P3 on 5–6 slots)
+            //     turns 1 = Parallel SLM Fan-Out with Ghosts (Phase-Only SLM H → P2 + Twin BEC via native op.xk — real SLM ghosts imprint ripples in Twin BEC while P2 stays protected)
+            //     turns 2 = Disorder A/B Twin Fan-Out (SLM/Complex H → Disordered P2 [genome disorder] vs Clean Twin vortex condensate side-by-side)
+            //     turns 3 = Phase-Multiplexed Hologram Bus (2v Z = B₁₂² + live beam W carrying focus phases [0, π]: |E_rec|² braids P2 unperturbed while arg(E_rec) drives Rabi |g⟩,|e⟩ via op.rb!)
+            const kF37 = 1.00, d0 = 30;
+            const { cK, muF, vF, lam } = _medScale(kF37, k + d0);
+            const busMode = q.mjN === undefined ? 0 : Math.max(0, Math.min(3, q.mjN | 0));
+            const phaseBus = busMode === 3, abTwin = busMode === 2, slmFan = busMode === 1;
+            const is4v = !phaseBus && NS >= 7;
+            const hMode = phaseBus ? 3 : (is4v ? (slmFan ? 5 : 4) : (slmFan ? 2 : 1));
+            const phaseOnly = slmFan ? 1 : 0;
+            const phMode = phaseBus ? 1 : 0;
+            const ns = Math.max(0, Math.min(0.3, +q.mjNs || 0));
+            const nsP2 = abTwin ? Math.max(0.02, ns) : ns;   /* visible fractal A/B contrast in Disorder Twin mode while staying certified at noise 0 (drag noise up to cross breakdown) */
+            const R = 52, h0 = 12, V_eff = 5.5, U_p2 = 5.5;
+            const V_spin = +(1.85 * muF).toFixed(4), lvTop = +(0.35 * muF).toFixed(4), vCore = +(cK / U_p2).toFixed(3);
+            const omRot = +((is4v ? 7.2 : 3.6) * cK / (R * R)).toFixed(4);
+            const kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+            const xiBdG = vF / Math.max(0.05, kap * muF);
+            const nEx = (hMode === 3 || is4v) ? 2 : 1;
+            const baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700))));
+            const TB = nEx * baseT, pcrLen = abTwin ? nEx * 6 : nEx * 4, Vpin = 10, wSpot = 2.8, rx = phaseBus ? 8.0 : 7.5, kNA = 1.25, gdPin = 0.25;
+            const c0 = (G - 1) / 2;
+            const vCorners = is4v ? [[-h0, -h0, 1], [h0, -h0, 1], [h0, h0, 1], [-h0, h0, 1]] : [[-h0, 0, 1], [h0, 0, 1]];
+            const mSlots = is4v ? (() => { const a = []; for (let j = 0; j < NS && a.length < 4; j++) if (j !== h) a.push(j); return a; })() : [1, 2];
+            const holoSlot = is4v ? 5 : 0;   /* P4 in 4v (?slots=7+); W in 2v */
+            const twinSlot = phaseBus ? -1 : (is4v ? 6 : 4);   /* P5 in 4v (?slots=7+); P3 in 2v */
+            const clkG = phaseBus ? (NS >= 7 ? 5 : (NS >= 6 ? 4 : -1)) : -1;
+            const clkE = phaseBus ? (NS >= 7 ? 6 : (NS >= 6 ? 5 : -1)) : -1;
+            const extra = phaseBus ? (clkG >= 0 ? [holoSlot, clkG, clkE] : [holoSlot]) : [holoSlot, twinSlot];
+            const allSlots = [h, ...mSlots, ...extra];
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(1, 0, "homog", { on: true });
+            at(1, h, "ownclock", { slot: h, on: false });
+            for (let j = 0; j < NS; j++) {
+              const held = j === holoSlot || j === clkG || j === clkE;
+              at(1, j, "linkrate", { s: held ? 0 : 1 });
+              at(1, j, "slottempo", { slot: j, s: 1 });
+              if (!allSlots.includes(j)) {
+                at(2, j, "stop", {});
+                at(2, j, "lensobj", { obj: "void" });
+                at(2, j, "setguide", { on: false });
+                at(2, j, "setpot", { patch: { ...CLR } });
+              }
+            }
+            for (const j of allSlots) {
+              const isCond = j === h || j === twinSlot;
+              at(2, j, "lensobj", { obj: "blob" });
+              at(2, j, "start", {});
+              at(2, j, "setgamma", { slot: j, gamma: isCond ? -U_p2 : 0 });
+              at(2, j, "setisat", { slot: j, ...(isCond ? { isat: 1000 } : { clear: true }) });
+            }
+            const amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+            const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+            let nrm = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+            const invNrm = 1 / Math.sqrt(nrm || 1);
+            for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+            const pcu = k + d0 + 66, atBeat = k + d0 + 68, pcr = [atBeat + TB + 10, atBeat + TB + 10 + pcrLen];
+            for (const j of allSlots) {
+              const isBeam = j === holoSlot, isTwin = j === twinSlot, isRabi = j === clkG || j === clkE;
+              at(d0, j, "itemclr", { kind: "glass" });
+              at(d0, j, "unpin", {});
+              at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+              at(d0, j, "setlin", { lin: (j === h || isTwin) ? 0 : 1 });
+              at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+              if (isBeam) {
+                at(d0, j, "setguide", { on: false });
+                at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], hbeam: [hMode, wSpot, h0, atBeat, TB, rx, kNA, phaseOnly, 1, phMode] } });
+              } else if (isRabi) {
+                at(d0, j, "setguide", { on: false });
+                at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1] } });
+              } else if (isTwin) {
+                at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: V_eff });
+                at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(abTwin ? { rot: [0, omRot, -1], hsteer: [hMode, Vpin, wSpot, h0, atBeat, TB, rx, kNA, phaseOnly] } : {}) } });
+              } else {
+                at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: j === h ? V_eff : V_spin });
+                at(d0, j, "setpot", { patch: { ...CLR, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1], hsteer: [hMode, Vpin, wSpot, h0, atBeat, TB, rx, kNA, phaseOnly] } : { lv: [lvTop, kF37] }) } });
+              }
+              at(d0, j, "start", {});
+            }
+            _disApply(d0 + 1, [h, ...mSlots], nsP2);   /* twinSlot intentionally stays disorder-free for clean A/B comparison */
+            at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) } });
+            if (twinSlot >= 0) {
+              at(d0 + 2, twinSlot, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: abTwin ? vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) : [] } });
+            }
+            if (phaseBus && clkG >= 0 && clkE >= 0) {
+              const sgS = 1.5, pvG = [], pvE = [];
+              let nS = 0;
+              for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nS += Math.exp(-r2 / (sgS * sgS)); }
+              const invS = 1 / Math.sqrt(nS || 1);
+              for (let r = 0; r <= 4.5 * sgS; r += 0.5) { const a = Math.exp(-r * r / (2 * sgS * sgS)) * invS; pvG.push(+a.toPrecision(6)); pvE.push(+(1e-4 * a).toPrecision(6)); }
+              at(d0 + 36, clkG, "swirl", { prad: { dr: 0.5, kappa: 0, v: pvG, c: [0, -Math.round(rx)] } });   /* stationary |g⟩ at top crossing (0, -rx): Focus 0 (φ=0) pumps at 25%, Focus 1 (φ=π) reverses at 75% */
+              at(d0 + 36, clkE, "swirl", { prad: { dr: 0.5, kappa: 0, v: pvE, c: [0, -Math.round(rx)] } });
+            }
+            at(d0 + 3, 0, "bath", { D: 0, gd: gdPin, seed: 1, sl: (1 << h) | (twinSlot >= 0 ? (1 << twinSlot) : 0), rp: null });
+            if (twinSlot >= 0 && !abTwin) {
+              //   After cooling Twin BEC to a clean Thomas-Fermi ground state, let it evolve unitarily under H's native op.xk optical dipole beam
+              at(d0 + 66, 0, "bath", { D: 0, gd: gdPin, seed: 1, sl: 1 << h, rp: null });
+            }
+            for (let m = 0; m < mSlots.length; m++) {
+              let al = 0;
+              for (let j = 0; j < vCorners.length; j++) if (j !== m) al += vCorners[j][2] * Math.atan2(vCorners[m][1] - vCorners[j][1], vCorners[m][0] - vCorners[j][0]);
+              at(d0 + 36, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, ph: 0.5 * al, v: pv, c: [vCorners[m][0], vCorners[m][1]] } });
+              at(d0 + 40, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF37, pcool: 0.45, pcu, pcr } });
+            }
+            if (twinSlot >= 0 && !abTwin) {
+              //   Native optical fan-out: live hologram slot H drives Twin BEC purely via one-way cross-Kerr dipole potential V = +4.5|E_H|²
+              at(d0 + 68, holoSlot, "coupler", { to: twinSlot, kappa: 4.5, ph: 0, on: true, op: { xk: 0.001, xb: 1.0 } });
+            } else if (phaseBus && clkG >= 0 && clkE >= 0) {
+              //   Phase-multiplexed optical bus: live hologram slot H (focus phases [0, π]) drives Rabi |g⟩↔|e⟩ at (0, -rx) strictly over [atBeat, atBeat+TB) — Pass 1 pumps P_e ≈ 88%, Pass 2 echoes to < 2%, then freezes flat (0 post-braid Airy drift)
+              const kapRb = +(0.068 * (1800 / TB)).toFixed(4);
+              at(d0 + 68, clkG, "coupler", { to: clkE, kappa: kapRb, ph: 0, on: true, op: { rb: holoSlot + 1, pp: TB, pw: TB, pb: atBeat, pn: 1, pf: 1 } });
+            }
+          }
+          else if (n === 38) {
+            //   ⚛F ㊳ FRACTIONAL FOURIER HOLOGRAPHY & COMPUTING (F^a · 0 Gaussian tweezers · 0 WGS · native lattice Hermite–Gauss oscillator):
+            //   Turns knob (0..3) selects four native fractional-plane optical computing architectures:
+            //     0 = Wigner Phase-Space Rotation & Chirp Filter (W ⇀ V via F^{+0.5} + absorbing notch pot.ob → V ⇀ P1 via F^{-0.5}: chirp stripped)
+            //     1 = Fractional-Order Multiplexed Optical Bus (single hologram W carries F^{+0.20}[A]+F^{+0.90}[B]; sheaf demuxes into V & P1 → op.xk Kerr condensates P2, P3)
+            //     2 = Fractional-Plane Phase-Only SLM Majorana Braid (2v S = B₁₂ on P2 steered by raw F^{0.5} Phase-Only SLM, 0 WGS: <1.4% peak ghost vs ~10% at a=1.0)
+            //     3 = Cascaded Fractional Diffractive Optical Network (D²NN: W ⇀ V [F^{+0.5}] → living 2v superfluid P2 phase screen [op.xk] → V ⇀ P1 [F^{+0.5}], Σa = 1.0)
+            const CLR38 = { ...CLR, dk: null, ob: null, lv: null };
+            const fm = q.mjN === undefined ? 0 : Math.max(0, Math.min(3, q.mjN | 0));
+            const kF38 = 1.00, d0 = 30, c0 = (G - 1) / 2;
+            const { cK, muF, vF, lam } = _medScale(kF38, k + d0);
+            const ns = Math.max(0, Math.min(0.3, +q.mjNs || 0));
+            at(1, 0, "coupler", { clear: true });
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(1, 0, "homog", { on: true });
+            at(1, h, "ownclock", { slot: h, on: false });
+            if (fm === 0) {
+              //   Mode 0: Wigner Chirp Filter — W (2 signal foci + diagonal chirp) ⇀ V (F^{+0.5} + notch ob) ⇀ P1 (F^{-0.5})
+              const active = [0, 1, 2];
+              const hSig = Math.max(6, Math.min(18, Math.round(10 * G / 128)));
+              const obX = Math.round(Math.min(G - 10, c0 + 22 * G / 128)), obY = Math.round(c0), obR = Math.max(5, Math.round(9 * G / 128));
+              for (let j = 0; j < NS; j++) {
+                at(1, j, "linkrate", { s: active.includes(j) ? 0 : 1 });
+                at(1, j, "slottempo", { slot: j, s: 1 });
+                if (!active.includes(j)) { at(2, j, "stop", {}); at(2, j, "lensobj", { obj: "void" }); at(2, j, "setguide", { on: false }); at(2, j, "setpot", { patch: { ...CLR38 } }); }
+              }
+              for (const j of active) {
+                at(2, j, "lensobj", { obj: j === 0 ? "blob" : "void" });
+                at(2, j, "start", {});
+                at(2, j, "setgamma", { slot: j, gamma: 0 });
+                at(2, j, "setisat", { slot: j, clear: true });
+              }
+              for (const j of active) {
+                at(d0, j, "itemclr", { kind: "glass" }); at(d0, j, "unpin", {}); at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+                at(d0, j, "setlin", { lin: 1 }); at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 }); at(d0, j, "setguide", { on: false });
+                if (j === 0) at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], hbeam: [0, 2.2, hSig, k + d0, 1000, 7.5, 0, 0, 1, 2, 0.5] } });
+                else if (j === 1) at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], dk: [1.0], ob: [obX, obY, obR, 80] } });
+                else at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], dk: [1.0] } });
+                at(d0, j, "start", {});
+              }
+              _disApply(d0 + 1, active, 0);
+              at(d0 + 4, 0, "coupler", { to: 1, kappa: 1.0, ph: 0, on: true, directed: true, op: { frft: 0.5 } });
+              at(d0 + 4, 1, "coupler", { to: 2, kappa: 1.0, ph: 0, on: true, directed: true, op: { frft: -0.5 } });
+            } else if (fm === 1) {
+              //   Mode 1: Fractional-Order Multiplexed Optical Bus — W (F^{+0.20}[A] + F^{+0.90}[B]) ⇀ V (F^{-0.20}) & P1 (F^{-0.90}) → op.xk Kerr condensates P2, P3
+              const kerrSlots = NS >= 5 ? [3, 4] : [3], active = [0, 1, 2, ...kerrSlots];
+              const hMux = Math.max(8, Math.min(24, Math.round(16 * G / 128)));
+              const R = 44, V_eff = 4.5, U_p2 = 4.5, amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+              for (let j = 0; j < NS; j++) {
+                at(1, j, "linkrate", { s: (j === 0 || j === 1 || j === 2) ? 0 : 1 });
+                at(1, j, "slottempo", { slot: j, s: 1 });
+                if (!active.includes(j)) { at(2, j, "stop", {}); at(2, j, "lensobj", { obj: "void" }); at(2, j, "setguide", { on: false }); at(2, j, "setpot", { patch: { ...CLR38 } }); }
+              }
+              for (const j of active) {
+                const isCond = kerrSlots.includes(j);
+                at(2, j, "lensobj", { obj: (j === 0 || isCond) ? "blob" : "void" });
+                at(2, j, "start", {});
+                at(2, j, "setgamma", { slot: j, gamma: isCond ? -U_p2 : 0 });
+                at(2, j, "setisat", { slot: j, ...(isCond ? { isat: 1000 } : { clear: true }) });
+              }
+              for (const j of active) {
+                const isCond = kerrSlots.includes(j);
+                at(d0, j, "itemclr", { kind: "glass" }); at(d0, j, "unpin", {}); at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+                at(d0, j, "setlin", { lin: isCond ? 0 : 1 }); at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+                if (isCond) {
+                  at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: V_eff });
+                  at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1] } });
+                } else {
+                  at(d0, j, "setguide", { on: false });
+                  if (j === 0) at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], hbeam: [0, 2.2, hMux, k + d0, 1000, 7.5, 0, 0, 1, 3, 0.20] } });
+                  else at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], dk: [1.0] } });
+                }
+                at(d0, j, "start", {});
+              }
+              _disApply(d0 + 1, active, 0);
+              for (const j of kerrSlots) at(d0 + 2, j, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: [] } });
+              const slMask = kerrSlots.reduce((m, j) => m | (1 << j), 0);
+              at(d0 + 3, 0, "bath", { D: 0, gd: 0.25, seed: 1, sl: slMask, rp: null });
+              at(d0 + 44, 0, "bath", { D: 0, gd: 0.08, seed: 1, sl: slMask, rp: null });
+              at(d0 + 4, 0, "coupler", { to: 1, kappa: 1.0, ph: 0, on: true, directed: true, op: { frft: -0.20 } });
+              at(d0 + 4, 0, "coupler", { to: 2, kappa: 1.0, ph: 0, on: true, directed: true, op: { frft: -0.90 } });
+              at(d0 + 44, 1, "coupler", { to: 3, kappa: 3.5, ph: 0, on: true, op: { xk: 0.001, xb: 1.0 } });
+              if (NS >= 5) at(d0 + 44, 2, "coupler", { to: 4, kappa: 3.5, ph: 0, on: true, op: { xk: 0.001, xb: 1.0 } });
+            } else if (fm === 2) {
+              //   Mode 2: Fractional-Plane Phase-Only SLM Majorana Braid (2v S = B₁₂ · F^{0.5} raw Phase-Only SLM · 0 WGS · <1.5% ghost vs ~10% at a=1.0)
+              const R = 52, h0 = Math.max(12, Math.min(16, q.mjD | 0 || 12)), V_eff = 5.5, U_p2 = 5.5;
+              const V_spin = +(1.85 * muF).toFixed(4), lvTop = +(0.35 * muF).toFixed(4), vCore = +(cK / U_p2).toFixed(3);
+              const omRot = +(3.6 * cK / (R * R)).toFixed(4), kap = +(Math.max(0.8, 2.0 * (+q.mjDr || 0.9))).toFixed(4);
+              const xiBdG = vF / Math.max(0.05, kap * muF);
+              const baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700))));
+              const TB = baseT, pcrLen = 4, Vpin = 10, wSpot = 2.8, rx = 7.5, gdPin = 0.25, frftA = 0.5;
+              const vCorners = [[-h0, 0, 1], [h0, 0, 1]], mSlots = [1, 2], holoSlot = 0, allSlots = [h, ...mSlots, holoSlot];
+              for (let j = 0; j < NS; j++) {
+                at(1, j, "linkrate", { s: j === holoSlot ? 0 : 1 });
+                at(1, j, "slottempo", { slot: j, s: 1 });
+                if (!allSlots.includes(j)) { at(2, j, "stop", {}); at(2, j, "lensobj", { obj: "void" }); at(2, j, "setguide", { on: false }); at(2, j, "setpot", { patch: { ...CLR38 } }); }
+              }
+              for (const j of allSlots) {
+                at(2, j, "lensobj", { obj: "blob" }); at(2, j, "start", {});
+                at(2, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+                at(2, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+              }
+              const amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+              const sg = +Math.max(1.5, Math.min(4.5, 2.0 * xiBdG)).toFixed(3), pv = [];
+              let nrm = 0; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r2 = (x - c0) ** 2 + (y - c0) ** 2; nrm += Math.exp(-r2 / (sg * sg)); }
+              const invNrm = 1 / Math.sqrt(nrm || 1);
+              for (let r = 0; r <= 4.5 * sg; r += 0.5) pv.push(+(Math.exp(-r * r / (2 * sg * sg)) * invNrm).toPrecision(6));
+              const pcu = k + d0 + 66, atBeat = k + d0 + 68, pcr = [atBeat + TB + 10, atBeat + TB + 10 + pcrLen];
+              for (const j of allSlots) {
+                const isBeam = j === holoSlot;
+                at(d0, j, "itemclr", { kind: "glass" }); at(d0, j, "unpin", {}); at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+                at(d0, j, "setlin", { lin: j === h ? 0 : 1 }); at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+                if (isBeam) {
+                  at(d0, j, "setguide", { on: false });
+                  at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], hbeam: [2, wSpot, h0, atBeat, TB, rx, 0, 1, 1, 0, frftA] } });
+                } else {
+                  at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: j === h ? V_eff : V_spin });
+                  at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], ...(j === h ? { rot: [0, omRot, -1], hsteer: [2, Vpin, wSpot, h0, atBeat, TB, rx, 0, 1, frftA] } : { lv: [lvTop, kF38] }) } });
+                }
+                at(d0, j, "start", {});
+              }
+              _disApply(d0 + 1, [h, ...mSlots], ns);
+              at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: vCorners.map(([ox, oy, l]) => [l, c0 + ox, c0 + oy, vCore]) } });
+              at(d0 + 3, 0, "bath", { D: 0, gd: gdPin, seed: 1, sl: 1 << h, rp: null });
+              for (let m = 0; m < mSlots.length; m++) {
+                let al = 0;
+                for (let j = 0; j < vCorners.length; j++) if (j !== m) al += vCorners[j][2] * Math.atan2(vCorners[m][1] - vCorners[j][1], vCorners[m][0] - vCorners[j][0]);
+                at(d0 + 36, mSlots[m], "swirl", { prad: { dr: 0.5, kappa: 0, ph: 0.5 * al, v: pv, c: [vCorners[m][0], vCorners[m][1]] } });
+                at(d0 + 40, mSlots[m], "coupler", { to: mSlots[m], kappa: kap, ph: 0, on: true, op: { pip: h + 1, pkf: kF38, pcool: 0.45, pcu, pcr } });
+              }
+            } else {
+              //   Mode 3: Cascaded Fractional Diffractive Optical Network (D²NN: W ⇀ V [F^{+0.5}] → living closed-Magnus 2v P2 phase screen [op.xk] → V ⇀ P1 [F^{+0.5}], Σa = 1.0)
+              //   Uses Act ㉚'s proven sub-band-edge closed conservative 2v Magnus regime (V_eff = U_p2 = 1.45 < 2.07, critical co-rot relaxation then gd = 0, rot = null) so both +1 vortices orbit permanently.
+              const active = [0, 1, 2, h];
+              const R = Math.max(32, Math.min((G >> 1) - 8, Math.round(32 * Math.sqrt(G / 128))));
+              const hV = Math.max(8, Math.min(Math.round(0.32 * R), q.mjD | 0 || 9));
+              const V_eff = 1.45, U_p2 = 1.45, vCore = +(cK / U_p2).toFixed(3);
+              const omRot = +(0.385 * Math.sqrt(cK * V_eff) / R).toFixed(4), amp0 = Math.sqrt(V_eff / U_p2), tfV = _kernTfV(lam, R, amp0);
+              for (let j = 0; j < NS; j++) {
+                at(1, j, "linkrate", { s: j === h ? 1 : 0 });
+                at(1, j, "slottempo", { slot: j, s: 1 });
+                if (!active.includes(j)) { at(2, j, "stop", {}); at(2, j, "lensobj", { obj: "void" }); at(2, j, "setguide", { on: false }); at(2, j, "setpot", { patch: { ...CLR38 } }); }
+              }
+              for (const j of active) {
+                at(2, j, "lensobj", { obj: (j === 0 || j === h) ? "blob" : "void" });
+                at(2, j, "start", {});
+                at(2, j, "setgamma", { slot: j, gamma: j === h ? -U_p2 : 0 });
+                at(2, j, "setisat", { slot: j, ...(j === h ? { isat: 1000 } : { clear: true }) });
+              }
+              for (const j of active) {
+                at(d0, j, "itemclr", { kind: "glass" }); at(d0, j, "unpin", {}); at(d0, j, "setshift", { sx: 0, sy: 0, r: 0, z: 1 });
+                at(d0, j, "setlin", { lin: j === h ? 0 : 1 }); at(d0, j, "guidepref", { ho: "abrupt", gain: "0", pcf: 0 });
+                if (j === h) {
+                  at(d0, j, "setguide", { on: true, shape: "kern", ord: 0, clip: true, R, V0: V_eff });
+                  at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], rot: [0, omRot, -1] } });
+                } else {
+                  at(d0, j, "setguide", { on: false });
+                  if (j === 0) at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], hbeam: [0, 14, 10, k + d0, 1000, 7.5, 0, 0, 1, 4, 0.5] } });
+                  else if (j === 1) at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], dk: [1.0], lv: [4.0] } });
+                  else at(d0, j, "setpot", { patch: { ...CLR38, fm: [1, -1], dk: [1.0] } });
+                }
+                at(d0, j, "start", {});
+              }
+              _disApply(d0 + 1, [h], ns);
+              at(d0 + 2, h, "swirl", { prad: { dr: 0.5, kappa: 0, v: tfV, vorts: [[1, c0 - hV, c0, vCore], [1, c0 + hV, c0, vCore]] } });
+              at(d0 + 3, 0, "bath", { D: 0, gd: 0.08, seed: 1, sl: 1 << h, rp: null });
+              at(d0 + 36, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+              at(d0 + 36, h, "setpot", { patch: { rot: null } });
+              at(d0 + 4, 0, "coupler", { to: 1, kappa: 1.0, ph: 0, on: true, directed: true, op: { frft: 0.5 } });
+              at(d0 + 4, 1, "coupler", { to: h, kappa: 10.0, ph: 0, on: true, op: { xk: 1.0, xb: 0.0005 } });
+              at(d0 + 4, 1, "coupler", { to: 2, kappa: 1.0, ph: 0, on: true, directed: true, op: { frft: 0.5 } });
+            }
+          }
+          else if (n === 20 || n === 21 || (n >= 23 && n <= 28)) {
+            const quad = n >= 23, slots = quad ? [...new Set([0, ...ab, h])] : [...new Set([...ab, h])];
+            for (const j of slots) { at(1, j, "lensobj", { obj: "blob" }); at(1, j, "start", {}); at(1, j, "setpot", { patch: { stir: null, rot: null, fp: null, fq: null, rel: null, rm: null, lk: null, gm: null, nlc: null, drag: null, hut: null } }); at(1, j, "setguide", { on: false }); at(30, j, "stop", {}); }
+            const qmode = n === 23 ? "exchange" : n === 24 ? "x-gate" : n === 25 ? "seq" : n === 26 ? "magnus" : n === 27 ? "magnus-bowl" : n === 28 ? "tdhfb" : null;
+            const d0 = n === 27 ? Math.min(8, q.mjD | 0 || 8) : n === 26 ? (q.mjD | 0 || 10) : n === 28 ? Math.min(8, q.mjD | 0 || 6) : (quad ? Math.max(12, q.mjD | 0 || 16) : (q.mjD | 0 || 12));
+            const fluidFlag = (n === 26 || n === 27 || (n !== 28 && (q.fmC | 0))) ? 1 : 0;
+            at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(30, h, "setpot", { patch: { mj: quad ? [d0, +q.mjDr || 0.9, 0.8, Math.max(1, q.mjN | 0), Math.max(200, q.mjT | 0), k + 32, qmode, fluidFlag, Math.round(Math.max(0, Math.min(0.3, +q.mjNs || 0)) * 100) / 100] : [d0, +q.mjDr || 0.9, 0.8, n === 21 ? Math.max(1, q.mjN | 0) : 0, Math.max(200, q.mjT | 0), k + 32] } }); } }
         const byD = new Map(); for (const [d, x] of S) { if (!byD.has(d)) byD.set(d, []); byD.get(d).push(x); } for (const [d, steps] of byD) ctx.send("register", "seqAdd", { d, steps, tag: "act" + n });
         if (qn === q) return st; const qs = { ...(st.quant || {}) }; for (const k2 of ["bcOn", "bcN", "pdOn", "hmOn", "pcC"]) if (qn[k2] !== undefined && qn[k2] !== q[k2]) qs[k2] = qn[k2]; return { ...st, quant: qs }; },   /* (only the act's own bookkeeping written back — the defaults stay defaults) */
       setQuant: (st, p) => { const q = { ...(st.quant || {}) }, put = (k, lo, hi, r) => { if (p[k] !== undefined) { const v = +p[k]; if (Number.isFinite(v)) q[k] = Math.round(Math.max(lo, Math.min(hi, v)) * r) / r; } };
-        put("d", 4, 40, 0.5); put("m", 2, 16, 0.5); put("ph", 0, 6.2832, 1e4); put("eps", 0, 1, 1e3); put("seed", 1, 999999, 1); put("K", 1, 4000, 1); put("T", 8, 8000, 1); put("nq", 1, 1e5, 10); put("dU", 0, 1, 1e5); put("M", 2, 400, 1); put("sx", 2, 256, 1); put("kp", 0, 3.1416, 1e4); put("sw", 0.5, 16, 100); put("st2", -1, 1, 1); put("U", -20, 20, 1e3); put("uw", 0.25, 8, 100); put("sep", 0, 1, 1); put("qq", 0, 15, 1); put("gt", 0, 65535, 1); put("eB", 2, 20, 2); put("en", 0, 1, 1); put("eQ", 3, 40, 1); put("eD", 0, 4, 1); put("eF", 0, GEN_N - 1, 1); put("eT", 0, 1, 1); put("eK", 0, 10000, 1); put("eE", 0, 2, 1e4); put("eR", 0.1, 4, 1e4); put("eY", 0, 1, 1); put("eG", 0, 4, 1e4); put("eV", 0.05, 5, 1e4); put("eN", 0, 3, 1); put("eS", 0, 1, 1); put("eL", 0, 1, 1); put("eA", -0.05, 2, 100); put("eFk", 0, 1, 100); put("eBk", 0, 1, 100); put("dqT", 0, 90, 1); put("dqD", 1, 4, 1); put("dqL", 4, 16, 1); put("dqC", 0, 1, 1); put("dqCs", 0, 1e6, 1); put("dqSo", 0, 1, 1); put("dqSa", -90, 90, 1); put("dqOn", 0, 1, 1); put("dqN", 0, 9, 1); put("pdOn", 0, 1, 1); put("pdN", 0, 9, 1); put("pdQ", 0, 20, 100); put("pdW", 1, 8, 10); put("hmOn", 0, 1, 1); put("hmN", 0, 9, 1); put("hmD", 0, 32, 1); put("hmQ", 0, 2, 100); put("pcC", 0, 1, 1); put("pcCs", 0, 1e6, 1); if (p.pcCsInc && +q.pcC > 0) q.pcCs = ((q.pcCs | 0) + 1) % 1000000;   /* (a clear counted HERE: the act cannot know the count at its future beat) */ put("bcOn", 0, 1e6, 1); put("bcN", 0, 80, 1); put("bcU", 0, 64, 100); put("bcV", 0.5, 12, 100); put("bcR", 4, 60, 1); put("bcH", -4, 2, 100); put("bcC", -5, 0, 100); put("bcQ", 10, 20000, 1); put("bcF", 1, 2000, 1); put("bcS", 0, 64, 1); put("bcGd", 0.005, 0.5, 1000); put("bcSd", 1, 9999, 1); put("bcTr", 0, 2, 1); put("bcNq", 3, 8, 100); put("bcL", -3, 3, 1); put("bcOff", 0, 0.9, 100); put("bcLz", 0, 1e6, 1); put("bcLk", 0.002, 0.3, 1000); put("bcBf", -2, 2, 1000); put("lbL", 0, 20, 1); put("bcFk", -32, 32, 1); put("bcFw", 0, 4, 1e4); put("bcFa", 0, 1, 1e3); put("bcNl", 0, 4, 1e4); put("bcNs", 1, 24, 100); put("bcNt", 0, 2000, 100); put("bcRt", 0, 4000, 1); put("bcPv", 0, 20, 100); put("bcNm", 0, 2000, 1); put("bcRw", -0.3, 0.3, 1e4); put("bcRg", 0, 1, 1e4); put("bcGg", 0, 10, 1e4); put("bcDn", 0, 1e6, 1); put("bcDp", 1, 10000, 1); put("bcDf", 0.5, 20, 100); put("bcGb", 0.001, 100, 1e4); put("bcGk", 0, 1, 1e5); put("mjD", 4, 16, 1); put("mjDr", 0.1, 1.5, 100); put("mjN", 0, 4, 1); put("mjT", 200, 40000, 1);   /* ⚛F ⑳ ㉑ the Majoranas: d, Δ₀/μ, turns, the braid's beats */   /* ⚛ ㊷ k₀ steps · ㊶ Ω_d (rad/τ), a · ㊸ U_nl, σ */ put("lbP", -1, 1e5, 1e4); put("lbQ", -1, 1e5, 1e4);   /* 🧪 the labs: which, and its two parameters (module note at _LABS) */ put("bcMx", 0, 1, 1); put("bcLm", 0, 24, 1); put("bcLd", -40, 40, 100); put("bcLg", 0, 0.2, 1000); put("bcLt", 0, 400, 1); put("bcMu", -8, 8, 1000); put("bcGc", 0, 1, 1); put("bcIp", 0, 6.2832, 1000); put("bcIk", 0, 2, 1); put("bcIf", 0, 1e6, 1); put("bcIb", 0, 1e9, 1); put("bcCw", 0, 20, 100); put("bcCd", -2, 2, 1e4); put("bcCt", 4, 400, 1); put("bcCk", 0, 1e6, 1); put("bcCn", 0, 16, 1); put("bcCg", -2, 2, 100); put("bcCa", 0.05, 2, 100); put("bcCb", 0, 1, 1); put("bcCz", 0.5, 5, 10); put("bcCs", 0, 2, 1); put("bcTm", 0, 2, 1); put("bcRp", 0, 4, 1); put("frAuto", 0, 1, 1); put("bcCc", 0, 1e6, 1); put("bcCv", 0, 1e6, 1); put("bcCx", 0, 1e6, 1); put("bcSv", 0, 10, 100); put("bcSb", 0, 1, 1); put("bcW1", -3, 3, 1); put("bcW2", -3, 3, 1); put("bcMg", 0, 3, 1); put("bcSr", 0.1, 0.9, 100); put("bcSs", 0, 4, 100); put("bcRo", -0.3, 0.3, 1000); put("bcRe", 0, 0.3, 100); put("fmOn", 0, 1e6, 1); put("fmA", 0, 14, 1); put("fmN", 2, 200, 1); put("fmEb", -2, 1, 100); put("fmT", 0, 0.6, 1000); put("fmR", 8, 48, 1); put("fmV", 0.2, 8, 100); put("fmB", 0, 1e9, 1); put("fmS", 0, 7, 1); put("fmH", 0, 1e6, 1); put("fmHB", 0, 1e9, 1); put("fmQ", -0.5, 0.5, 1000); put("fmX", 1, 40, 10); put("fmU", 0, 20, 100); put("fmP", 0, 1, 1); put("fmI", 0, 1, 1); put("fmTh", 0, 0.01, 1e5); put("fmC", 0, 1, 1); put("fmE", 0, 1, 1); put("fmK", 0, 14, 1); put("fmPk", 0, 2, 100); put("fmPw", 2, 16, 2); put("fmPx", 0, 30, 1); if (typeof p.qct === "string") q.qct = p.qct.slice(0, 2000); if (typeof p.fmLH === "string") q.fmLH = p.fmLH.slice(-6000); if (typeof p.fmVX === "string") q.fmVX = p.fmVX.slice(-1500);   /* (⚛F the live BdG's parameter HISTORY "B:N:Eb:T|…" — a joiner replays it) */
+        put("d", 4, 40, 0.5); put("m", 2, 16, 0.5); put("ph", 0, 6.2832, 1e4); put("eps", 0, 1, 1e3); put("seed", 1, 999999, 1); put("K", 1, 4000, 1); put("T", 8, 8000, 1); put("nq", 1, 1e5, 10); put("dU", 0, 1, 1e5); put("M", 2, 400, 1); put("sx", 2, 256, 1); put("kp", 0, 3.1416, 1e4); put("sw", 0.5, 16, 100); put("st2", -1, 1, 1); put("U", -20, 20, 1e3); put("uw", 0.25, 8, 100); put("sep", 0, 1, 1); put("qq", 0, 15, 1); put("gt", 0, 65535, 1); put("eB", 2, 20, 2); put("en", 0, 1, 1); put("eQ", 3, 40, 1); put("eD", 0, 4, 1); put("eF", 0, GEN_N - 1, 1); put("eT", 0, 1, 1); put("eK", 0, 10000, 1); put("eE", 0, 2, 1e4); put("eR", 0.1, 4, 1e4); put("eY", 0, 1, 1); put("eG", 0, 4, 1e4); put("eV", 0.05, 5, 1e4); put("eN", 0, 3, 1); put("eS", 0, 1, 1); put("eL", 0, 1, 1); put("eA", -0.05, 2, 100); put("eFk", 0, 1, 100); put("eBk", 0, 1, 100); put("dqT", 0, 90, 1); put("dqD", 1, 4, 1); put("dqL", 4, 16, 1); put("dqC", 0, 1, 1); put("dqCs", 0, 1e6, 1); put("dqSo", 0, 1, 1); put("dqSa", -90, 90, 1); put("dqOn", 0, 1, 1); put("dqN", 0, 9, 1); put("pdOn", 0, 1, 1); put("pdN", 0, 9, 1); put("pdQ", 0, 20, 100); put("pdW", 1, 8, 10); put("hmOn", 0, 1, 1); put("hmN", 0, 9, 1); put("hmD", 0, 32, 1); put("hmQ", 0, 2, 100); put("pcC", 0, 1, 1); put("pcCs", 0, 1e6, 1); if (p.pcCsInc && +q.pcC > 0) q.pcCs = ((q.pcCs | 0) + 1) % 1000000;   /* (a clear counted HERE: the act cannot know the count at its future beat) */ put("bcOn", 0, 1e6, 1); put("bcN", 0, 80, 1); put("bcU", 0, 64, 100); put("bcV", 0.5, 12, 100); put("bcR", 4, 60, 1); put("bcH", -4, 2, 100); put("bcC", -5, 0, 100); put("bcQ", 10, 20000, 1); put("bcF", 1, 2000, 1); put("bcS", 0, 64, 1); put("bcGd", 0.005, 0.5, 1000); put("bcSd", 1, 9999, 1); put("bcTr", 0, 2, 1); put("bcNq", 3, 8, 100); put("bcL", -3, 3, 1); put("bcOff", 0, 0.9, 100); put("bcLz", 0, 1e6, 1); put("bcLk", 0.002, 0.3, 1000); put("bcBf", -2, 2, 1000); put("lbL", 0, 20, 1); put("bcFk", -32, 32, 1); put("bcFw", 0, 4, 1e4); put("bcFa", 0, 1, 1e3); put("bcNl", 0, 4, 1e4); put("bcNs", 1, 24, 100); put("bcNt", 0, 2000, 100); put("bcRt", 0, 4000, 1); put("bcPv", 0, 20, 100); put("bcNm", 0, 2000, 1); put("bcRw", -0.3, 0.3, 1e4); put("bcRg", 0, 1, 1e4); put("bcGg", 0, 10, 1e4); put("bcDn", 0, 1e6, 1); put("bcDp", 1, 10000, 1); put("bcDf", 0.5, 20, 100); put("bcGb", 0.001, 100, 1e4); put("bcGk", 0, 1, 1e5); put("mjD", 4, 16, 1); put("mjDr", 0.1, 1.5, 100); put("mjN", 0, 6, 1); put("mjT", 200, 40000, 1); put("mjNs", 0, 0.3, 100);   /* ⚛F ⑳ ㉑ ㉓–㊱ the Majoranas: d, Δ₀/μ, turns (㉛/㊱: 0–5; ㉝: 0–6 incl Ramsey Y; ㉚/㉜/㉞: 0=γd 0 / ≥1=co-rot bath; ㉟: 0–4 holo), the braid's beats, disorder/noise */   /* ⚛ ㊷ k₀ steps · ㊶ Ω_d (rad/τ), a · ㊸ U_nl, σ */ put("lbP", -1, 1e5, 1e4); put("lbQ", -1, 1e5, 1e4);   /* 🧪 the labs: which, and its two parameters (module note at _LABS) */ put("bcMx", 0, 1, 1); put("bcLm", 0, 24, 1); put("bcLd", -40, 40, 100); put("bcLg", 0, 0.2, 1000); put("bcLt", 0, 400, 1); put("bcMu", -8, 8, 1000); put("bcGc", 0, 1, 1); put("bcIp", 0, 6.2832, 1000); put("bcIk", 0, 2, 1); put("bcIf", 0, 1e6, 1); put("bcIb", 0, 1e9, 1); put("bcCw", 0, 20, 100); put("bcCd", -2, 2, 1e4); put("bcCt", 4, 400, 1); put("bcCk", 0, 1e6, 1); put("bcCn", 0, 16, 1); put("bcCg", -2, 2, 100); put("bcCa", 0.05, 2, 100); put("bcCb", 0, 1, 1); put("bcCz", 0.5, 5, 10); put("bcCs", 0, 2, 1); put("bcTm", 0, 2, 1); put("bcRp", 0, 4, 1); put("frAuto", 0, 1, 1); put("bcCc", 0, 1e6, 1); put("bcCv", 0, 1e6, 1); put("bcCx", 0, 1e6, 1); put("bcSv", 0, 10, 100); put("bcSb", 0, 1, 1); put("bcW1", -3, 3, 1); put("bcW2", -3, 3, 1); put("bcMg", 0, 3, 1); put("bcSr", 0.1, 0.9, 100); put("bcSs", 0, 4, 100); put("bcRo", -0.3, 0.3, 1000); put("bcRe", 0, 0.3, 100); put("fmOn", 0, 1e6, 1); put("fmA", 0, 14, 1); put("fmN", 2, 200, 1); put("fmEb", -2, 1, 100); put("fmT", 0, 0.6, 1000); put("fmR", 8, 48, 1); put("fmV", 0.2, 8, 100); put("fmB", 0, 1e9, 1); put("fmS", 0, 7, 1); put("fmH", 0, 1e6, 1); put("fmHB", 0, 1e9, 1); put("fmQ", -0.5, 0.5, 1000); put("fmX", 1, 40, 10); put("fmU", 0, 20, 100); put("fmP", 0, 1, 1); put("fmI", 0, 1, 1); put("fmTh", 0, 0.01, 1e5); put("fmC", 0, 1, 1); put("fmE", 0, 1, 1); put("fmK", 0, 14, 1); put("fmPk", 0, 2, 100); put("fmPw", 2, 16, 2); put("fmPx", 0, 30, 1); if (typeof p.qct === "string") q.qct = p.qct.slice(0, 2000); if (typeof p.fmLH === "string") q.fmLH = q.fmLH.slice(-6000); if (typeof p.fmVX === "string") q.fmVX = q.fmVX.slice(-1500);   /* (⚛F the live BdG's parameter HISTORY "B:N:Eb:T|…" — a joiner replays it) */
         return JSON.stringify(q) === JSON.stringify(st.quant || {}) ? st : { ...st, quant: q }; },
       setOwnClock: (st, p) => { const i = p.slot | 0; if (i < 0 || i >= NS || i === SOURCE) return st; const a = (st.ownClk || []).filter((x) => x !== i); if (p.on) a.push(i); a.sort((x, y) => x - y); return { ...st, ownClk: a.length ? a : null }; },   // ⧗ a slot keeping its OWN proper time under homog (the same medium — W's cascade law — at its own tempo and age): a link layer
       setSlotTempo: (st, p) => { const t = (st.tempos || TEMPO0).slice(), i = p.slot | 0; if (i < 0 || i >= NS) return st;
@@ -7971,14 +8921,15 @@ function makeWorldProgram() {
           if (!L) { L = p.mIds.map((j, m) => { const X = _legT(p.mCh[m].re, p.mCh[m].im, j | 0, +1, k, undefined, kT); return { re: Float64Array.from(X.re), im: Float64Array.from(X.im) }; }); _cueMLegs.set(key, L); }
           return L; };
         const _mpOf = (b) => (cueM && Array.isArray(b.mp) && _sameIds(b.mp.map((m) => m.slot), _obj)) ? b.mp : null;
-        const _qpR = st.qpair || st.qsheafPair; const usePair = _qpR && _qpR.includes(p.slot) && p.qbRe;   /* (the register pair or the sheaf body) */
+        const _qpR = st.qpair || (st.qsheafPair?.length === 2 ? st.qsheafPair : null); const usePair = _qpR && _qpR.includes(p.slot) && p.qbRe;   /* (the register pair or 2-slot sheaf body) */
         const cueLegB = usePair ? _legT(p.qbRe, p.qbIm, p.slot, +1, _T) : null;   // partner cue → plate space
         const cueA = { re: Float64Array.from(cueLeg.re), im: Float64Array.from(cueLeg.im) };
         const cueB = cueLegB ? { re: Float64Array.from(cueLegB.re), im: Float64Array.from(cueLegB.im) } : null;
-        // ℍ⊗𝔻 CONTENT-ADDRESS (dqcorr): when a dqpair is active AND the recall carried the 4-channel cue (p.dq4),
+        // ℍ⊗𝔻 CONTENT-ADDRESS (dqcorr): when a dqpair (or 4-slot dqsheaf) is active AND the recall carried the 4-channel cue (p.dq4),
         //   lift all four to plate space → the cue POSE. Score each 4-channel plate by dqcorr (rotation + spin +
         //   translation). Only plates that stored a dq4 are pose-scored; the rest fall to qcorr/single-channel.
-        const useDq = st.dqpair && st.dqpair.includes(p.slot) && p.dq4 && p.dq4.every && p.dq4.every(Boolean);
+        const _dqpR = st.dqpair || (st.qsheafPair?.length === 4 ? st.qsheafPair : null);
+        const useDq = _dqpR && _dqpR.includes(p.slot) && p.dq4 && p.dq4.every && p.dq4.every(Boolean);
         const cueDq = useDq ? (() => { const L = p.dq4.map((c) => _legT(c.re, c.im, p.slot, +1, _T)); return { rA: { re: Float64Array.from(L[0].re), im: Float64Array.from(L[0].im) }, rB: { re: Float64Array.from(L[1].re), im: Float64Array.from(L[1].im) }, dA: { re: Float64Array.from(L[2].re), im: Float64Array.from(L[2].im) }, dB: { re: Float64Array.from(L[3].re), im: Float64Array.from(L[3].im) } }; })() : null;
         let best = 0, bc = -Infinity, bestVec = null, bestTrans = null, bestShift = null;   // bestVec = spin mismatch; bestTrans = dq translation mismatch (scalar); bestShift = recallx offset [dx,dy]
         if (_pick >= 0) { best = _pick; bc = 1; }   // ⟲ the named moment wins by name
@@ -8556,10 +9507,16 @@ function makeRenderer(core) {
     //   quaternion — the two ℂ slots visibly become ONE spinor. u1=0 (qrate 0) → identity → today's field, unchanged.
     // read a slot's field for the qView — the CPU field (readField) OR, if turbo (field on the GPU), the texture.
     //   The texture read is DISPLAY-ONLY (a demo; not in any hash), so the one-frame readback stall is acceptable.
+    //   ⚛F Majorana living-field cursor: while pot.mj drives held (stopped) slots directly on GPU/CPU, st.step and _tbStep[j]
+    //   stand still, so _mjLive tracks their monotonic virtual cursor and register beat for ◐holo views, locks, spectral and time filters.
+    const _mjLive = { active: false, quad: false, wroteB: -1, startB: 0, cur: new Int32Array(NS), lastB: new Int32Array(NS) };
+    const _mjSlotOn = (j) => _mjLive.active && _mjLive.wroteB >= 0 && (j === _BEC.slot || j === 1 || j === 2 || (_mjLive.quad && j === 0));
+    const _liveCur = (j) => _mjSlotOn(j) ? _mjLive.cur[j] : (_tbStep[j] | 0);
+    const _liveStep = (j) => _mjSlotOn(j) ? (_mjLive.wroteB | 0) : (world.getNodeState("slot_" + j)?.step | 0);
     const _qReadAny = (j) => {
       const st = world.getNodeState("slot_" + j); if (!st) return null;
       const isTurbo = st.turbo && st.abstract && (st.abstractMode ?? "living") === "living";
-      if (isTurbo && _gpu && _gpu.readEyePsi && _tbStep[j] >= 0) {
+      if (isTurbo && _gpu && _gpu.readEyePsi && _liveCur(j) >= 0) {
         try { _gpu.selectEyeSlot(j); const flat = _gpu.readEyePsi(); _gpu.selectEyeSlot(null);
           const re = new Float64Array(N), im = new Float64Array(N); for (let c = 0; c < N; c++) { re[c] = flat[c * 2]; im[c] = flat[c * 2 + 1]; } return { re, im };
         } catch (e) { return null; }
@@ -8572,13 +9529,13 @@ function makeRenderer(core) {
     //   stall; the caller computes at THAT cursor. CPU slots and the first call: the synchronous read. Views only — nothing replicated reads it.
     const _qViewRd = new Map();
     const _qReadView = (j) => { const st = world.getNodeState("slot_" + j); if (!st) return null;
-      const isTurbo = st.turbo && st.abstract && (st.abstractMode ?? "living") === "living";
-      if (!(isTurbo && _gpu && _gpu.readEyePsiStart && _tbStep[j] >= 0)) { _qViewRd.delete(j); const F = _qReadAny(j); return F ? { re: F.re, im: F.im, cur: _tbStep[j], ver: "s" + (st.step | 0) + ":" + _tbStep[j] } : null; }
+      const isTurbo = st.turbo && st.abstract && (st.abstractMode ?? "living") === "living", curNow = _liveCur(j);
+      if (!(isTurbo && _gpu && _gpu.readEyePsiStart && curNow >= 0)) { _qViewRd.delete(j); const F = _qReadAny(j); return F ? { re: F.re, im: F.im, cur: curNow, ver: "s" + _liveStep(j) + ":" + curNow } : null; }
       let v = _qViewRd.get(j); if (!v) { v = { h: null, cur: -1, last: null, ver: 0 }; _qViewRd.set(j, v); }
       if (v.h) { let ok = false; try { ok = _gpu.readEyePsiReady(v.h); } catch (e) { ok = true; }
         if (ok) { try { const fl = _gpu.readEyePsiFinish(v.h), re = new Float64Array(N), im = new Float64Array(N); for (let c = 0; c < N; c++) { re[c] = fl[c * 2]; im[c] = fl[c * 2 + 1]; } v.last = { re, im, cur: v.cur }; v.ver++; } catch (e) {} v.h = null; } }
-      if (!v.h) { try { _gpu.selectEyeSlot(j); v.h = _gpu.readEyePsiStart(); v.cur = _tbStep[j]; _gpu.selectEyeSlot(null); } catch (e) { v.h = null; } }
-      if (!v.last) { const F = _qReadAny(j); if (!F) return null; v.last = { re: F.re, im: F.im, cur: _tbStep[j] }; v.ver++; }
+      if (!v.h) { try { _gpu.selectEyeSlot(j); v.h = _gpu.readEyePsiStart(); v.cur = curNow; _gpu.selectEyeSlot(null); } catch (e) { v.h = null; } }
+      if (!v.last) { const F = _qReadAny(j); if (!F) return null; v.last = { re: F.re, im: F.im, cur: curNow }; v.ver++; }
       return { ...v.last, ver: "a" + v.ver }; };
     //   _qReadViewChain(j, E, cfg, tag) — _qReadView THROUGH the eye's plate chain ON THE GPU (2026-11-05): the slot's field copied to a scratch
     //   eye, the chain run there (_hvRun — a ⟲ cavity's fold one round trip per read, as the CPU's), to its spectrum, read by a fence: the CPU's
@@ -8586,12 +9543,13 @@ function makeRenderer(core) {
     //   not: the CPU lock-in needs the chained light). null: not portable / not turbo / nothing landed yet. Views only.
     const _qChRd = new Map();
     const _qReadViewChain = (j, E, cfg, tag) => { const st = world.getNodeState("slot_" + j); if (!st || !E || !cfg) return null;
-      if (!(st.turbo && st.abstract && (st.abstractMode ?? "living") === "living" && _gpu?.readEyePsiStart && _gpu.viewCopy && _tbStep[j] >= 0)) return null;
+      const curNow = _liveCur(j);
+      if (!(st.turbo && st.abstract && (st.abstractMode ?? "living") === "living" && _gpu?.readEyePsiStart && _gpu.viewCopy && curNow >= 0)) return null;
       const ops = _hvRingOps(j, st, st.step | 0, cfg); if (!_hvLensOK(E, ops)) return null;
       const id = "hmc" + j; let v = _qChRd.get(j); if (!v) { v = { h: null, cur: -1, last: null, ver: 0 }; _qChRd.set(j, v); }
       if (v.h) { let ok = false; try { ok = _gpu.readEyePsiReady(v.h); } catch (e) { ok = true; }
         if (ok) { try { const fl = _gpu.readEyePsiFinish(v.h), re = new Float64Array(N), im = new Float64Array(N); for (let c = 0; c < N; c++) { re[c] = fl[c * 2]; im[c] = fl[c * 2 + 1]; } v.last = { re, im, cur: v.cur, k: true }; v.ver++; } catch (e) {} v.h = null; } }
-      if (!v.h) { try { if (_gpu.viewCopy(j, id)) { if (_hvRun(E, ops, "x", tag) === "x") _gpu.fftEye(false); v.h = _gpu.readEyePsiStart(); v.cur = _tbStep[j]; _gpu.commitEyeSlot(id); } } catch (e) { v.h = null; } _gpu.selectEyeSlot(null); }
+      if (!v.h) { try { if (_gpu.viewCopy(j, id)) { if (_hvRun(E, ops, "x", tag) === "x") _gpu.fftEye(false); v.h = _gpu.readEyePsiStart(); v.cur = curNow; _gpu.commitEyeSlot(id); } } catch (e) { v.h = null; } _gpu.selectEyeSlot(null); }
       return v.last ? { ...v.last, ver: "c" + v.ver } : null; };   // (a chain change keeps the last read until the new one lands — one or two frames)
     // (the display-only _qView was replaced by the FIELD-LEVEL qedge, _qStepFields below — the pair's fields
     //  themselves rotate now, so the display is the normal path.)
@@ -9683,12 +10641,12 @@ function makeRenderer(core) {
         //   (meaningful: the slots share the grid's coordinates) sampled over ms with its spread and |overlap|, and around the first three slots the
         //   WINDING χ = (Δ_01 + Δ_12 + Δ_20)/2π (0: the uniform supermode; ±1: a chiral 120° one). Peer-local readbacks.
         couple: (a, b, k = 0.5, ph = 0) => { const ia = _sidx(a), ib = _sidx(b); if (ia < 0 || ib < 0 || ia === ib) return "bad slots"; inj(ia, "coupler", { to: ib, kappa: +k, ph: +ph, on: +k !== 0 }); return `⇄ ${SLOTS[ia]}–${SLOTS[ib]} κ ${k} φ ${(+ph).toFixed(3)}`; },
-        cgraph: () => { const E = _cgEdges(world.getNodeState("register")), Dd = _cgDir(world.getNodeState("register")), EU = [...E, ...Dd.map((d) => ({ a: d.from, b: d.to }))], V = [...new Set(EU.flatMap((e) => [e.a, e.b]))].sort((x, y) => x - y), comps = []; const seen = new Set(); for (const v of V) { if (seen.has(v)) continue; const c = _cgComp(EU, v); c.forEach((x) => seen.add(x)); comps.push(c.map((x) => SLOTS[x])); }
-          const rg = world.getNodeState("register"), plans = comps.map((c) => { const ids = c.map((n) => SLOTS.indexOf(n)), Ec = E.filter((e) => ids.includes(e.a) && ids.includes(e.b)), Dc = Dd.filter((d) => ids.includes(d.from) && ids.includes(d.to)), P = _cgPlan(ids, Ec, Dc, true);   /* each component's step + its loops' OPERATOR holonomy (the oriented sum of each kind's parameter around the loop) */
-            const oh = P.acc ? Ec.filter((e) => e.op || true).map((e) => { const d = Object.fromEntries(_OPK.map((q) => [q, +((P.acc.get(e.a)?.[q] ?? 0) - (P.acc.get(e.b)?.[q] ?? 0) - (+e.op?.[q] || 0)).toFixed(6)])); return Object.values(d).some((v) => Math.abs(v) > 1e-9) ? { closing: SLOTS[e.a] + "–" + SLOTS[e.b], holonomy: d } : null; }).filter(Boolean) : [];
-            const _fm = _cgForm(rg), _dm = (d) => _opDom(d.op)[0] || "x", chain = Dc.some((d) => Dc.some((d2) => d2.from === d.to)) || (_fm === "lap" && Dc.some((d) => Dc.some((d2) => d2 !== d && d2.to === d.to && _dm(d2) !== _dm(d)))), _mvR = rg?.cgraph?.metric, kOnly = ![...Ec, ...Dc].some((e) => +e.op?.mx || +e.op?.my || +e.op?.lens || +e.op?.frft || +e.op?.xtau) && !P.nonCommuting && !P.split, frame = _mvR === false ? "plain (metric off)" : (kOnly || _mvR === true) ? "the medium's metric (exact: conserves the medium's own invariant)" : "plain (auto: masks / F^a would cost two more FFT pairs per slot)"; const integrator = _cgStep(rg) === "leap" ? (Ec.length && Ec.every((e) => !_opDom(e.op).length || (_opDom(e.op).length === 1 && _opDom(e.op)[0] === "x")) ? "leap — the medium's own leapfrog on (Re ψ, Im ψ) per cell (Störmer–Verlet for H's real part, exact rotations for its antisymmetric part, in the spanning-tree gauge), m = " + _cgLeapSub(ids.length, Ec.map((e) => ({ a: ids.indexOf(e.a), b: ids.indexOf(e.b), k: e.k })), _cgDiag(ids, Ec, [], _fm), _dtOfBeatR(ids[0], world.getNodeState("slot_" + ids[0]), (world.getNodeState("slot_" + ids[0])?.step | 0) + 1)) + " sub-step(s)" : "exp — spectral edges (Fourier–Mukai / F^a) keep the exact exponential in their own domain (leap integrates couplings that live in cells)") : "exp — the exact exponential over the slots";
-            const _lpOn = integrator.startsWith("leap"); return { component: c, frame: _lpOn ? "cells (Re ψ, Im ψ) — the medium's own leapfrog form (its modified energy conserved)" : frame, integrator, ...(Dc.some((d) => +d.op?.taui) ? { lossArrows: Dc.filter((d) => +d.op?.taui).map((d) => SLOTS[d.from] + " → " + SLOTS[d.to] + " τ − i·" + d.op.taui + " (contracting: a loss)") } : {}), ...(Dc.length ? { arrows: Dc.length, arrowsStep: _lpOn ? "per-target passes after the leap (exact per target)" : P.kind === "pointwise" && !P.split ? "joint pointwise (exact)" : Dc.some((d) => new Set([...Dc.filter((x) => x.to === d.to).map((x) => x.from), d.to]).size > 4) ? "per-target passes — a target with > 3 sources in one domain is SKIPPED (the GPU step takes ≤ 4 slots)" : chain ? "per-target passes — a FIRST-ORDER split (an arrow's target is another's source, or two domains' arrows share a target)" : "per-target passes (exact: the passes commute)" } : {}), step: _lpOn ? "leap per cell (all slots in one pass, no mesh)" : P.kind === "pointwise" ? "pointwise exact (" + ({ x: "cells", k: "Fourier modes", hg: "the native oscillator's modes" })[P.dom] + ")" : P.kind === "gauge" ? (P.nonCommuting ? "tree gauge — NOT exact (a loop mixes non-commuting domains)" : "gauge around the mesh (exact)") : "exact mesh", ...(oh.length ? { operatorHolonomy: oh } : {}), ...(Ec.length ? { cohomology: (() => { try { const s0 = world.getNodeState("slot_" + ids[0]), S0 = (s0?.step | 0) + 1; const xm = ids.filter((j) => { const sj = world.getNodeState("slot_" + j); return !((sj?.linMode | 0) === 1 && !sj?.guide && !sj?.pot && !sj?.fieldTilt); }).map((j) => SLOTS[j]); return { ..._cgCohR(ids, Ec, ids[0], s0, S0, _dtOfBeatR(ids[0], s0, S0)), dynamics: _fm === "lap" ? "H⁰ does not evolve (form lap)" : "H⁰ rotates by the degree (form hop)", factors: !xm.length ? "the whole dynamics (free medium: every member's own step is diagonal in the domain — MEASURED K₃ τ 10: the gap = the lowest normal mode's shift to ≤ 3e-4 rad/tu)" : (Ec.some((e) => e.op) ? "the COUPLING only — " + xm.join(", ") + " carry x-dependent structure (a written well / Kerr / pin) that mixes the domain's points: the per-point cohomology describes the coupler, not the light (MEASURED: the living guided K₃ does not follow it)" : "the coupling's normal modes are exact only for identical members' own dynamics") };   /* (does the sheaf factor the light's dynamics, or the coupling only?) */ } catch (x) { return "cohomology: " + x; } })() } : {}) }; }), mf = plans.map((p, k) => { const ids = comps[k].map((n) => SLOTS.indexOf(n)), Ec = E.filter((e) => ids.includes(e.a) && ids.includes(e.b)); return Ec.some((e) => e.op) ? _cgGauge(ids, Ec).bad : []; }).flat();
-          return { ...(rg?.cgraph?.l?.length ? { links: rg.cgraph.l.map((x) => ({ edge: SLOTS[x.a] + "–" + SLOTS[x.b], layers: x.via.map((v) => SLOTS[v]), [x.density ? "density" : "tempo"]: x.s, k: x.k, note: x.density ? "the edge's stalk: empty free-linear layers, the medium step × s (a denser layer)" : "the edge's stalk: empty free-linear layers of the same medium on their OWN proper time (tempo s): the step and the aging at s — P relative to the members over the dwell" })) } : {}), form: _cgForm(rg) === "lap" ? "lap — the medium's own (with the degree term: a global section does not evolve)" : "hop — coupled-mode (declared: no degree term)", ...(rg?.cgraph?.fref ? { frefCycle: rg.cgraph.fref } : {}), edges: E.map((e) => ({ a: SLOTS[e.a], b: SLOTS[e.b], k: e.k, ph: e.ph, ...(e.op ? { op: e.op } : {}) })), components: comps, loops: _cgHol(E, _cgForm(rg)).map((h) => ({ closing: SLOTS[h.a] + "–" + SLOTS[h.b], flux: h.flux, frustrated: h.frustrated })), groups: rg?.cgraph?.g || {}, superEdges: rg?.cgraph?.s || [], steps: plans, ...(mf.length ? { nonCommuting: mf.map((x) => x + " (a loop mixing x-, k- and oscillator-diagonal operators: its holonomy is diagonal in none — the tree's gauge applied, NOT exact)") } : {}) }; },
+        cgraph: () => { const rg = world.getNodeState("register"), E = _cgEdges(rg), Dd = _cgDir(rg), { cp: Ecp, pc: Epc } = _cgPartitionEdges(E), EU = [...E, ...Dd.map((d) => ({ a: d.from, b: d.to }))], V = [...new Set(EU.flatMap((e) => [e.a, e.b, ..._cgLensSlots(e)]))].sort((x, y) => x - y), comps = []; const seen = new Set(); for (const v of V) { if (seen.has(v)) continue; const c = _cgComp(EU, v); c.forEach((x) => seen.add(x)); comps.push(c.map((x) => SLOTS[x])); }
+          const plans = comps.map((c) => { const ids = c.map((n) => SLOTS.indexOf(n)), { cp: Ec, pc: Ep } = _cgPartitionEdges(E, ids), Dc = Dd.filter((d) => ids.includes(d.from) && ids.includes(d.to)), EcIds = Ec.length ? [...new Set(Ec.flatMap((e) => [e.a, e.b]))].sort((x, y) => x - y) : ids, P = _cgPlan(EcIds, Ec, Dc, true);   /* each component's step + its loops' OPERATOR holonomy (linear Hermitian edges Ec; pairing/nonlinear edges Ep reported separately) */
+            const oh = P.acc ? Ec.map((e) => { const d = Object.fromEntries(_OPK.map((q) => [q, +((P.acc.get(e.a)?.[q] ?? 0) - (P.acc.get(e.b)?.[q] ?? 0) - (+e.op?.[q] || 0)).toFixed(6)])); return Object.values(d).some((v) => Math.abs(v) > 1e-9) ? { closing: SLOTS[e.a] + "–" + SLOTS[e.b], holonomy: d } : null; }).filter(Boolean) : [];
+            const _fm = _cgForm(rg), _dm = (d) => _opDom(d.op)[0] || "x", chain = Dc.some((d) => Dc.some((d2) => d2.from === d.to)) || (_fm === "lap" && Dc.some((d) => Dc.some((d2) => d2 !== d && d2.to === d.to && _dm(d2) !== _dm(d)))), _mvR = rg?.cgraph?.metric, kOnly = ![...Ec, ...Dc].some((e) => +e.op?.mx || +e.op?.my || +e.op?.lens || +e.op?.frft || +e.op?.xtau) && !P.nonCommuting && !P.split, frame = _mvR === false ? "plain (metric off)" : (kOnly || _mvR === true) ? "the medium's metric (exact: conserves the medium's own invariant)" : "plain (auto: masks / F^a would cost two more FFT pairs per slot)"; const integrator = _cgStep(rg) === "leap" ? (Ec.length && Ec.every((e) => !_opDom(e.op).length || (_opDom(e.op).length === 1 && _opDom(e.op)[0] === "x")) ? "leap — the medium's own leapfrog on (Re ψ, Im ψ) per cell (Störmer–Verlet for H's real part, exact rotations for its antisymmetric part, in the spanning-tree gauge), m = " + _cgLeapSub(EcIds.length, Ec.map((e) => ({ a: EcIds.indexOf(e.a), b: EcIds.indexOf(e.b), k: e.k })), _cgDiag(EcIds, Ec, [], _fm), _dtOfBeatR(EcIds[0], world.getNodeState("slot_" + EcIds[0]), (world.getNodeState("slot_" + EcIds[0])?.step | 0) + 1)) + " sub-step(s)" : !Ec.length && Ep.length ? "pairing — nonlinear / antilinear / field-driven pass(es) only (no linear coupler edges)" : "exp — spectral edges (Fourier–Mukai / F^a) keep the exact exponential in their own domain (leap integrates couplings that live in cells)") : (!Ec.length && Ep.length ? "pairing — nonlinear / antilinear / field-driven pass(es) only (no linear coupler edges)" : "exp — the exact exponential over the slots");
+            const _lpOn = integrator.startsWith("leap"); return { component: c, frame: _lpOn ? "cells (Re ψ, Im ψ) — the medium's own leapfrog form (its modified energy conserved)" : frame, integrator, ...(Ep.length ? { pairingEdges: Ep.map((e) => ({ a: SLOTS[e.a], b: SLOTS[e.b], kind: _cgPairingKind(e), k: e.k, ph: e.ph, ...(_cgLensSlots(e).length ? { lens: _cgLensSlots(e).map((L) => SLOTS[L]) } : {}) })) } : {}), ...(Dc.some((d) => +d.op?.taui) ? { lossArrows: Dc.filter((d) => +d.op?.taui).map((d) => SLOTS[d.from] + " → " + SLOTS[d.to] + " τ − i·" + d.op.taui + " (contracting: a loss)") } : {}), ...(Dc.length ? { arrows: Dc.length, arrowsStep: _lpOn ? "per-target passes after the leap (exact per target)" : P.kind === "pointwise" && !P.split ? "joint pointwise (exact)" : Dc.some((d) => new Set([...Dc.filter((x) => x.to === d.to).map((x) => x.from), d.to]).size > 4) ? "per-target passes — a target with > 3 sources in one domain is SKIPPED (the GPU step takes ≤ 4 slots)" : chain ? "per-target passes — a FIRST-ORDER split (an arrow's target is another's source, or two domains' arrows share a target)" : "per-target passes (exact: the passes commute)" } : {}), step: !Ec.length && Ep.length ? "pairing pass(es) (" + [...new Set(Ep.map(_cgPairingKind))].join(", ") + ")" : _lpOn ? "leap per cell (all slots in one pass, no mesh)" : P.kind === "pointwise" ? "pointwise exact (" + ({ x: "cells", k: "Fourier modes", hg: "the native oscillator's modes" })[P.dom] + ")" : P.kind === "gauge" ? (P.nonCommuting ? "tree gauge — NOT exact (a loop mixes non-commuting domains)" : "gauge around the mesh (exact)") : "exact mesh", ...(oh.length ? { operatorHolonomy: oh } : {}), ...(Ec.length ? { cohomology: (() => { try { const s0 = world.getNodeState("slot_" + EcIds[0]), S0 = (s0?.step | 0) + 1; const xm = EcIds.filter((j) => { const sj = world.getNodeState("slot_" + j); return !((sj?.linMode | 0) === 1 && !sj?.guide && !sj?.pot && !sj?.fieldTilt); }).map((j) => SLOTS[j]); return { ..._cgCohR(EcIds, Ec, EcIds[0], s0, S0, _dtOfBeatR(EcIds[0], s0, S0)), dynamics: _fm === "lap" ? "H⁰ does not evolve (form lap)" : "H⁰ rotates by the degree (form hop)", factors: !xm.length ? "the whole dynamics (free medium: every member's own step is diagonal in the domain — MEASURED K₃ τ 10: the gap = the lowest normal mode's shift to ≤ 3e-4 rad/tu)" : (Ec.some((e) => e.op) ? "the COUPLING only — " + xm.join(", ") + " carry x-dependent structure (a written well / Kerr / pin) that mixes the domain's points: the per-point cohomology describes the coupler, not the light (MEASURED: the living guided K₃ does not follow it)" : "the coupling's normal modes are exact only for identical members' own dynamics") };   /* (does the sheaf factor the light's dynamics, or the coupling only?) */ } catch (x) { return "cohomology: " + x; } })() } : {}) }; }), mf = plans.map((p, k) => { const ids = comps[k].map((n) => SLOTS.indexOf(n)), Ec = _cgPartitionEdges(E, ids).cp, EcIds = Ec.length ? [...new Set(Ec.flatMap((e) => [e.a, e.b]))].sort((x, y) => x - y) : ids; return Ec.some((e) => e.op) ? _cgGauge(EcIds, Ec).bad : []; }).flat();
+          return { ...(rg?.cgraph?.l?.length ? { links: rg.cgraph.l.map((x) => ({ edge: SLOTS[x.a] + "–" + SLOTS[x.b], layers: x.via.map((v) => SLOTS[v]), [x.density ? "density" : "tempo"]: x.s, k: x.k, note: x.density ? "the edge's stalk: empty free-linear layers, the medium step × s (a denser layer)" : "the edge's stalk: empty free-linear layers of the same medium on their OWN proper time (tempo s): the step and the aging at s — P relative to the members over the dwell" })) } : {}), form: _cgForm(rg) === "lap" ? "lap — the medium's own (with the degree term: a global section does not evolve)" : "hop — coupled-mode (declared: no degree term)", ...(rg?.cgraph?.fref ? { frefCycle: rg.cgraph.fref } : {}), edges: E.map((e) => ({ a: SLOTS[e.a], b: SLOTS[e.b], k: e.k, ph: e.ph, ...(e.op ? { op: e.op } : {}), ...(_cgPairingKind(e) ? { pairing: _cgPairingKind(e) } : {}) })), ...(Epc.length ? { pairingEdges: Epc.map((e) => ({ a: SLOTS[e.a], b: SLOTS[e.b], kind: _cgPairingKind(e), k: e.k, ph: e.ph, ...(_cgLensSlots(e).length ? { lens: _cgLensSlots(e).map((L) => SLOTS[L]) } : {}) })) } : {}), components: comps, loops: _cgHol(Ecp, _cgForm(rg)).map((h) => ({ closing: SLOTS[h.a] + "–" + SLOTS[h.b], flux: h.flux, frustrated: h.frustrated })), groups: rg?.cgraph?.g || {}, superEdges: rg?.cgraph?.s || [], steps: plans, ...(mf.length ? { nonCommuting: mf.map((x) => x + " (a loop mixing x-, k- and oscillator-diagonal operators: its holonomy is diagonal in none — the tree's gauge applied, NOT exact)") } : {}) }; },
         //   cgSelfTest(kind) — TWO EXACT METHODS MUST AGREE (peer-local, scratch GPU slots — the live slots untouched): random fields in three scratch slots,
         //   one coupling step on a CONSISTENT triangle (its operators cancel around the loop) by the GAUGE path (M† · mesh · M) and by the POINTWISE
         //   exponential of the operator's own domain; returns their max difference relative to the field (kind: "x" masks, "k" Fourier–Mukai P(τ),
@@ -10058,6 +11016,10 @@ function makeRenderer(core) {
           const S = Math.max(1, st.step | 0), dt = _dtOfBeatR(i, st, S); _cgOmTexR(i, st, S, dt); const E = Float64Array.from(_cgOmM.f, (v) => -v), kF0 = o.kF ?? 0.8, mF = kF0 * G / (2 * Math.PI), m0 = Math.floor(mF), tt = mF - m0, mu = o.mu ?? (E[m0] * (1 - tt) + E[m0 + 1] * tt), D0 = o.D0 ?? 0.6 * mu, W = o.W ?? 3 * D0;
           const Gs = o.Gs || (G % 32 === 0 ? 32 : G % 16 === 0 ? 16 : null), r = _ferMajBraid({ E, Gm: G, Gs, mu, D0, d: o.d ?? (Gs >= 32 ? 12 : 8), W, Wd: W, T: o.T ?? 1200, dt: o.dt ?? 0.25, turns: o.turns ?? 1, nA: o.nA ?? 64 });   /* (ε₀(φ) has the band's 90° period: 64 angles, 16 a period — 16 gave 0.2–0.6 rad of interpolation error) */
           return { ...r, mu: +mu.toFixed(5), D0: +D0.toFixed(5), Gs: r.Gs ?? Gs, ms: +(performance.now() - t0).toFixed(0) }; },
+        exchangeLab: (o = {}) => { const i = _sidx(o.slot ?? 3), st = world.getNodeState("slot_" + i); if (i < 0 || !st || !_gpu?.makePhaseTex) return null; const t0 = performance.now();   /* (DEBUG LAB, peer-local: 4-MAJORANA SAME-SIGN EXCHANGE & QUBIT GATE — two dipoles (4 cores) on the Gs torus: mode "exchange" swaps two +1 vortices γ₁ → ±γ₂, γ₂ → ∓γ₁ (S gate); "x-gate" loops v₂ around a₁ (Pauli-X bit flip); "double" → Z; "seq" → S then X) */
+          const S = Math.max(1, st.step | 0), dt = _dtOfBeatR(i, st, S); _cgOmTexR(i, st, S, dt); const E = Float64Array.from(_cgOmM.f, (v) => -v), kF0 = o.kF ?? 0.8, mF = kF0 * G / (2 * Math.PI), m0 = Math.floor(mF), tt = mF - m0, mu = o.mu ?? (E[m0] * (1 - tt) + E[m0 + 1] * tt), D0 = o.D0 ?? 0.6 * mu, W = o.W ?? 3 * D0;
+          const Gs = o.Gs || (G % 32 === 0 ? 32 : G % 16 === 0 ? 16 : null), r = _ferMajEx({ E, Gm: G, Gs, mu, D0, d: o.d ?? (o.mode === "magnus" ? 10 : (Gs >> 1)), W, Wd: W, mode: o.mode ?? "exchange", nEx: o.nEx ?? 1, gates: o.gates ?? null, T: o.T ?? (o.mode === "magnus" ? 900 : 600), dt: o.dt ?? 0.4, fluid: o.mode === "magnus" || !!o.fluid, backReact: o.backReact, gFb: o.gFb, gGap: o.gGap, fluidScale: o.fluidScale, gamma: o.gamma, alpha: o.alpha, disorder: o.disorder ?? 0, noise: o.noise ?? 0, seed: o.seed ?? 1337 });
+          return { ...r, mu: +mu.toFixed(5), D0: +D0.toFixed(5), ms: +(performance.now() - t0).toFixed(0) }; },
         majLab: (o = {}) => { const i = _sidx(o.slot ?? 3), st = world.getNodeState("slot_" + i); if (i < 0 || !st || !_gpu?.makePhaseTex) return null; const t0 = performance.now();   /* (DEBUG LAB, peer-local: MAJORANA ZERO MODES — spinless fermions on THIS slot's band at this beat (ε(k) = −Ω(k), the step's own per-mode table: whatever the IFS genome, d_s, kernel, G and dt make it), paired in the odd channel the band defines, Δ(k) = Δ₀·∇ε/v_F (p+ip), a vortex–antivortex dipole SEEDED in Δ(x); per separation d: the lowest levels (±ε₀ the two Majoranas' hybridisation, then the cores' minigap), where γ_a, γ_b sit, the uniform gap's Chern number; s-wave and μ below the band's bottom beside it — fermi-bdg.js majoranaDipole) */
           const S = Math.max(1, st.step | 0), dt = _dtOfBeatR(i, st, S); _cgOmTexR(i, st, S, dt); const E = Float64Array.from(_cgOmM.f, (v) => -v), kF0 = o.kF ?? 0.8, mF = kF0 * G / (2 * Math.PI), m0 = Math.floor(mF), tt = mF - m0, mu = o.mu ?? (E[m0] * (1 - tt) + E[m0 + 1] * tt), D0 = o.D0 ?? (o.D0r ?? 0.6) * mu, W = o.W ?? 3 * D0;
           const run = (wave, d, m) => { const r = _ferMajDip({ E, Gm: G, Gs: o.Gs || null, mu: m, D0, d, wave, W, Wd: o.full ? null : W, img: !!o.img, chern: o.chern !== false && d === 0 && wave === "p" }); return { img: r.img, wave, d, mu: +m.toFixed(4), M: r.M, levels: r.levels.slice(0, 4).map((x) => +x.toExponential(3)), gammaA: r.gammaA && [+r.gammaA.core1.toFixed(3), +r.gammaA.core2.toFixed(3)], gammaB: r.gammaB && [+r.gammaB.core1.toFixed(3), +r.gammaB.core2.toFixed(3)], chern: r.chern, xi: +r.xi.toFixed(3), vF: +r.vF.toFixed(4), kF: r.kF && +r.kF.toFixed(4), Gs: r.Gs }; };
@@ -10677,10 +11639,11 @@ function makeRenderer(core) {
         //   [[u₀, −ū₁], [u₁, ū₀]] on (ψ_a, ψ_b) — IS an edge of the coupling graph plus a level on each member: H = (ω/2)·[[−n_z, −n_y − i·n_x], [−n_y + i·n_x, n_z]],
         //   so κ = (ω/2)·|n_xy| with the edge's phase from (n_x, n_y), the levels ±(ω/2)·n_z; ω = the per-beat angle 2π·rate over the beat's proper time. The two
         //   slots a ⊕ body (one density, one eye); no quaternion register, no axis/angle state — the rotation is the graph's (and in PROPER time)
-        qsheaf: (a = 0, b = 1, rate = 0.02, on = true, axis = [1, 0, 0], sgn = [1, 1, 1]) => { const ia = Math.min(_sidx(a), _sidx(b)), ib = Math.max(_sidx(a), _sidx(b)); if (ia < 0 || ia === ib) return "bad slots";
-          if (!on) { inj(ia, "coupler", { to: ib, kappa: 0, on: false }); for (const j of [ia, ib]) inj(j, "setpot", { patch: { lv: null } }); _bodyOff(ia, ib, true); if (world.getNodeState("register")?.qsheafPair) inj(0, "qsheaf", { on: false }); return "ℍ sheaf body off"; }
-          const st = world.getNodeState("slot_" + ia), sub = _tbSub() || 1, dtb = (_dtMeanR(st, Math.max(1, st?.step | 0)) || 0.1) * sub, L = Math.hypot(...axis) || 1, [nx, ny, nz] = axis.map((v) => v / L), w = 2 * Math.PI * (+rate || 0) / dtb, kap = +(0.5 * w * Math.hypot(nx, ny) * sgn[0]).toFixed(8), ph = Math.atan2(-nx * sgn[1], -ny), lz = +(0.5 * w * nz * sgn[2]).toFixed(8);
-          _bodyOn(ia, ib); { const P0 = world.getNodeState("register")?.qsheafPair; if (!P0 || P0[0] !== ia || P0[1] !== ib) inj(0, "qsheaf", { on: true, a: ia, b: ib }); } if (kap) inj(ia, "coupler", { to: ib, kappa: kap, ph, on: true }); else inj(ia, "coupler", { to: ib, kappa: 0, on: false }); inj(ia, "setpot", { patch: { lv: lz ? [lz] : null } }); inj(ib, "setpot", { patch: { lv: lz ? [-lz] : null } });
+        qsheaf: (a = 0, b = 1, rate = 0.02, on = true, axis = [1, 0, 0], sgn = [1, 1, 1], skipReg = false) => { const ia = Math.min(_sidx(a), _sidx(b)), ib = Math.max(_sidx(a), _sidx(b)); if (ia < 0 || ia === ib) return "bad slots";
+          if (!on) { inj(ia, "coupler", { to: ib, kappa: 0, on: false }); for (const j of [ia, ib]) inj(j, "setpot", { patch: { lv: null } }); _bodyOff(ia, ib, true); if (!skipReg && world.getNodeState("register")?.qsheafPair) inj(0, "qsheaf", { on: false }); return "ℍ sheaf body off"; }
+          const st = world.getNodeState("slot_" + ia), sub = _tbSub() || 1, dtb = (_dtMeanR(st, Math.max(1, st?.step | 0)) || 0.1) * sub;
+          const { axis: [nx, ny, nz], w, kap, ph, lz } = _qsheafParams(rate, dtb, axis, sgn);
+          _bodyOn(ia, ib); if (!skipReg) { const P0 = world.getNodeState("register")?.qsheafPair; if (!P0 || P0.length !== 2 || P0[0] !== ia || P0[1] !== ib) inj(0, "qsheaf", { on: true, a: ia, b: ib }); } if (kap) inj(ia, "coupler", { to: ib, kappa: kap, ph, on: true }); else inj(ia, "coupler", { to: ib, kappa: 0, on: false }); inj(ia, "setpot", { patch: { lv: lz ? [lz] : null } }); inj(ib, "setpot", { patch: { lv: lz ? [-lz] : null } });
           return `ℍ ${SLOTS[ia]} ⊕ ${SLOTS[ib]} as a sheaf body: the edge κ ${kap} φ ${ph.toFixed(4)}, the levels ±${lz} (ω ${w.toFixed(5)} a unit time, axis ${[nx, ny, nz].map((v) => v.toFixed(3))})`; },
         //   ℍ⊗𝔻 AS A SHEAF (2026-11-19): the register's ψ̂·Û = (ψ_r·u_r, ψ_r·u_d + ψ_d·u_r): the rotation pair turns by the right action (qsheaf's edge), the
         //   translation pair by the SAME edge, and the translation pair ALSO receives the rotation pair through u_d — whose generator for a screw of pitch h is
@@ -10694,13 +11657,15 @@ function makeRenderer(core) {
         //   cancelled by the opposite level
         dqsheaf: (ids = [0, 1, 2, 3], rate = 0.02, on = true, axis = [1, 0, 0], pitch = 0.3, cjA = false, tAxis = null) => { const [ra, rb, da, db] = ids.map((x) => _sidx(x)); if ([ra, rb, da, db].some((x) => x < 0)) return "bad slots";
           const arrows = [[rb, da], [ra, db], [ra, da], [rb, db]];
-          if (!on) { window.ahc.qsheaf(ra, rb, 0, false); window.ahc.qsheaf(da, db, 0, false); for (const [f, t] of arrows) inj(f, "coupler", { to: t, kappa: 0, on: false, directed: true }); return "ℍ⊗𝔻 sheaf off"; }
-          const st = world.getNodeState("slot_" + ra), sub = _tbSub() || 1, dtb = (_dtMeanR(st, Math.max(1, st?.step | 0)) || 0.1) * sub, L = Math.hypot(...axis) || 1, [nx, ny, nz] = axis.map((v) => v / L), w = 2 * Math.PI * (+rate || 0) / dtb, h = +pitch || 0;
-          window.ahc.qsheaf(ra, rb, rate, true, axis); window.ahc.qsheaf(da, db, rate, true, axis);
-          const TL = tAxis ? Math.hypot(...tAxis) || 1 : 1, [mx, my, mz] = tAxis ? tAxis.map((v) => v / TL) : [nx, ny, nz];   /* (the translation's axis: the rotation's own — the documented screw — unless given) */ const H = { [rb + ">" + da]: [-my * 0.5 * w * h, -mx * 0.5 * w * h], [ra + ">" + db]: [-my * 0.5 * w * h, mx * 0.5 * w * h], [ra + ">" + da]: [-mz * 0.5 * w * h, 0], [rb + ">" + db]: [mz * 0.5 * w * h, 0] };   /* (H_{d←r} = h·H_r: re, im) */
-          for (const [f, t] of arrows) { const [re, im] = H[f + ">" + t], k = Math.hypot(re, im); if (k > 1e-12) inj(f, "coupler", { to: t, kappa: +k.toFixed(8), ph: Math.atan2(cjA ? -im : im, re), on: true, directed: true }); else inj(f, "coupler", { to: t, kappa: 0, on: false, directed: true }); }
-          if (_cgForm(world.getNodeState("register")) === "lap") { const inK = { [da]: 0, [db]: 0 }; for (const [f, t] of arrows) { const [re, im] = H[f + ">" + t], k = Math.hypot(re, im); if (k > 1e-12) inK[t] += +k.toFixed(8); } const lz0 = 0.5 * w * nz; for (const [j, sg] of [[da, 1], [db, -1]]) { const lv = +(sg * lz0 - inK[j]).toFixed(8); inj(j, "setpot", { patch: { lv: lv ? [lv] : null } }); } }   /* (the medium's "lap" form gives an arrow's target the degree −κ: not part of the dual product, ε² = 0 couples one way and nothing else — cancelled by the opposite level) */
-          return `ℍ⊗𝔻 ${[ra, rb, da, db].map((j) => SLOTS[j]).join(", ")} as a sheaf: the rotation edges on both pairs, the arrows r → d (pitch ${h})`; },
+          if (!on) { window.ahc.qsheaf(ra, rb, 0, false, axis, [1, 1, 1], true); window.ahc.qsheaf(da, db, 0, false, axis, [1, 1, 1], true); for (const [f, t] of arrows) inj(f, "coupler", { to: t, kappa: 0, on: false, directed: true }); if (world.getNodeState("register")?.qsheafPair) inj(0, "qsheaf", { on: false }); return "ℍ⊗𝔻 sheaf off"; }
+          const st = world.getNodeState("slot_" + ra), sub = _tbSub() || 1, dtb = (_dtMeanR(st, Math.max(1, st?.step | 0)) || 0.1) * sub;
+          const form = _cgForm(world.getNodeState("register"));
+          const spec = _dqsheafParams([ra, rb, da, db], rate, dtb, axis, pitch, cjA, tAxis, form);
+          window.ahc.qsheaf(ra, rb, rate, true, axis, [1, 1, 1], true); window.ahc.qsheaf(da, db, rate, true, axis, [1, 1, 1], true);
+          inj(0, "qsheaf", { on: true, a: ra, b: rb, ids: [ra, rb, da, db] });
+          for (const a of spec.arrows) inj(a.from, "coupler", { to: a.to, kappa: a.kappa, ph: a.ph, on: a.on, directed: true });
+          if (form === "lap") { for (const j of [da, db]) { const lv = spec.dualLevels[j]; inj(j, "setpot", { patch: { lv: lv ? [lv] : null } }); } }
+          return `ℍ⊗𝔻 ${[ra, rb, da, db].map((j) => SLOTS[j]).join(", ")} as a sheaf: the rotation edges on both pairs, the arrows r → d (pitch ${spec.pitch})`; },
         qedge: (a = 0, b = 1, rate = 0.02, on = true) => { const ia = _sidx(a), ib = _sidx(b); if (ia < 0 || ib < 0 || ia === ib) return "bad slots"; inj(0, "qedge", { on: !!on, a: ia, b: ib, rate: +rate || 0 }); return `ℍ ${SLOTS[ia]} + ${SLOTS[ib]}·j ${on ? "on, rate " + rate : "off"} — with coupling-graph edges at its members it is a BODY of their group (the pair in the sheaf)`; },   // ℍ the quaternion pair, from the console (a replicated verb)
         kick: (slot = SOURCE, mx = 4, my = 0) => { const i = _sidx(slot); if (i < 0) return "bad slot"; inj(i, "kick", { mx: +mx || 0, my: +my || 0 });
           return `[KICK] ${SLOTS[i]} ← e^{iκ·x}, κ = (${(2 * Math.PI * mx / G).toFixed(3)}, ${(2 * Math.PI * my / G).toFixed(3)}) rad/cell`; },
@@ -11704,6 +12669,8 @@ function makeRenderer(core) {
     //   its texture seeds from descSeed at descStep0=step → pulseTarget≈0, no replay/freeze. descSeed is
     //   joiner-LOCAL (only in its restored state), never hashed, never in the register — pure display seed.
     //   Connected peers untouched (only the joiner's snapshot is written).
+    const _f32ToB64 = (f32) => { const u8 = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength); let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, Math.min(i + 0x8000, u8.length))); return btoa(s); };
+    const _b64ToF32 = (b64) => { const s = atob(b64), u8 = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i); return new Float32Array(u8.buffer); };
     const _installSnapHook = () => { const app = world?.ps?.app; if (!app) return;
       //   ── STORED MOMENTS SHIP AS MOMENTS (2026-09-29). A bank plate cut from its kept source (w0Exact) is +T leg(w0, T, kT), an exact,
       //   deterministic function of fields the snapshot carries anyway — so the snapshot drops it and the joiner rebuilds it in
@@ -11727,6 +12694,23 @@ function makeRenderer(core) {
             if (worldSnap[sk]) worldSnap[sk] = { ...worldSnap[sk], pclkSeed: { key: _pclk.key, n: _pclk.n, lastB: _pclk.mlast, c: _pclk.clicks.map((k) => [k.a, k.y, k.b]) } }; } } catch (e) { console.warn("[⚛] pair seed failed", e); }
         try { if (_bec.key && _gpu?.readEyePsiFinish) { for (const [B, r] of [..._bec.rd].sort((x, y) => x[0] - y[0])) _becLand(B, r); _bec.rd.clear(); const sk = "slot_" + _BEC.slot;   /* ⚛ the condensate's window shipped (the same pattern: exact doubles — the joiner's next N₀/N is the leader's) */
             if (worldSnap[sk]) worldSnap[sk] = { ...worldSnap[sk], becSeed: { key: _bec.key, lastB: _bec.mlast, smp: _bec.smp.map((r) => [r.B, r.n, r.nd, Array.from(r.c), r.z || null]), geo: _bec.geo || null, rel: _bec.rel || null, ser: _bec.ser.slice(-1500), nk: _bec.nk ? Array.from(_bec.nk) : null, dav: _bec.dav ? Array.from(_bec.dav) : null, wg: _bec.wg ? Array.from(_bec.wg) : null, nS: _bec.nS | 0, phi0: _bec.phi0 ? Array.from(_bec.phi0) : null, lam: _bec.lam ?? null, runs: _bec.runs } }; } } catch (e) { console.warn("[⚛] condensate seed failed", e); }
+        try { if (_mj.key && _mj.L) { const sk = "slot_" + _BEC.slot;
+            if (_mj.tdhfb) {
+              if (_mj.gpuTdhfb && _mj.B > _mj.syncB && _gpu?.tdhfbReadDiag) {
+                const dg = _gpu.tdhfbReadDiag();
+                if (dg) _mj.L.syncExternal({ ...dg, dTau: _mj.gpuTauAcc, dSteps: _mj.gpuStepAcc });
+                _mj.syncB = _mj.B; _mj.gpuTauAcc = 0; _mj.gpuStepAcc = 0;
+              }
+              const seaFlat = _mj.gpuTdhfb && _gpu?.tdhfbReadSea ? _gpu.tdhfbReadSea(_mj.L.S.kIdx) : (_mj.L.packSeaFlat ? _mj.L.packSeaFlat() : null);
+              if (seaFlat && worldSnap[sk]) {
+                worldSnap[sk] = { ...worldSnap[sk], mjSeed: { key: _mj.key, tdhfb: true, B: _mj.B, M: _mj.L.M, t: _mj.L.t, steps: _mj.L.steps, eTot0: _mj.L.eTot0, gapRms0: _mj.L.gapRms0, theta: _mj.L.theta, thetaPrev: _mj.L.thetaPrev, halfTurns: _mj.L.halfTurns | 0, v1: _mj.L.v1.slice(), v2: _mj.L.v2.slice(), dispGain: _mj.dispGain || null, seaB64: _f32ToB64(seaFlat) } };
+              }
+            } else {
+              if (_mj.gpuMode && _mj.B > _mj.syncB && _mj.flushSync) _mj.flushSync();
+              const snapB = _mj.gpuMode ? (_mj.syncB >= 0 ? _mj.syncB : _mj.B) : _mj.B;   /* ⚛F ⑳–㉗ Majorana state (including living P2 fluid & free-orbit tracker) shipped at exact live beat for instant lockstep join */
+              if (worldSnap[sk]) worldSnap[sk] = { ...worldSnap[sk], mjSeed: { key: _mj.key, B: snapB, t: _mj.L.t, steps: _mj.L.steps, dispGain: _mj.dispGain || null, ...(_mj.quad ? { u: _mj.L.u, uFrame: _mj.L.uFrame, holNext: _mj.L.holNext, dynInt0: _mj.L.dynInt0, dynInt1: _mj.L.dynInt1, eps0Cur: _mj.L.eps0Cur, eps1Cur: _mj.L.eps1Cur, maxEps1: _mj.L.maxEps1, Aframe: _mj.L.Aframe.map((r) => r.slice()), Udyn: _mj.L.Udyn.map((r) => r.slice()), Gframe: _mj.L.Gframe.map(([a, b]) => [Array.from(a), Array.from(b)]), ...(_mj.L.fluid ? { flPr: Array.from(_mj.L.fluid.pr), flPi: Array.from(_mj.L.fluid.pi), flPhi: _mj.L.fluidPhi, flRng: _mj.L.fluid.getRng() } : {}), ...(_mj.L.isFree ? { mV1: _mj.L.magnusV1.slice(), mV2: _mj.L.magnusV2.slice(), mTh: _mj.L.magnusTheta, mThP: _mj.L.magnusThetaPrev, mDone: !!_mj.L.magnusDone, mTurns: _mj.L.magnusHalfTurns | 0 } : {}) } : { phi: _mj.L.phi }), V: _mj.L.V.map(([a, b]) => [Array.from(a), Array.from(b)]), Wv: _mj.L.Wv.map(([a, b]) => [Array.from(a), Array.from(b)]) } };
+            }
+          } } catch (e) { console.warn("[⚛F] majorana seed failed", e); }
         if (!_gpu || !_gpu.readEyePsi || !_gpu.selectEyeSlot) return;
         //   IN-FLIGHT STREAM READS ARE WORLD STATE (finding_snapshot_outbox_inflight): a report still being read back when the
         //   snapshot is taken would reach this peer's world but never the joiner's → tiles applied on one side only. Force them
@@ -12500,32 +13484,36 @@ function makeRenderer(core) {
         ...(x.pm ? { pm: x.pm.slice() } : {}), ...(x.cz ? { cz: x.cz.map((a) => a.slice()) } : {}), ...(x.cg ? { cg: x.cg.slice() } : {}), ...(x.cgn ? { cgn: x.cgn.slice() } : {}), ...(x.ln ? { ln: x.ln.map((L) => L.map((v) => v.slice())) } : {}), ...(x.th ? { th: x.th.slice() } : {}), ...(x.zr ? { zr: x.zr.slice() } : {}) } : null); if (Array.isArray(sb.lens) && sb.lens.length) _band.lens = sb.lens.slice(); }   // (+ ♪ corr's derived state: pm, cz, cg, cgn, ln, th, zr)
       else _band.st = Array.from({ length: NS }, () => null);
       _band.restored = { has: !!sb, c: sb && sb.st ? sb.st.map((x) => x ? x.c : null) : null }; };
-    const _bandGate = (i, st, cur) => { _bandAdopt(); if (!_gpu || !_gpu.probeBandsSec || cur < 0 || (typeof window !== "undefined" && window.AHC_NOBANDS)) return null;   // AHC_NOBANDS: diagnostic off-switch
+    const _bandGate = (i, st, cur, kOverride = null) => { _bandAdopt(); if (!_gpu || !_gpu.probeBandsSec || cur < 0 || (typeof window !== "undefined" && window.AHC_NOBANDS)) return null;   // AHC_NOBANDS: diagnostic off-switch
       const A = _liveReg()?.audio; if (!A || (A.mode ?? "holo") === "scan") return null;
-      const sub = _tbSub(), S = (st.descStep0 ?? 0) + Math.floor((Math.max(1, cur) - 1) / sub) + 1;
+      const sub = _tbSub(), S = kOverride != null ? (st.step | 0) : ((st.descStep0 ?? 0) + Math.floor((Math.max(1, cur) - 1) / sub) + 1);
       //   onAt is a REGISTER tick, so compare the register tick of this slot beat (_kOfBeatR — the same tick its vt is stamped with). It
       //   compared the SLOT'S beat S: a recalled or dilated slot counts beats behind the register, so its probes stayed off until its own
       //   count reached the switch-on tick — seconds or never — while the worklet held its last spectrum (damage inaudible until a re-toggle).
-      if (!(_kOfBeatH(st, S) >= (A.onAt ?? -1e9) ? !!A.on : !A.on)) return null;
+      if (!((kOverride != null ? (kOverride | 0) : _kOfBeatH(st, S)) >= (A.onAt ?? -1e9) ? !!A.on : !A.on)) return null;
       return _synVoiced(_synSlot()).includes(i) ? { sub, S } : null; };
     const _bandSeed = (i, st, cur) => { const g = _bandGate(i, st, cur); if (!g) return;
       const pose = _regPose(i, st, 0); try { _gpu.probeBandsSec("s" + i, cur, 1, SYN_H, 0, BAND_COLS, +pose.kx || 0, +pose.ky || 0, true, null, null, null, _eyeAtR(st, g.S)); } catch (e) {} };   // the EYE RING seeded too (its lag frame — else a joiner's first eye probe has no lag: Φ forked, measured 0.08)
     //   THE PROBE serves two derived states, each gated by replicated state only: the synth's integrals (_bandGate: sound on, a voiced
     //   slot) and ◐medium's native lock-in (_lockGate: the stamped ◐medium setup — with or without sound, every slot with a beam). A
     //   lock-only probe skips the band rows (ringOnly) and runs just the disk gather.
-    const _bandProbe = (i, st, cur) => {
+    const _bandProbe = (i, st, cur, kOverride = null) => {
       if (cur <= 0) return; _bandAdopt(); if (!_gpu || !_gpu.probeBandsSec || (typeof window !== "undefined" && window.AHC_NOBANDS)) return;
-      const g = _bandGate(i, st, cur), sub = _tbSub() || 1, S = (st.descStep0 ?? 0) + Math.floor((cur - 1) / sub) + 1, j = ((cur - 1) % sub) + 1;
-      const lg = _lockGate(i, st, S, cur, sub, j); if (!g && !lg) return;
+      const isOv = kOverride != null, g = _bandGate(i, st, cur, kOverride), sub = _tbSub() || 1;
+      const S = isOv ? (st.step | 0) : ((st.descStep0 ?? 0) + Math.floor((cur - 1) / sub) + 1), j = isOv ? sub : (((cur - 1) % sub) + 1);
+      const lg = _lockGate(i, st, S, cur, sub, j, kOverride); if (!g && !lg) return;
       if (_band.pend.length >= BAND_COLS) _bandFlush();
-      const k = _kOfBeatR(st, S), pose = _regPose(i, st, (S - 1 + j / sub) - (st.step | 0)), SL = cur >= 2 ? (st.descStep0 ?? 0) + Math.floor((cur - 2) / sub) + 1 : S;   // SL: the lag frame's beat
-      const rf = g ? _bandRefl(i, st, S, SL) : null, mir = g ? _bandMirPh(st, S, SL) : null, gat = lg ? { id: lg.D.id, M: lg.D.M, qs: lg.D.qs, b2x: lg.b2x, b2y: lg.b2y, direct: !!lg.field } : null;
-      const eyo = _eyeAtR(st, S);   // the EYE on the sound: the pitch paths (rows 0–2) and the amplitudes (row 3) read the field through it; the lock-in does not
+      const k = isOv ? (kOverride | 0) : _kOfBeatR(st, S), pose = _regPose(i, st, isOv ? 0 : ((S - 1 + j / sub) - (st.step | 0))), SL = isOv ? S : (cur >= 2 ? (st.descStep0 ?? 0) + Math.floor((cur - 2) / sub) + 1 : S);   // SL: the lag frame's beat
+      const rf = g ? _bandRefl(i, st, S, SL) : null, mir = g ? _bandMirPh(st, S, SL, kOverride) : null, gat = lg ? { id: lg.D.id, M: lg.D.M, qs: lg.D.qs, b2x: lg.b2x, b2y: lg.b2y, direct: !!lg.field } : null;
+      const eyo = _eyeAtR(st, S, kOverride);   // the EYE on the sound: the pitch paths (rows 0–2) and the amplitudes (row 3) read the field through it; the lock-in does not
       const _col = _band.pend.length; let hasLag = false; try { hasLag = _gpu.probeBandsSec("s" + i, cur, 1, SYN_H, _col, BAND_COLS, +pose.kx || 0, +pose.ky || 0, !g, rf, mir, gat, eyo); } catch (e) { return; }
       const _hv = world.getNodeState("register")?.holoLive?.view;   // the ◐ view AT THE PROBE (the frame is processed a frame or two later — see _bandPoll)
       const Ac = g ? _liveReg()?.audio : null, spc = Ac && ((Ac.cpitch || [])[i] || (Ac.cpitchPrev || [])[i]) ? (() => { const dt = _dtOfBeatR(i, st, S), op = _nhOp(_genOpOf(_genOpR, _opOfBeatR(i, st, S), st.fieldTilt, st.pot, _gtOfBeatR(st, S)), _nhOfE(_histAtR(st, S), st._dop?.nh), G, _nhMemoR);
         return { dt, g0: _modePhase(op.lam.re[0], op.lam.im ? (+op.lam.im[0] || 0) : 0, dt), em: _specEmW(i, st, S), well: st.guide ? _wellWx(i, st, S, dt) : null, wellg: st.guide ? _wellW(i, st, S, dt) : null }; })() : null;   // ◈ pitch: the ◈ frame of this beat — its proper dt and the zero mode's own turn (the carrier ◈ removes, = _spcRef); well: the structure's clock (✍ anchor — the eye's same pure function)
-      const _meta = { slot: i, cur, d0: st.descStep0 ?? 0, k, syn: !!g, lk: lg ? { ...lg, pkx: +pose.kx || 0, pky: +pose.ky || 0 } : null, refl: !!rf, mir: !!mir, eye: !!eyo, hv: !!_hv && _hv !== "field", vt: (k - 1) + j / sub, aph: _aphUsed[i], ang: _aphUsed[i] + (st.descPhi0 ?? 0), hasLag, sub, beatSec: REFLECTOR_MS * Math.max(1, world.getNodeState("register")?.tempo | 0) / 1000, spc }; _band.pend.push(_meta); if (_meta.lk && _lkGpuOn()) { try { _lockPrep(_meta, _col); } catch (e) { _meta.lkG = null; } } };   // (the GPU lock-in: at probe time, in probe order)
+      const _regOp = isOv ? world.getNodeState("register")?.ops?.[i] : null;
+      const _ang = isOv && _regOp && Number.isFinite(+_regOp.phase) ? +_regOp.phase : (_aphUsed[i] + (st.descPhi0 ?? 0));
+      const _aph = isOv ? (_ang - (st.descPhi0 ?? 0)) : _aphUsed[i];
+      const _meta = { slot: i, cur, d0: st.descStep0 ?? 0, k, syn: !!g, lk: lg ? { ...lg, pkx: +pose.kx || 0, pky: +pose.ky || 0 } : null, refl: !!rf, mir: !!mir, eye: !!eyo, hv: !!_hv && _hv !== "field", vt: (k - 1) + j / sub, aph: _aph, ang: _ang, hasLag, sub: isOv ? 1 : sub, beatSec: REFLECTOR_MS * Math.max(1, world.getNodeState("register")?.tempo | 0) / 1000, spc }; _band.pend.push(_meta); if (_meta.lk && _lkGpuOn()) { try { _lockPrep(_meta, _col); } catch (e) { _meta.lkG = null; } } };   // (the GPU lock-in: at probe time, in probe order)
     //   DIRECTION (2026-09-26): each shell in SYN_SEC = 4 angular sectors of its wavevector (right / up / left / down, display frame). Per
     //   (shell, sector): its own energy and its own MEASURED phase path — so the shell's partial is the coherent sum of four measured
     //   phasors: their relative drift (the spread of the shell's modes around the collective advance) is heard as the shell's own
@@ -12553,7 +13541,7 @@ function makeRenderer(core) {
     //   the stamped ◐medium setup at the probed beat S (see register.holoSnd): { rad, exp, lock, ch } or null
     const _sndKey = (key) => { const m = /^([mf])(\d+)e([\d.]+|S|D[\d.]+)(L(\d)?)?$/.exec(key || ""); return m ? { kind: m[1], rad: +m[2], exp: m[3] === "S" ? 1 : m[3][0] === "D" ? +m[3].slice(1) : +m[3], shut: m[3] === "S" ? "S" : m[3][0] === "D" ? "D" : false, lock: !!m[4], ch: m[5] !== undefined ? +m[5] : 2 } : null; };   // eS: the ⧗ shutter's frames · eD<exp>: its delay-line interferometer (see _lockStep)
     //   THE EAR's EYE OP at the probed beat S (register.holoEye, stamped like holoSnd): the table, or null
-    const _eyeAtR = (st, S) => { const h = world.getNodeState("register")?.holoEye; if (!h) return null; const k = _stampAt(h, _kOfBeatH(st, S));
+    const _eyeAtR = (st, S, kOverride = null) => { const h = world.getNodeState("register")?.holoEye; if (!h) return null; const k = _stampAt(h, kOverride != null ? (kOverride | 0) : _kOfBeatH(st, S));
       const m = /^(\d+):([\d.]+)\|([^|]*)\|(b?)$/.exec(k || ""); if (!m) return null;
       const bins = m[4] ? _beamBinsOf(st, S) : null, mk = k + "#" + (bins ? bins.map((b) => b.join(",")).join(";") : ""), hit = _earMemo.get(mk); if (hit !== undefined) return hit;   // MEMO: this runs per probe (every sub-step of every slot) — compile once per (stamp, beam bins)
       const items = m[3] ? m[3].split(",").map((x) => { const [a, b, c] = x.split(":"), o = { m: +a, v: +b }; if (c) for (const q of c.split("/")) { const r = /^([a-z]+)(-?[0-9.]+)$/.exec(q); if (r) o[r[1]] = +r[2]; } return o; }) : [];   // (+ an IFS facet item's strip: fa/th/sx/sy/vc)
@@ -12562,7 +13550,7 @@ function makeRenderer(core) {
     //   a stamp's key at register tick k (see the holoLiveSet stamp: beat-named history, the newest change at or before k)
     const _stampAt = (h, k) => { if (!h) return ""; if (Array.isArray(h.hist) && h.hist.length) { for (let j = h.hist.length - 1; j >= 0; j--) if (h.hist[j][0] <= k) return h.hist[j][1]; return h.hist[0][1]; }
       return k >= (h.at ?? -1e9) ? h.key : h.prev; };
-    const _sndKeyAt = (st, S) => { const h = world.getNodeState("register")?.holoSnd; if (!h) return null; return _sndKey(_stampAt(h, _kOfBeatH(st, S))); };
+    const _sndKeyAt = (st, S, kOverride = null) => { const h = world.getNodeState("register")?.holoSnd; if (!h) return null; return _sndKey(_stampAt(h, kOverride != null ? (kOverride | 0) : _kOfBeatH(st, S))); };
     //   the lock-in's DISK — |q| < r (q on the lattice, x ≤ G/2 ? x : x − G like the shader), memoised per r: the modes' q (for the GPU
     //   gather), their flat indices, and flat → mode
     const _lkDiskMemo = new Map();
@@ -12582,16 +13570,18 @@ function makeRenderer(core) {
     //   the beat-safe disk of a mirrored read: res, else |k_R| − 2 off-axis (every auto disk lies inside it) and G/4 IN-LINE (|k_R| < 4:
     //   no spatial separation to keep — the lock-in separates the twin in time)
     const _medSafeR = (rad, kR) => rad > 0 ? rad : (kR >= 4 ? Math.max(1, kR - 2) : G >> 2);
-    const _lockGate = (i, st, S, cur, sub, j) => { if (typeof window !== "undefined" && window.AHC_NOLOCKN) return null;   // AHC_NOLOCKN: diagnostic off-switch (the paint-sampled lock-in then runs)
-      const k = _sndKeyAt(st, S); if (!k) return null;
+    const _lockGate = (i, st, S, cur, sub, j, kOverride = null) => { if (typeof window !== "undefined" && window.AHC_NOLOCKN) return null;   // AHC_NOLOCKN: diagnostic off-switch (the paint-sampled lock-in then runs)
+      const k = _sndKeyAt(st, S, kOverride); if (!k) return null;
+      const isOv = kOverride != null, kq = isOv ? (+kOverride) : (_kOfBeatR(st, S) - 1 + j / sub);
       if (k.kind === "f") { const D = _lkDisk(k.rad);   // THE FIELD'S OWN READ with an exposure: reference k = 0 (the pin), direct, one channel against ∠
-        return { field: true, b2x: 0, b2y: 0, kR: 0, D, r: k.rad, Phi: 0, kq: _kOfBeatR(st, S) - 1 + j / sub, exp: k.exp, lock: true, ch: 2, ok0: true, lk: "F" + k.rad }; }
+        return { field: true, b2x: 0, b2y: 0, kR: 0, D, r: k.rad, Phi: 0, kq, exp: k.exp, lock: true, ch: 2, ok0: true, lk: "F" + k.rad }; }
       const a = _medB2(st, S); if (!a) return null;
       const em = a.em, r = _medSafeR(k.rad, a.kR), D = _lkDisk(r), wR = +em.w || 0;
       const _hlC = world.getNodeState("register")?.holoLive, _emC = em;   // the reader demodulates with the emitter's θ code
       const _tcD = _emC.tc ? +(_hlC?.thD || 0) : 0;   // the READER's code offset (holoLive thD — the same Δ as the θ key)
-      const Phi = (em.nat ? _emitPhiAtR(st, S) + _emitIncR(st, S) * (j / sub) : wR * ((st.descStep0 ?? 0) + cur / sub)) + (em.nat && _emC.tc && Array.isArray(_emC.tc.p) ? (+_emC.tc.k || 0) * _thCodeAt(_emC.tc, S - 1, _tcD) : 0);   // + ✦ the θ time code (the source's beat index t = S − 1)
-      return { b2x: a.b2x, b2y: a.b2y, kR: a.kR, D, r, Phi, kq: _kOfBeatR(st, S) - 1 + j / sub, exp: k.exp, shut: k.shut || false, lock: k.lock, ch: k.ch, ok0: !!em.nat || Math.abs(wR) > 1e-6,
+      const _dB = isOv ? Math.max(0, (+kOverride) - (st.kstep | 0)) : 0;
+      const Phi = (em.nat ? (_emitPhiAtR(st, S, em) + (isOv ? _dB * _emitIncR(st, S, em) : _emitIncR(st, S, em) * (j / sub))) : wR * (isOv ? (+kOverride) : ((st.descStep0 ?? 0) + cur / sub))) + (em.nat && _emC.tc && Array.isArray(_emC.tc.p) ? (+_emC.tc.k || 0) * _thCodeAt(_emC.tc, (isOv ? (kOverride | 0) : S) - 1, _tcD) : 0);   // + ✦ the θ time code (the source's beat index t = S − 1)
+      return { b2x: a.b2x, b2y: a.b2y, kR: a.kR, D, r, Phi, kq, exp: k.exp, shut: k.shut || false, lock: k.lock, ch: k.ch, ok0: !!em.nat || Math.abs(wR) > 1e-6,
         lk: "r" + r + "|" + (+em.kx || 0) + "|" + (+em.ky || 0) + "|" + wR + "|" + !!em.nat + (_emC.tc ? "|tc" + _emC.tc.k + "|" + _emC.tc.cr + "|" + _emC.tc.p.join(",") + "|" + _tcD : "") }; };
     //   the field read's DISK on the sound (the picture uses the same disk — see _fieldRead): the row-3 pass reading the field DIRECTLY on
     //   |q| < res — the timbre (Φ untouched: a partial inside keeps its exact measured path, one outside falls silent). No res = full band.
@@ -12610,7 +13600,7 @@ function makeRenderer(core) {
     //   the audio's onAt), the beam's 2b is beat-named at the current and at the lag frame's beat, and the disk is the explicit res or —
     //   for auto — |k_R| − 2, the analyser's geometric limit (every auto disk lies inside it: the object's band, read from the pin target
     //   as it is NOW, cannot feed an integral). A shell inside the shown disk is measured exactly; the amplitudes (row 3) keep the view's disk.
-    const _bandMirPh = (st, S, SL) => { const k = _sndKeyAt(st, S); if (!k || k.kind !== "m") return null;
+    const _bandMirPh = (st, S, SL, kOverride = null) => { const k = _sndKeyAt(st, S, kOverride); if (!k || k.kind !== "m") return null;
       const a = _medB2(st, S), l = _medB2(st, SL); if (!a) return null;
       const rad = k.rad, r = _medSafeR(rad, a.kR);
       return { b2x: a.b2x, b2y: a.b2y, b2xL: (l || a).b2x, b2yL: (l || a).b2y, r2: r * r }; };
@@ -13755,7 +14745,7 @@ function makeRenderer(core) {
         if (v < 1e-12) return [1, 0, 0, 0];
         const a = 2 * Math.atan2(v, w[0]) * t, s = Math.sin(a / 2) / v;
         return [Math.cos(a / 2), w[1] * s, w[2] * s, w[3] * s]; };
-      if (reg.dqpair) {
+      if (reg.dqpair || members.length === 4) {
         const Fd = { rA: F[0], rB: F[1], dA: F[2], dB: F[3] };
         //   ROTATION target only — see the screw-lock note in _dqStepFields (an absolute screw translation grows
         //   without bound and is stored as dual-channel amplitude). The fit's translation is still MEASURED (dScore).
@@ -13784,7 +14774,7 @@ function makeRenderer(core) {
     //   one worldline, the defect kwe-tau L4 forbids ("a worldline with no beats accumulates no time").
     //   Now both are the pair's PROPER time: the ops fire on a beat the members actually LIVED (their steps), and
     //   the orientation is qTh, accumulated in the first member's own slot state by qrate·2π per lived beat.
-    const _qSheafP = (reg) => { const P = reg?.qsheafPair; if (!Array.isArray(P) || P.length !== 2) return null; const m = _cgBodyOf(reg, P[0]); return m && m.includes(P[1]) ? P : null; };   /* ℍ the sheaf body pair (module note at qsheafSet) */
+    const _qSheafP = (reg) => { const P = reg?.qsheafPair; if (!Array.isArray(P)) return null; if (P.length === 2) { const m = _cgBodyOf(reg, P[0]); return m && m.includes(P[1]) ? P : null; } if (P.length === 4) { const m0 = _cgBodyOf(reg, P[0]), m1 = _cgBodyOf(reg, P[2]); return m0 && m0.includes(P[1]) && m1 && m1.includes(P[3]) ? P : null; } return null; };   /* ℍ / ℍ⊗𝔻 the sheaf body pair(s) (module note at qsheafSet) */
     //   THE PAIR's FRAME: the axis and the angle its target orientation is at — the register's (qaxis, qTh) for a register pair; for a SHEAF body the edge's own:
     //   from κ, φ and the members' levels, (ω/2)·n = (−κ·sin φ, −κ·cos φ, lz) (the inverse of ahc.qsheaf), and θ = ω × the proper time since the body began
     const _qFrame = (reg) => { if (reg?.qpair || reg?.dqpair) return { ax: _qAxis(reg), th: _qTheta(reg) }; const P = _qSheafP(reg); if (!P) return null;
@@ -13807,7 +14797,27 @@ function makeRenderer(core) {
       const reg = world.getNodeState("register"); const qp = reg?.qpair, dqp = reg?.dqpair;
       if (!qp && !dqp && !_qSheafP(reg)) return;   // neither an ℍ pair (register or sheaf) nor an ℍ⊗𝔻 pair active
       if (dqp) { _dqStepFields(reg, dqp); return; }   // DUAL-QUATERNION (SE(3) screw) path — 4 slots (dqedge)
-      if (!qp) { const sp = _qSheafP(reg); if (sp && reg.qlock) { const s0 = world.getNodeState("slot_" + sp[0]), s1 = world.getNodeState("slot_" + sp[1]), t0 = _qTurbo(s0), t1 = _qTurbo(s1), A0 = _qReadCk(sp[0], s0, t0), B0 = _qReadCk(sp[1], s1, t1); if (!A0 || !B0) return; const fr = _qFrame(reg), uT = _su2(fr.ax[0], fr.ax[1], fr.ax[2], fr.th), r = _su2Lock(uT, A0, B0, _qRef(sp[0], s0, A0), _qRef(sp[1], s1, B0), 0.15 * (reg.ops?.[sp[0]]?.beta ?? 1), N), tb = t0 || t1; _qWriteBack(sp[0], t0, s0, r.A, tb); _qWriteBack(sp[1], t1, s1, r.B, tb); _metaStat.qshLock = (_metaStat.qshLock | 0) + 1; } return; }   /* ℍ THE SPIN-LOCK ON THE SHEAF BODY: the same relaxation ψ ← ψ + β·(ref·u_T − ψ), u_T at the EDGE's orientation (_qFrame) — the edge keeps turning the pair, the lock pulls deviations back: an injection lock, not a replacement of the motion */
+      if (!qp) {
+        const sp = _qSheafP(reg);
+        if (sp && sp.length === 2 && reg.qlock) {
+          const s0 = world.getNodeState("slot_" + sp[0]), s1 = world.getNodeState("slot_" + sp[1]), t0 = _qTurbo(s0), t1 = _qTurbo(s1), A0 = _qReadCk(sp[0], s0, t0), B0 = _qReadCk(sp[1], s1, t1);
+          if (!A0 || !B0) return;
+          const fr = _qFrame(reg), uT = _su2(fr.ax[0], fr.ax[1], fr.ax[2], fr.th), r = _su2Lock(uT, A0, B0, _qRef(sp[0], s0, A0), _qRef(sp[1], s1, B0), 0.15 * (reg.ops?.[sp[0]]?.beta ?? 1), N), tb = t0 || t1;
+          _qWriteBack(sp[0], t0, s0, r.A, tb); _qWriteBack(sp[1], t1, s1, r.B, tb); _metaStat.qshLock = (_metaStat.qshLock | 0) + 1;
+        } else if (sp && sp.length === 4 && reg.dqlock) {
+          //   ℍ⊗𝔻 SCREW-LOCK ON THE 4-SLOT SHEAF BODY: ψ̂ ← ψ̂ + β·(ref̂·U_now − ψ̂) toward the sheaf rotation edge's orientation (pitch 0, matching dqedge)
+          const S = sp.map((j) => world.getNodeState("slot_" + j)), T = S.map(_qTurbo);
+          const F = { rA: _qReadCk(sp[0], S[0], T[0]), rB: _qReadCk(sp[1], S[1], T[1]), dA: _qReadCk(sp[2], S[2], T[2]), dB: _qReadCk(sp[3], S[3], T[3]) };
+          if (!F.rA || !F.rB || !F.dA || !F.dB) return;
+          const fr = _qFrame(reg), Unow = _dqScrew(fr.ax[0], fr.ax[1], fr.ax[2], fr.th, 0), beta = 0.15 * (reg.ops?.[sp[0]]?.beta ?? 1);
+          const ref = { rA: _qRef(sp[0], S[0], F.rA), rB: _qRef(sp[1], S[1], F.rB), dA: _qRef(sp[2], S[2], F.dA), dB: _qRef(sp[3], S[3], F.dB) };
+          const P = _dqLock(Unow, F, ref, beta, N), anyTb = T.some(Boolean);
+          _qWriteBack(sp[0], T[0], S[0], P.rA, anyTb); _qWriteBack(sp[1], T[1], S[1], P.rB, anyTb);
+          _qWriteBack(sp[2], T[2], S[2], P.dA, anyTb); _qWriteBack(sp[3], T[3], S[3], P.dB, anyTb);
+          _metaStat.dqshLock = (_metaStat.dqshLock | 0) + 1;
+        }
+        return;
+      }   /* ℍ / ℍ⊗𝔻 THE SPIN-LOCK & SCREW-LOCK ON THE SHEAF BODY */
       const sA = world.getNodeState("slot_" + qp[0]), sB = world.getNodeState("slot_" + qp[1]);
       const turboA = _qTurbo(sA), turboB = _qTurbo(sB);
       if (!reg.qlock && _grpOf(qp[0])) return;   // lockstep pair: the precession was applied per sub-step inside the step
@@ -14229,7 +15239,7 @@ function makeRenderer(core) {
               mIds = obj.slice();
               mAtt = obj.map((pj) => { const sj = world.getNodeState("slot_" + pj), a = sj?.psiAtt || sj?.att; return a && a.re ? { re: Array.from(a.re), im: Array.from(a.im) } : null; });
               mPos = obj.map((pj) => { const sj = world.getNodeState("slot_" + pj); return [+sj?.shiftX || 0, +sj?.shiftY || 0]; });
-              if (reg?.dqpair) dq4 = mCh.map((c) => ({ re: c.re, im: c.im }));   // (legacy fields — the plate view / old plates read them)
+              if (reg?.dqpair || obj.length === 4) dq4 = mCh.map((c) => ({ re: c.re, im: c.im }));   // (legacy fields — the plate view / old plates read them)
               else { const k = obj[0] === i ? 1 : 0; qbRe = mCh[k].re; qbIm = mCh[k].im; }
             } else mCh = null;
           }
@@ -14395,14 +15405,33 @@ function makeRenderer(core) {
       //   body's members linked — one group, one clock; in its step the body keeps what makes it one field (its joint Kerr and cap, its right-action precession — _bodyOps)
       //   and the edges act on its members like on any slot: a pair can carry lens edges, sit in a larger sheaf, be one end of an Andreev edge. With no edge at the pair
       //   the pair's own step is unchanged
-      const _P = reg?.dqpair || reg?.qpair || _cgBodyOf(reg, i) || null   /* (the body: the ℍ pair / ℍ⊗𝔻 four of the register, or a ⊕ group of the sheaf) */, _cgE = _cgEdges(reg), _cgD = _cgDir(reg), _cgU = [..._cgE, ..._cgD.map((d) => ({ a: d.from, b: d.to })), ..._cgE.filter((e) => +e.op?.rb).map((e) => ({ a: e.a, b: Math.abs(e.op.rb | 0) - 1 })), ..._cgE.filter((e) => +e.op?.rb2).map((e) => ({ a: e.a, b: Math.abs(e.op.rb2 | 0) - 1 }))   /* (a light-driven edge: the light's slot steps in the same group — its phase at the same sub-step) */], _cgUP = _P ? [..._cgU, ..._P.slice(1).map((b) => ({ a: _P[0], b }))] : _cgU;
-      const _cp = _cgU.some((e) => e.a === i || e.b === i || (((e.op && +e.op.hb) | 0) - 1) === i) || (!!_P && _P.includes(i) && _cgU.some((e) => _P.includes(e.a) || _P.includes(e.b))), ids = _cp ? _cgComp(_cgUP, i) : (_P && _P.includes(i) ? _P : null);
+      const _regP = reg?.dqpair || reg?.qpair || null;
+      const _allBodies = _regP ? [_regP] : _cgAllBodies(reg);
+      const _P = _regP || _cgBodyOf(reg, i) || null;   /* (the body: the ℍ pair / ℍ⊗𝔻 four of the register, or a ⊕ group of the sheaf) */
+      const _cgE = _cgEdges(reg), _cgD = _cgDir(reg);
+      const _lensOk = (L, kind) => {
+        if (kind !== "pc" && kind !== "pip") return true;   // op.hb / op.rb / op.rb2 always join lockstep
+        const sl = world.getNodeState("slot_" + L);   // op.pc / op.pip pair-field slot joins lockstep only while live & turbo-eligible (op.pip steps each slot on its own proper clock _dtOfBeatR, so dilated homog:false is supported)
+        return !!(sl?.running && sl.turbo && sl.abstract && (sl.abstractMode ?? "living") === "living" && sl.descBase && (kind === "pip" || sl._homog !== false) && sl.lockMode !== "spring" && (sl.linMode | 0) !== 3);
+      };
+      const _cgU = [..._cgE, ..._cgD.map((d) => ({ a: d.from, b: d.to }))];
+      const _cgUP = [..._cgU, ..._allBodies.flatMap((B) => B.slice(1).map((b) => ({ a: B[0], b })))];
+      const _touchesU = (v) => _cgU.some((e) => e.a === v || e.b === v || _cgLensSlots(e, _lensOk).includes(v));
+      const _cp = _touchesU(i) || (!!_P && _P.includes(i) && _P.some(_touchesU));
+      const ids = _cp ? _cgComp(_cgUP, i, _lensOk) : (_P && _P.includes(i) ? _P : null);
       if (!Array.isArray(ids) || ids.indexOf(i) < 0) return null;
       const S = ids.map((j) => world.getNodeState("slot_" + j));
       for (const s of S) if (!(s?.turbo && s.abstract && (s.abstractMode ?? "living") === "living" && s.descBase)) return null;
-      if (S.some((s) => s._homog === false || s.lockMode === "spring" || (!_cp && (s.linMode | 0) !== (S[0].linMode | 0)) || (s.linMode | 0) === 3)) return null;   // (the bootstrap steps per slot; a COUPLER group may mix modes — each member takes its own full step: a free-linear link layer between guided slots)
-      const _body = _cp && _P && ids.includes(_P[0]) ? { ids: _P.slice(), dens: reg.dqpair ? _P.slice(0, 2) : _P.slice(), dq: !!reg.dqpair } : null;
-      return { ids: ids.slice(), dens: !_cp && reg.dqpair ? ids.slice(0, 2) : ids.slice(), dq: !_cp && !!reg.dqpair, body: _body, pc: _cp ? _cgE.filter((e) => ids.includes(e.a) && ids.includes(e.b) && (+e.op?.pc || +e.op?.rb || +e.op?.ds || +e.op?.sq || +e.op?.xk || +e.op?.dr || +e.op?.hb)) : [], cp: _cp ? _cgE.filter((e) => ids.includes(e.a) && ids.includes(e.b) && !+e.op?.pc && !+e.op?.rb && !+e.op?.ds && !+e.op?.sq && !+e.op?.xk && !+e.op?.dr && !+e.op?.hb) : null, cd: _cp ? _cgD.filter((d) => ids.includes(d.from) && ids.includes(d.to)) : [] };
+      const _bodies = _cp
+        ? (_regP && _regP.some((v) => ids.includes(v))
+            ? [{ ids: _regP.slice(), dens: reg.dqpair ? _regP.slice(0, 2) : _regP.slice(), dq: !!reg.dqpair, reg: true }]
+            : _cgBodiesIn(reg, ids).map((B) => ({ ids: B.slice(), dens: B.slice(), dq: false, reg: false })))
+        : [];
+      const _part = _cp ? _cgPartitionEdges(_cgE, ids) : { cp: null, pc: [] };
+      const _cd = _cp ? _cgD.filter((d) => ids.includes(d.from) && ids.includes(d.to)) : [];
+      const _dilSheaf = _cp && !_bodies.length && !(_part.cp && _part.cp.length) && !_cd.length && _part.pc.length > 0 && _part.pc.every((e) => +e.op?.pip > 0 || +e.op?.xk || +e.op?.rb);
+      if (S.some((s) => (!_dilSheaf && s._homog === false) || s.lockMode === "spring" || (!_cp && (s.linMode | 0) !== (S[0].linMode | 0)) || (s.linMode | 0) === 3)) return null;   // (pure {pip, xk, rb} sheaves step each slot on its own proper clock _dtOfBeatR, supporting honest dilated mode)
+      return { ids: ids.slice(), dens: !_cp && reg.dqpair ? ids.slice(0, 2) : ids.slice(), dq: !_cp && !!reg.dqpair, body: _bodies[0] || null, bodies: _bodies, pc: _part.pc, cp: _part.cp, cd: _cd };
     };
     //   ⇄ THE LOSSLESS COUPLER (2026-10-24, user: "an honest solution for strong coupling, simultaneous exchange"): two slots as two STACKED LAYERS
     //   (they share the grid's coordinates) tunnelling into each other cell by cell — a directional coupler: per sub-step
@@ -14411,18 +15440,140 @@ function makeRenderer(core) {
     //   in the same group step that advances both members at the SAME sub-step on one clock — the simultaneity a coupler needs. Unlike the ℍ
     //   pair, each member keeps its OWN full step (its Kerr, its gain medium, its cap share, its probes): two separate layers, not two components
     //   of one field. ⚡turbo only (the group's eligibility). The retarded edge (a signal delay: distant structures) stays the other choice.
-    const _CPL_OPTS = { slotObj: true }, _cgOpsM = { k: null, ops: [] }, _cgPlM = { k: null, p: null }, _cgOmM = { k: null, t: null }, _cgHgM = { G: 0, t: null, T: null, Tt: null };
+    const _CPL_OPTS = { slotObj: true }, _cgOpsM = { k: null, ops: [] }, _cgPlM = { k: null, p: null }, _cgOmM = { k: null, t: null, c: null, gIm: null }, _cgHgM = { G: 0, t: null, T: null, Tt: null };
     const _cgLru = (M, k, make, cap, drop = null) => { let v = M.get(k); if (v !== undefined) { M.delete(k); M.set(k, v); return v; } v = make(); M.set(k, v); while (M.size > cap) { const [k0, v0] = M.entries().next().value; M.delete(k0); if (drop) drop(v0); } return v; };   /* ⇄ INCREMENTAL COMPUTING on the sheaf: small per-key caches — recompute only what changed */
     const _cgMeshL = new Map(), _cgPlanL = new Map(), _cgTabL = new Map();
     const _cgPlanR = (ids, E, D = []) => _cgLru(_cgPlanL, ids.join(",") + "|" + JSON.stringify(E) + "|" + JSON.stringify(D), () => { _metaStat.cgPlan = (_metaStat.cgPlan | 0) + 1; return _cgPlan(ids, E, D, true); }, 16);
     const _cgPw = (ids2, E2, dt, dom, tab, dg, xom) => { const r = new Array(ids2.length).fill(0); for (let i = 0; i < ids2.length; i++) r[i] = Math.abs(dg?.[i] || 0); for (const e of E2) { r[e.a] += Math.abs(+e.k || 0); r[e.b] += Math.abs(+e.k || 0); } const m = Math.max(1, Math.ceil(dt * Math.max(...r) / 1.5));   /* ‖h·H‖ ≤ 1.5 per Taylor sub-step (Gershgorin) */
       const ok = _gpu.cplExpSlots ? _gpu.cplExpSlots(ids2, E2, dt, dom, tab, dg, xom, m) : _gpu.cplExactSlots(ids2, E2, dt, dom, tab, dg, xom); if (!ok) _metaStat.cplXFail = (_metaStat.cplXFail | 0) + 1; return ok; };   /* the compiled exact pointwise step (n ≤ 8) */
     const _cgOpOf = (i0, st0, S0) => _nhOp(_genOpOf(_genOpR, _opOfBeatR(i0, st0, S0), st0.fieldTilt, st0.pot, _gtOfBeatR(st0, S0)), _nhOfE(_histAtR(st0, S0), st0._dop?.nh), G, _nhMemoR);   /* the member's OWN operator this beat (as the medium steps it) */
-    const _cgOmTexR = (i0, st0, S0, dt) => { const op = _cgOpOf(i0, st0, S0), k = op.n + "|" + (op.gkey || "") + "|" + dt, hit = _cgTabL.get(k); if (hit) { _cgTabL.delete(k); _cgTabL.set(k, hit); _cgOmM.k = k; _cgOmM.t = hit.t; _cgOmM.g = hit.g; _cgOmM.x = hit.x; _cgOmM.f = hit.f; return hit.t; }   /* Ω(k): the medium's own per-mode phase rate this beat (the ◈ frame's), natural FFT order — cached per (operator, dt) */
-      const lam = op.lam, li = lam.im, p0 = _modePhase(lam.re[0], li ? (+li[0] || 0) : 0, dt), f = new Float32Array(N), gm = new Float32Array(N); for (let j = 0; j < N; j++) { const d = _modePhase(lam.re[j], li ? (+li[j] || 0) : 0, dt) - p0; f[j] = Math.atan2(Math.sin(d), Math.cos(d)) / dt; const lr = +lam.re[j] || 0; gm[j] = Math.sqrt(Math.max(1e-6, 1 - dt * dt * lr * lr / 16)); }   /* g = √r, r = 1 − dt²λ²/16: the medium's metric |R̂|² + r·|Î|² */
-      _metaStat.cgTab = (_metaStat.cgTab | 0) + 1; _cgOmM.k = k; _cgOmM.t = _gpu.makePhaseTex(f); _cgOmM.g = _gpu.makePhaseTex(gm); const fx = new Float32Array(N), h2 = G >> 1; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) fx[y * G + x] = f[((y + h2) % G) * G + (x + h2) % G]; _cgOmM.x = _gpu.makePhaseTex(fx); _cgOmM.f = f;   /* Ω(x): the same table indexed by the cell (centred) — the propagator's Fourier dual, the native lens */
-      _cgTabL.set(k, { t: _cgOmM.t, g: _cgOmM.g, x: _cgOmM.x, f }); while (_cgTabL.size > 6) { const [k0, v0] = _cgTabL.entries().next().value; _cgTabL.delete(k0); _gpu.freePhaseTex(v0.t); _gpu.freePhaseTex(v0.g); _gpu.freePhaseTex(v0.x); } return _cgOmM.t; };
+    const _cgOmTexR = (i0, st0, S0, dt) => { const op = _cgOpOf(i0, st0, S0), k = op.n + "|" + (op.gkey || "") + "|" + dt, hit = _cgTabL.get(k); if (hit) { _cgTabL.delete(k); _cgTabL.set(k, hit); _cgOmM.k = k; _cgOmM.t = hit.t; _cgOmM.c = hit.c; _cgOmM.g = hit.g; _cgOmM.x = hit.x; _cgOmM.f = hit.f; _cgOmM.gIm = hit.gIm; return hit.t; }   /* Ω(k): the medium's own per-mode phase rate this beat (the ◈ frame's), natural FFT order — cached per (operator, dt); when nh is active, also caches exact 3-shear decay rate Γ(k) = -ln|μ_+(k)|/dt in RG32F hit.c */
+      const lam = op.lam, li = lam.im, p0 = _modePhase(lam.re[0], li ? (+li[0] || 0) : 0, dt), f = new Float32Array(N), gm = new Float32Array(N); let gIm = op.nh ? new Float32Array(N) : null;
+      for (let j = 0; j < N; j++) { const lr = +lam.re[j] || 0, lij = li ? (+li[j] || 0) : 0, d = _modePhase(lr, lij, dt) - p0; f[j] = Math.atan2(Math.sin(d), Math.cos(d)) / dt; gm[j] = Math.sqrt(Math.max(1e-6, 1 - dt * dt * lr * lr / 16));
+        if (lij && Math.abs(lij) > 1e-12) { if (!gIm) gIm = new Float32Array(N); const hr = 0.25 * dt * lr, hi = 0.25 * dt * lij, h2r = hr * hr - hi * hi, h2i = 2 * hr * hi, wr = 1 - h2r, wi = -h2i, wm = Math.hypot(wr, wi), sr = Math.sqrt(0.5 * (wm + wr)), si = (wi < 0 ? -1 : 1) * Math.sqrt(Math.max(0, 0.5 * (wm - wr))), u2r = 2 * (hr * sr - hi * si), u2i = 2 * (hr * si + hi * sr), mr = (1 - 2 * h2r) - u2i, mi = -2 * h2i + u2r; gIm[j] = -Math.log(Math.max(1e-30, Math.hypot(mr, mi))) / dt; } }   /* g = √r, r = 1 − dt²λ²/16: the medium's metric |R̂|² + r·|Î|²; Γ(k) = -ln|μ_+(k)|/dt exact for 3-shear non-Hermitian step */
+      _metaStat.cgTab = (_metaStat.cgTab | 0) + 1; _cgOmM.k = k; _cgOmM.t = _gpu.makePhaseTex(f); let cTex = _cgOmM.t;
+      if (gIm && _gpu.makeRG32FTex) { const fc = new Float32Array(2 * N); for (let j = 0; j < N; j++) { fc[2 * j] = f[j]; fc[2 * j + 1] = gIm[j]; } cTex = _gpu.makeRG32FTex(fc); }
+      _cgOmM.c = cTex; _cgOmM.g = _gpu.makePhaseTex(gm); const fx = new Float32Array(N), h2 = G >> 1; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) fx[y * G + x] = f[((y + h2) % G) * G + (x + h2) % G]; _cgOmM.x = _gpu.makePhaseTex(fx); _cgOmM.f = f; _cgOmM.gIm = gIm;   /* Ω(x): the same table indexed by the cell (centred) — the propagator's Fourier dual, the native lens */
+      _cgTabL.set(k, { t: _cgOmM.t, c: cTex, g: _cgOmM.g, x: _cgOmM.x, f, gIm }); while (_cgTabL.size > 6) { const [k0, v0] = _cgTabL.entries().next().value; _cgTabL.delete(k0); _gpu.freePhaseTex(v0.t); if (v0.c && v0.c !== v0.t) _gpu.freePhaseTex(v0.c); _gpu.freePhaseTex(v0.g); _gpu.freePhaseTex(v0.x); } return _cgOmM.t; };
     const _cgMetTexR = (i0, st0, S0, dt) => { _cgOmTexR(i0, st0, S0, dt); return _cgOmM.g; };
+    const _holoNormL = new Map(), _holoWgsL = new Map();
+    const _holoNormR = (omKey, f, w, kNA, K, phaseOnly) => {
+      const key = `${omKey}|${w}|${kNA}|${K}|${phaseOnly ? 1 : 0}`;
+      const hit = _holoNormL.get(key); if (hit) return hit;
+      const k1 = 2 * Math.PI / G, kNA2 = (+kNA || 0) * (+kNA || 0);
+      const cK = Math.max(0.2, -0.5 * ((f[1] - f[0]) + (f[G] - f[0])) / (k1 * k1));
+      const tau = (w * w) / (2 * cK), half = G >> 1;
+      const useWgs = !!(phaseOnly && K >= 4);
+      const mxs = useWgs ? [] : null, mys = useWgs ? [] : null, As = useWgs ? [] : null;
+      let sumA = 0, sumAsub = 0, maxM = 0;
+      for (let y = 0; y < G; y++) {
+        if (y === half) continue;
+        const my = y > half ? y - G : y, ky = k1 * my;
+        for (let x = 0; x < G; x++) {
+          if (x === half) continue;
+          const mx = x > half ? x - G : x, kx = k1 * mx;
+          if (kNA2 > 0 && kx * kx + ky * ky > kNA2) continue;
+          const A = Math.exp(-tau * Math.max(0, -f[y * G + x]));
+          sumA += A;
+          if (useWgs && A > 0.05) { mxs.push(mx); mys.push(my); As.push(A); sumAsub += A; maxM = Math.max(maxM, Math.abs(mx), Math.abs(my)); }
+        }
+      }
+      const basePeak = sumA / N;
+      const eff = phaseOnly ? (K >= 4 ? 0.40528 : 0.63662) : 1.0;
+      const span = 2 * maxM + 1;
+      const wgs = useWgs && As.length ? { mxs: Int16Array.from(mxs), mys: Int16Array.from(mys), As: Float64Array.from(As), sumAsub, maxM, cx: new Float64Array(span * 4), sx: new Float64Array(span * 4), cy: new Float64Array(span * 4), sy: new Float64Array(span * 4), ck: new Float64Array(As.length * 4), sk: new Float64Array(As.length * 4) } : null;
+      const res = { tau, basePeak, peak: Math.max(1e-6, basePeak * eff), wgs };
+      _holoNormL.set(key, res);
+      if (_holoNormL.size > 16) _holoNormL.delete(_holoNormL.keys().next().value);
+      return res;
+    };
+    const _holoWgs4 = (hn, sp, cacheKey) => {
+      if (!hn?.wgs || !Array.isArray(sp) || sp.length < 4) return null;
+      const hit = _holoWgsL.get(cacheKey); if (hit) return hit;
+      const W = hn.wgs, M = W.As.length, maxM = W.maxM, offM = maxM, k1 = 2 * Math.PI / G;
+      const { mxs, mys, As, cx, sx, cy, sy, ck, sk } = W;
+      for (let j = 0; j < 4; j++) {
+        const px = k1 * (+sp[j][0] || 0), py = k1 * (+sp[j][1] || 0);
+        for (let m = -maxM; m <= maxM; m++) {
+          const idx = (m + offM) * 4 + j;
+          cx[idx] = Math.cos(m * px); sx[idx] = Math.sin(m * px);
+          cy[idx] = Math.cos(m * py); sy[idx] = Math.sin(m * py);
+        }
+      }
+      for (let m = 0; m < M; m++) {
+        const ix = (mxs[m] + offM) * 4, iy = (mys[m] + offM) * 4, o = m * 4;
+        for (let j = 0; j < 4; j++) {
+          ck[o + j] = cx[ix + j] * cy[iy + j] - sx[ix + j] * sy[iy + j];
+          sk[o + j] = sx[ix + j] * cy[iy + j] + cx[ix + j] * sy[iy + j];
+        }
+      }
+      const ph = [0, 0.4, 1.9, 4.2], wt = [1, 1, 1, 1];   /* generic non-degenerate 4-spot seed eliminates binary 0/π checkerboard AND k-space line zeros (damped Di Leonardo WGS) */
+      let meanAmp = 0;
+      for (let it = 0; it < 6; it++) {
+        let cr0 = 0, ci0 = 0, cr1 = 0, ci1 = 0, cr2 = 0, ci2 = 0, cr3 = 0, ci3 = 0;
+        const wr0 = wt[0] * Math.cos(ph[0]), wi0 = wt[0] * Math.sin(ph[0]);
+        const wr1 = wt[1] * Math.cos(ph[1]), wi1 = wt[1] * Math.sin(ph[1]);
+        const wr2 = wt[2] * Math.cos(ph[2]), wi2 = wt[2] * Math.sin(ph[2]);
+        const wr3 = wt[3] * Math.cos(ph[3]), wi3 = wt[3] * Math.sin(ph[3]);
+        for (let m = 0; m < M; m++) {
+          const o = m * 4, A = As[m];
+          const c0 = ck[o], s0 = sk[o], c1 = ck[o + 1], s1 = sk[o + 1], c2 = ck[o + 2], s2 = sk[o + 2], c3 = ck[o + 3], s3 = sk[o + 3];
+          const hr = wr0 * c0 + wi0 * s0 + wr1 * c1 + wi1 * s1 + wr2 * c2 + wi2 * s2 + wr3 * c3 + wi3 * s3;
+          const hi = wi0 * c0 - wr0 * s0 + wi1 * c1 - wr1 * s1 + wi2 * c2 - wr2 * s2 + wi3 * c3 - wr3 * s3;
+          const mag = Math.sqrt(hr * hr + hi * hi);
+          if (mag < 1e-6) continue;
+          const sc = A / mag, ur = hr * sc, ui = hi * sc;
+          cr0 += ur * c0 - ui * s0; ci0 += ur * s0 + ui * c0;
+          cr1 += ur * c1 - ui * s1; ci1 += ur * s1 + ui * c1;
+          cr2 += ur * c2 - ui * s2; ci2 += ur * s2 + ui * c2;
+          cr3 += ur * c3 - ui * s3; ci3 += ur * s3 + ui * c3;
+        }
+        const a0 = Math.hypot(cr0, ci0), a1 = Math.hypot(cr1, ci1), a2 = Math.hypot(cr2, ci2), a3 = Math.hypot(cr3, ci3);
+        meanAmp = 0.25 * (a0 + a1 + a2 + a3);
+        if (it < 5) {
+          ph[0] = Math.atan2(ci0, cr0); ph[1] = Math.atan2(ci1, cr1); ph[2] = Math.atan2(ci2, cr2); ph[3] = Math.atan2(ci3, cr3);
+          wt[0] *= Math.sqrt(meanAmp / Math.max(1e-9, a0)); wt[1] *= Math.sqrt(meanAmp / Math.max(1e-9, a1));
+          wt[2] *= Math.sqrt(meanAmp / Math.max(1e-9, a2)); wt[3] *= Math.sqrt(meanAmp / Math.max(1e-9, a3));
+        }
+      }
+      const eff = meanAmp / Math.max(1e-12, W.sumAsub);
+      const sol = { ph, wt, peak: Math.max(1e-6, hn.basePeak * eff) };
+      _holoWgsL.set(cacheKey, sol);
+      if (_holoWgsL.size > 12) _holoWgsL.delete(_holoWgsL.keys().next().value);
+      return sol;
+    };
+    const _fracSlmPeakL = new Map();
+    const _fracHoloSpec = (kind, sp, hn, frftA, sy, h0Nom = 12, phaseOnly = true, bt = 0, baseKey = "") => {
+      const c0 = (G - 1) / 2, rslm = Math.round(20 * G / 128), a1 = Math.max(0.05, Math.min(1, +frftA || 0.5));
+      if (kind === 2) {
+        const intX = Math.min(G - 10, c0 + 22 * G / 128);
+        const ph1 = 0.045 * bt, ph2 = -0.045 * bt, phB = 0.115 * bt;
+        const cA = [Math.cos(ph1), Math.sin(ph1)], cA2 = [Math.cos(ph2), Math.sin(ph2)], cB = [2.2 * Math.cos(phB), 2.2 * Math.sin(phB)];
+        const mInv = _frftMatrix(G, -a1, "native", sy.sym, sy.key);
+        if (sp.length >= 2) {
+          return { spots: [sp[0]], normPeak: hn.basePeak, spec: { mode: "chirp", spotsA2: [sp[1]], spotsB: [[intX, c0]], tauB: hn.tau, mInv, cA, cA2, cB, sA: 1.0, sB: 2.2, baseKey } };
+        }
+        return { spots: sp, normPeak: hn.basePeak, spec: { mode: "chirp", spotsB: [[intX, c0]], tauB: hn.tau, mInv, cA, cB, sA: 1.0, sB: 2.2, baseKey } };
+      }
+      if (kind === 3) {
+        const a2 = 0.90, spA = sp.length ? [sp[0]] : [[c0 - 16 * G / 128, c0]], spB = sp.length > 1 ? [sp[1]] : [[c0 + 16 * G / 128, c0]];
+        const phA = 0.055 * bt, phB = -0.068 * bt;
+        const ampA = 1.12 * (1 + 0.14 * Math.cos(0.070 * bt)), ampB = 1.18 * (1 + 0.14 * Math.cos(0.105 * bt + 1.1));
+        const cA = [ampA * Math.cos(phA), ampA * Math.sin(phA)], cB = [ampB * Math.cos(phB), ampB * Math.sin(phB)];
+        return { spots: spA, normPeak: hn.basePeak * 0.45, spec: { mode: "mux", spotsB: spB, tauB: hn.tau, mFwd: _frftMatrix(G, a1, "native", sy.sym, sy.key), mFwdB: _frftMatrix(G, a2, "native", sy.sym, sy.key), cA, cB, sA: 1.0, sB: 1.0, baseKey } };
+      }
+      if (kind === 4) return { spots: [[c0, c0]], normPeak: hn.basePeak, spec: null };
+      const mFwd = _frftMatrix(G, a1, "native", sy.sym, sy.key), mInv = _frftMatrix(G, -a1, "native", sy.sym, sy.key);
+      const hUse = +h0Nom > 0 ? +h0Nom : 12, om1d = _cgOmM.f ? _cgOmM.f.subarray(0, G) : sy.sym;
+      const pkKey = `${G}|${_cgOmM.k || sy.key}|${a1.toFixed(4)}|${hn.tau.toFixed(4)}|${rslm}|${hUse.toFixed(2)}|${phaseOnly ? 1 : 0}`;
+      let normPeak = _fracSlmPeakL.get(pkKey);
+      if (!(normPeak > 0)) {
+        normPeak = _fracSlmPeak1D(G, hUse, hn.tau, rslm, mFwd, mInv, om1d, !!phaseOnly);
+        _fracSlmPeakL.set(pkKey, normPeak);
+        if (_fracSlmPeakL.size > 16) _fracSlmPeakL.delete(_fracSlmPeakL.keys().next().value);
+      }
+      return { spots: sp, normPeak, spec: { mode: "slm", mFwd, mInv, rslm } };
+    };
     //   ⚇ TWO PARTICLES IN ONE SLOT (2026-10-28, user: exact few-body dynamics): ψ(x, y) on the G × G torus = the wavefunction of two particles on a G-site
     //   ring (particle 1's coordinate x, particle 2's y). The medium's own 2D step Ω(k_x, k_y) is NOT a sum of two rings' laws (the 9-point stencil's
     //   diagonal hops, the IFS rings' isotropy): read as two particles it carries a CORRELATED hop — a kinetic interaction. pot.sep2 DECLARES the
@@ -14493,33 +15644,25 @@ function makeRenderer(core) {
     //   |μ|/|α| reaches 0.64 on high-k modes over 37 beats, so S, T, general phases take the frame). Option 2 (basis x): the qubits are the cells — ℓ = IFFT(L̂); the image is the register
     //   dispersed through the medium. Every other gate: ψ' = U·G·U⁻¹·ψ at its stamped beat (the medium is never rewound).
     let _qfPk = null; const _qfC = new Map(), _qfMemo = new Map();
-    const _qfPart = () => _qfPk || (_qfPk = Int32Array.from({ length: N }, (_, c) => (((G - ((c / G) | 0)) % G) * G + (G - (c % G)) % G)));
-    const _qfStep = (lam, dt) => { const k0 = (lam.n ?? "") + "|" + dt + "|" + lam.re.length + "|" + (+lam.re[1] || 0); let o = _qfMemo.get(k0); if (o) return o; const li = lam.im, ar = new Float64Array(N), ai = new Float64Array(N), mr = new Float64Array(N), mi = new Float64Array(N);
-      for (let k = 0; k < N; k++) { const lr = +lam.re[k] || 0, lI = li ? (+li[k] || 0) : 0, hr = dt / 4 * lr, hi = dt / 4 * lI, fr = dt / 2 * lr, fi = dt / 2 * lI, hfr = hr * fr - hi * fi, hfi = hr * fi + hi * fr, xr = 1 - hfr, xi = -hfi, t2r = 2 - hfr, t2i = -hfi, a12r = -(hr * t2r - hi * t2i), a12i = -(hr * t2i + hi * t2r);
-        const dr = (fr - a12r) / 2, di = (fi - a12i) / 2, sr = (fr + a12r) / 2, si = (fi + a12i) / 2; ar[k] = xr - di; ai[k] = xi + dr; mr[k] = -si; mi[k] = sr; }
-      o = { ar, ai, mr, mi }; _qfMemo.set(k0, o); while (_qfMemo.size > 24) _qfMemo.delete(_qfMemo.keys().next().value); return o; };
-    const _qfId = () => ({ ar: new Float64Array(N).fill(1), ai: new Float64Array(N), mr: new Float64Array(N), mi: new Float64Array(N) });
-    const _qfComp = (B, A) => { const P = _qfPart(), C = { ar: new Float64Array(N), ai: new Float64Array(N), mr: new Float64Array(N), mi: new Float64Array(N) };   /* C = B ∘ A (A first) */
-      for (let k = 0; k < N; k++) { const p = P[k], bar = B.ar[k], bai = B.ai[k], bmr = B.mr[k], bmi = B.mi[k], amr = A.mr[p], ami = -A.mi[p], aar = A.ar[p], aai = -A.ai[p];
-        C.ar[k] = bar * A.ar[k] - bai * A.ai[k] + bmr * amr - bmi * ami; C.ai[k] = bar * A.ai[k] + bai * A.ar[k] + bmr * ami + bmi * amr;
-        C.mr[k] = bar * A.mr[k] - bai * A.mi[k] + bmr * aar - bmi * aai; C.mi[k] = bar * A.mi[k] + bai * A.mr[k] + bmr * aai + bmi * aar; } return C; };
-    const _qfPow = (B, n) => { let R = null, b = B; while (n > 0) { if (n & 1) R = R ? _qfComp(b, R) : b; n >>= 1; if (n) b = _qfComp(b, b); } return R || _qfId(); };
+    const _qfPart = () => _qfPk || (_qfPk = _qfPartnerTable(G));
+    const _qfStep = (lam, dt) => { const k0 = (lam.n ?? "") + "|" + dt + "|" + lam.re.length + "|" + (+lam.re[1] || 0); let o = _qfMemo.get(k0); if (o) return o;
+      o = _qfStepPure(lam, dt, N); _qfMemo.set(k0, o); while (_qfMemo.size > 24) _qfMemo.delete(_qfMemo.keys().next().value); return o; };
+    const _qfId = () => _qfIdPure(N);
+    const _qfComp = (B, A) => _qfCompPure(B, A, _qfPart());
+    const _qfPow = (B, n) => _qfPowPure(B, n, _qfPart());
     const _qfU = (i, st, g) => { const sub = _tbSub() || 1, t0 = st.qlive.t0 | 0, key = i + "|" + t0 + "|" + sub, g0 = t0 * sub, lk = +st.linkRate > 0 ? +st.linkRate : 1; let c = _qfC.get(i);
       if (!c || c.key !== key || c.g > g || c.g < g0) { c = { key, g: g0, U: _qfId() }; _qfC.set(i, c); }
       while (c.g < g) { const b = Math.floor(c.g / sub) + 1, n = Math.min(b * sub, g) - c.g, op = _cgOpOf(i, st, b); c.U = _qfComp(_qfPow(_qfStep(op.lam, _dtOfBeatR(i, st, b) * lk), n), c.U); c.g += n; }
       return c.U; };
-    const _qfInv = (U, Fr, Fi) => { const P = _qfPart(), Lr = new Float64Array(N), Li = new Float64Array(N); for (let k = 0; k < N; k++) { const p = P[k], ar = U.ar[k], ai = U.ai[k], mr = U.mr[k], mi = U.mi[k], cpr = U.ar[p], cpi = -U.ai[p], cmr = U.mr[p], cmi = -U.mi[p];   /* [F_k; F*_p] = [[α_k, μ_k], [μ*_p, α*_p]]·[L_k; L*_p] */
-        const dr = ar * cpr - ai * cpi - (mr * cmr - mi * cmi), di = ar * cpi + ai * cpr - (mr * cmi + mi * cmr), d2 = dr * dr + di * di, nr = cpr * Fr[k] - cpi * Fi[k] - (mr * Fr[p] + mi * Fi[p]), ni = cpr * Fi[k] + cpi * Fr[k] - (mi * Fr[p] - mr * Fi[p]);
-        Lr[k] = (nr * dr + ni * di) / d2; Li[k] = (ni * dr - nr * di) / d2; } return [Lr, Li]; };
-    const _qfFwd = (U, Lr, Li) => { const P = _qfPart(), Fr = new Float64Array(N), Fi = new Float64Array(N); for (let k = 0; k < N; k++) { const p = P[k]; Fr[k] = U.ar[k] * Lr[k] - U.ai[k] * Li[k] + U.mr[k] * Lr[p] + U.mi[k] * Li[p]; Fi[k] = U.ar[k] * Li[k] + U.ai[k] * Lr[k] + U.mi[k] * Lr[p] - U.mr[k] * Li[p]; } return [Fr, Fi]; };
+    const _qfInv = (U, Fr, Fi) => _qfInvPure(U, Fr, Fi, _qfPart());
+    const _qfFwd = (U, Lr, Li) => _qfFwdPure(U, Lr, Li, _qfPart());
     const _QF_DIAG = new Set(["z", "s", "sdg", "t", "tdg", "rz", "p", "cz", "cp", "zf"]);
     //   _qfLogical(i, st, f, g) — the logical register (unit, Float64 R, I) from a physical field f (interleaved) at absolute sub-step g. _qfApply(i, st, f, g, evs) —
     //   the events through the frame (or, basis k with every op diagonal, the native mask), → the new physical field (interleaved, the norm kept) + how.
     const _qfLogical = (i, st, f, g) => { const R = new Float64Array(N), I = new Float64Array(N); for (let c = 0; c < N; c++) { R[c] = f[2 * c]; I[c] = f[2 * c + 1]; } mixedRadix2d(R, I, G, false); let [Lr, Li] = _qfInv(_qfU(i, st, g), R, I);
       if (st.qlive.b === "x") mixedRadix2d(Lr, Li, G, true); let e = 0; for (let c = 0; c < N; c++) e += Lr[c] * Lr[c] + Li[c] * Li[c]; const n1 = 1 / Math.sqrt(Math.max(1e-300, e)); for (let c = 0; c < N; c++) { Lr[c] *= n1; Li[c] *= n1; } return [Lr, Li]; };
     const _qfApply = (i, st, f, g, evs) => { let E0 = 0; for (let c = 0; c < 2 * N; c++) E0 += f[c] * f[c]; const fft = (re, im, inv) => mixedRadix2d(re, im, G, inv), R = new Float64Array(N), I = new Float64Array(N); for (let c = 0; c < N; c++) { R[c] = f[2 * c]; I[c] = f[2 * c + 1]; } mixedRadix2d(R, I, G, false); let how = "frame";
-      let nat = false; if (st.qlive.b === "k" && evs.every((e) => e.ops.every((o) => _QF_DIAG.has(o[0])))) { const Dr = new Float64Array(N).fill(1), Di = new Float64Array(N); for (const e of evs) _qcRun(Dr, Di, e.ops, e.seed, e.at, G, N, fft); const U = _qfU(i, st, g), P = _qfPart(); let err = 0;
-        for (let k = 0; k < N; k++) { const m = Math.hypot(U.mr[k], U.mi[k]) / Math.max(1e-300, Math.hypot(U.ar[k], U.ai[k])); if (m > 0) err = Math.max(err, m * Math.hypot(Dr[k] - Dr[P[k]], Di[k] + Di[P[k]])); }   /* the mask commutes with the pair map iff D_k = D*_{−k} where μ ≠ 0 (real ±1 gates: Z, CZ, the oracle) */
+      let nat = false; if (st.qlive.b === "k" && evs.every((e) => e.ops.every((o) => _QF_DIAG.has(o[0])))) { const Dr = new Float64Array(N).fill(1), Di = new Float64Array(N); for (const e of evs) _qcRun(Dr, Di, e.ops, e.seed, e.at, G, N, fft); const U = _qfU(i, st, g), err = _qfCommuteErr(U, Dr, Di, _qfPart());   /* the mask commutes with the pair map iff D_k = D*_{−k} where μ ≠ 0 (real ±1 gates: Z, CZ, the oracle) */
         if (err < 1e-12) { for (let k = 0; k < N; k++) { const r = R[k]; R[k] = r * Dr[k] - I[k] * Di[k]; I[k] = r * Di[k] + I[k] * Dr[k]; } how = "native mask"; nat = true; } else how = `frame (a mask would err ${err.toExponential(1)})`; }
       if (!nat) { const U = _qfU(i, st, g); let [Lr, Li] = _qfInv(U, R, I); if (st.qlive.b === "x") mixedRadix2d(Lr, Li, G, true); let e = 0; for (let c = 0; c < N; c++) e += Lr[c] * Lr[c] + Li[c] * Li[c]; const n1 = 1 / Math.sqrt(Math.max(1e-300, e)); for (let c = 0; c < N; c++) { Lr[c] *= n1; Li[c] *= n1; }
         for (const ev of evs) _qcRun(Lr, Li, ev.ops, ev.seed, ev.at, G, N, fft); if (st.qlive.b === "x") mixedRadix2d(Lr, Li, G, false); const [Fr, Fi] = _qfFwd(U, Lr, Li); R.set(Fr); I.set(Fi); }
@@ -14601,9 +15744,9 @@ function makeRenderer(core) {
     let _frJA = null; const _frJP = new Map();
     const _frJHalf = (ids, last) => { for (const v of ids) { const q = _frJP.get(v); if (!q) continue; _gpu.selectEyeSlot(v); (_gpu.applyEyePhaseTexU || _gpu.applyEyePhaseTex).call(_gpu, _cgOmTexR(v, q.st, q.S, q.dtE), q.dtE / 2); _gpu.commitEyeSlot(v); _gpu.selectEyeSlot(null); if (last) { _frJP.delete(v); _metaStat.frJoint = (_metaStat.frJoint | 0) + 1; } } };
     const _frJFlush = () => { if (!_frJP.size) return; for (const [v, q] of _frJP) { _gpu.selectEyeSlot(v); _gpu.fftEye(false); (_gpu.applyEyePhaseTexU || _gpu.applyEyePhaseTex).call(_gpu, _cgOmTexR(v, q.st, q.S, q.dtE), q.dtE); _gpu.fftEye(true); _gpu.commitEyeSlot(v); _gpu.selectEyeSlot(null); _metaStat.frJFlush = (_metaStat.frJFlush | 0) + 1; } _frJP.clear(); };
-    const _frJOk = (g, ids, st) => { if (typeof window !== "undefined" && window.AHC_FRJ === 0) return false; if (g.cp == null || !ids.every((j) => st(j)?.pot?.fm && st(j).linkRate !== 0)) return false; const reg = world.getNodeState("register");
+    const _frJOk = (g, ids, st) => { if (typeof window !== "undefined" && window.AHC_FRJ === 0) return false; if (!g.cp || !g.cp.length || (g.pc && g.pc.length) || !ids.every((j) => st(j)?.pot?.fm && st(j).linkRate !== 0)) return false; const reg = world.getNodeState("register");
       if (reg?.cgraph?.metric === false) return false; if (_cgStep(reg) === "leap" && g.cp.length && g.cp.every((e) => !_opDom(e.op).length || (_opDom(e.op).length === 1 && _opDom(e.op)[0] === "x"))) return false;
-      const pl = _cgPlanR(ids, g.cp, g.cd); return ![...g.cp, ...g.cd].some((e) => +e.op?.mx || +e.op?.my || +e.op?.lens || +e.op?.frft || +e.op?.xtau) && !pl.nonCommuting && !pl.split; };   /* (the k-only branch's own conditions, from the graph alone) */
+      const pl = _cgPlanR(ids, g.cp, g.cd); return ![...g.cp, ...g.cd].some((e) => +e.op?.mx || +e.op?.my || +e.op?.lens || +e.op?.frft || +e.op?.xtau) && !pl.nonCommuting && !pl.split; };   /* (the k-only branch's own conditions, from the graph alone; disabled when g.cp is empty or g.pc non-linear edges are present so Strang splitting stays exact) */
     const _cgMetX = (v, dir, gt) => { { const _sv = typeof v === "number" ? world.getNodeState("slot_" + v) : null; if (_sv && _frOn(_sv, Math.max(1, _sv.step | 0))) return; }   /* (a slot in the own frame is already metric) */ _gpu.selectEyeSlot(v); _gpu.fftEye(false); _gpu.applyEyeMetricK(gt, dir); _gpu.fftEye(true); _gpu.commitEyeSlot(v); _gpu.selectEyeSlot(null); };   /* into metric coordinates in x / back */
     const _cgHg = () => { const sy = _cgSymR(); if (_cgHgM.G === G && _cgHgM.T && _cgHgM.sk === sy.key) return _cgHgM; if (_cgHgM.t) _gpu.freePhaseTex(_cgHgM.t); const { H, order } = _latticeOscR(G, sy.sym, sy.key), H2 = G >> 1, c = (j) => (j + H2) % G, re = new Float64Array(N), reT = new Float64Array(N), th = new Float32Array(N);   /* the lattice Hermite–Gauss basis — frftMatrix's own (its centring) */
       for (let nn = 0; nn < G; nn++) for (let x = 0; x < G; x++) { re[nn * G + x] = H[nn * G + c(x)]; reT[x * G + nn] = H[nn * G + c(x)]; }
@@ -14641,34 +15784,56 @@ function makeRenderer(core) {
         //      every running member advances one beat per pulse, lags are equal, this is a no-op.
         ids.forEach((j, k) => { if (lag[k] > nC) _tbAdvanceTo(j, st(j), _tbStep[j] + (lag[k] - nC)); });
         if (nC <= 0) return;
-        const _B = g.body || (g.cp == null ? { ids, dens: g.dens, dq: g.dq } : null), bi = _B ? _B.ids : ids;   /* the BODY (an ℍ pair / ℍ⊗𝔻 four): the whole group, or a part of a graph component */
-        const reg = world.getNodeState("register"), lm = st(bi[0]).linMode | 0;
+        const reg = world.getNodeState("register");
+        const _bodies = g.cp != null ? (g.bodies || (g.body ? [g.body] : [])) : [{ ids, dens: g.dens, dq: g.dq, reg: !!(reg?.dqpair || reg?.qpair) }];
+        const _bodySet = new Set(_bodies.flatMap((bd) => bd.ids));
+        const _B = _bodies[0] || null, bi = _B ? _B.ids : ids;   /* the BODY (an ℍ pair / ℍ⊗𝔻 four, or multiple ⊕ sheaf bodies in one component) */
+        const lm = st(bi[0]).linMode | 0;
         //   THE GROUP CAP FOLLOWS THE SINGLE-SLOT RULE (2026-10-18, found by the 🎨 polarization scene): it was "every mode but free linear", so an
         //   ℍ pair of GUIDED slots in mode 2 (pump against a REAL loss — the single step leaves the cap off there), a bootstrap pair (mode 3), a
         //   DS-II pair (4) and ✺ live were held at a fixed energy — a white front could not build up (MEASURED: two lossy guided members, the
         //   front confined to ~16 cells of its source, the partner's light drained to 1e-64 in 10 s; unpaired, both radiated across the torus).
         //   The cap is on only where every member's own step would apply it (_capOn of the single path).
-        const _capG = bi.every((j) => { const s = st(j), l = s.linMode | 0; return l !== 1 && l !== 3 && l !== 4 && !(l === 2 && s.guide) && !(l === 0 && s.guide?.shape === "live"); });
+        const _capOf = (bIds) => bIds.every((j) => { const s = st(j), l = s.linMode | 0; return l !== 1 && l !== 3 && l !== 4 && !(l === 2 && s.guide) && !(l === 0 && s.guide?.shape === "live"); });
+        const _capG = _capOf(bi);
         let e0 = 0; for (const j of (_B ? _B.dens : g.dens)) e0 += +st(j)?.e0 || 0;
         //   FREE PRECESSION per sub-step: qrate·2π per BEAT — the same angle the register's qtheta advances per beat,
         //   so u(qtheta) IS the field's orientation (the locks and the pose servo read it as their target). The old
         //   SUB× turbo angle existed only because the per-slot cap erased the transfer; it made turbo precess SUB×
         //   faster than the register and the CPU path said it did.
-        const ax = reg?.qaxis || [1, 0, 0], dth = _B ? (+st(bi[0])?.qThD || 0) / sub : 0;   // the increment qTh took for this lived beat
+        const ax = reg?.qaxis || [1, 0, 0], dth = (_B && _B.reg) ? (+st(bi[0])?.qThD || 0) / sub : 0;   // the increment qTh took for this lived beat (register pairs only; ⊕ sheaf bodies precess via graph edges)
         const _bdq = !!(_B && _B.dq), locked = _bdq ? !!reg?.dqlock : !!reg?.qlock;
         const uS = (dth && !locked) ? (_bdq ? _dqScrew(ax[0] ?? 1, ax[1] ?? 0, ax[2] ?? 0, dth, reg?.dqpitch ?? 0) : _su2(ax[0] ?? 1, ax[1] ?? 0, ax[2] ?? 0, dth)) : null;
         //   4) the shared part, in LOCKSTEP: per sub-step each member's inject + propagate, then the group SPM, the
         //      group cap and the precession — the pair/body stepped as the one medium it is
         for (let n = 0; n < nC; n++) {
           if (_pkX.size && _gpu.pairDotLog) _pkGrp(ids, st, sub);   /* ⇄ the exact pair tracker, ON THE GPU when the pair steps as one group (both fields at the same instant) */
-          if (g.cp != null) { _frJFlush(); _frJA = _frJOk(g, ids, st) ? new Set(ids) : null; try { for (const j of ids) _tbAdvanceTo(j, st(j), _tbStep[j] + 1, g.body && g.body.ids.includes(j) ? _GRP_OPTS : _CPL_OPTS); } finally { _frJA = null; }   /* ⇄ each layer its own full step (a body's members: the body's), then the exchange */
-            if (g.body) { const b = g.body.ids, _b0 = st(b[0]), _bS = (_b0.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[b[0]] - 1) / sub) + 1, _bdt = _dtOfBeatR(b[0], _b0, _bS), _hv = (k, d) => { const h = _b0?._dop?.hist; let v = k === 4 ? _b0?._dop?.isat : _b0?._dop?.gamma; if (Array.isArray(h)) for (let q = h.length - 1; q >= 0; q--) if (h[q][0] <= _bS) { v = h[q][k]; break; } return (Number.isFinite(v) && (k === 4 ? v > 0 : v >= 0)) ? v : d; };   /* the BODY's own part inside the graph's step: its joint Kerr, its cap, its precession — as the pair's branch below */
-              if (lm === 0) _gpu.applyGroupSpm(b, g.body.dens, -_hv(5, SOL_GAMMA), _hv(4, _TB_ISAT), _bdt); if (_capG && e0 > 0) _gpu.applyGroupCap(b, g.body.dens, e0);
-              if (uS) { if (g.body.dq) _gpu.dualQmixEyeSlots(b[0], b[1], b[2], b[3], uS.r.z0, uS.r.z1, uS.d.z0, uS.d.z1); else _gpu.quatMixEyeSlots(b[0], b[1], uS.z0, uS.z1); } _metaStat.body = (_metaStat.body | 0) + 1; }
+          if (g.cp != null) { _frJFlush(); _frJA = _frJOk(g, ids, st) ? new Set(ids) : null; try { for (const j of ids) _tbAdvanceTo(j, st(j), _tbStep[j] + 1, _bodySet.has(j) ? _GRP_OPTS : _CPL_OPTS); } finally { _frJA = null; }   /* ⇄ each layer its own full step (every body's members: the body's), then the exchange */
+            for (const bd of _bodies) { const b = bd.ids, _b0 = st(b[0]), _blm = _b0.linMode | 0, _bS = (_b0.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[b[0]] - 1) / sub) + 1, _bdt = _dtOfBeatR(b[0], _b0, _bS), _hv = (k, d) => { const h = _b0?._dop?.hist; let v = k === 4 ? _b0?._dop?.isat : _b0?._dop?.gamma; if (Array.isArray(h)) for (let q = h.length - 1; q >= 0; q--) if (h[q][0] <= _bS) { v = h[q][k]; break; } return (Number.isFinite(v) && (k === 4 ? v > 0 : v >= 0)) ? v : d; };   /* each BODY's own part inside the graph's step: its joint Kerr, its cap, and (for register pairs) its precession */
+              let _be0 = 0; for (const j of bd.dens) _be0 += +st(j)?.e0 || 0;
+              if (_blm === 0) _gpu.applyGroupSpm(b, bd.dens, -_hv(5, SOL_GAMMA), _hv(4, _TB_ISAT), _bdt);
+              if (_capOf(b) && _be0 > 0) _gpu.applyGroupCap(b, bd.dens, _be0);
+              if (bd.reg && uS) { if (bd.dq) _gpu.dualQmixEyeSlots(b[0], b[1], b[2], b[3], uS.r.z0, uS.r.z1, uS.d.z0, uS.d.z1); else _gpu.quatMixEyeSlots(b[0], b[1], uS.z0, uS.z1); }
+              _metaStat.body = (_metaStat.body | 0) + 1; }
             const _c0 = st(ids[0]), _C0 = (_c0.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[ids[0]] - 1) / sub) + 1, _dt = _dtOfBeatR(ids[0], _c0, _C0);
             if (g.pc.length && _gpu.quatLeftFieldEyeSlots) { for (const e of g.pc) { /* ⚛ the density–density edge (op.xk): ψ_a·e^{−i·k·xk·|ψ_b|²·δτ}, ψ_b·e^{−i·k·xb·|ψ_a|²·δτ} — exact (a phase leaves both densities) */ if (+e.op.dr) { if (_gpu.diracKEyeSlots) { _cgToDom(e.a, "k", 1); _cgToDom(e.b, "k", 1); const _dn = +e.op.dr === 2, _dT = _dn ? _dirNatTex(e.a, st(e.a), _C0, _dt, e.k) : null; _gpu.diracKEyeSlots(e.a, e.b, _dn ? e.k : (+e.op.dm || 0), _dn ? 1 : e.k, _dt, _dT); _cgToDom(e.a, "k", -1); _cgToDom(e.b, "k", -1); _metaStat.dr = (_metaStat.dr | 0) + 1; } }   /* ⚛ the Dirac edge (op.dr): the two held members a 2-spinor, its exact per-mode step in the dual (module note at ifs-gpu diracKEyeSlots / _dirNatTex) */
               else if (+e.op.hb) { const _ln = (e.op.hb | 0) - 1; if (_gpu.pairSqueezeFieldEyeSlots && _gpu.applyGroupSpm && _gpu.eyeSlotPrimed(_ln)) { const _hx = typeof window !== "undefined" ? window.AHC_HBX : null; if (_hx !== "c") _gpu.applyGroupSpm([e.a, e.b], [_ln], 2 * e.k, 1e30, _dt / 2); if (_hx !== "x") _gpu.pairSqueezeFieldEyeSlots(e.a, e.b, _ln, -e.k * _dt); if (_hx !== "c") _gpu.applyGroupSpm([e.a, e.b], [_ln], 2 * e.k, 1e30, _dt / 2);   /* (debug window.AHC_HBX: "x" the cross phase alone, "c" the coupling alone) */ _metaStat.hb = (_metaStat.hb | 0) + 1; } }   /* ⚛ the bosons' Andreev edge (op.hb): the cross phase −2U|ψ₀|² halves around the hyperbolic coupling through ψ₀² (lab frame: the condensate's own clock) */
-              else if (+e.op.xk) { if (_gpu.applyGroupSpm) { _gpu.applyGroupSpm([e.a], [e.b], e.k * (+e.op.xk), 1e30, _dt); _gpu.applyGroupSpm([e.b], [e.a], e.k * (+e.op.xb || +e.op.xk), 1e30, _dt); _metaStat.xk = (_metaStat.xk | 0) + 1; } } else if (+e.op.sq) { const _pq = _ptEnv(e, _c0, _C0, ids[0], sub); if (_gpu.squeezeEyeSlot && _pq > 1e-9) { _gpu.squeezeEyeSlot(+e.op.sq > 0 ? e.a : e.b, +e.op.sq > 0 ? e.b : e.a, e.k * _dt * _pq, e.ph); _metaStat.sq = (_metaStat.sq | 0) + 1; } } else if (+e.op.ds) { if (_gpu.dispersiveEyeSlots) { _gpu.dispersiveEyeSlots(+e.op.ds > 0 ? e.a : e.b, +e.op.ds > 0 ? e.b : e.a, e.k * _dt); _metaStat.ds = (_metaStat.ds | 0) + 1; } } else if (+e.op.rb) { const _pe = _ptEnv(e, _c0, _C0, ids[0], sub); if (+e.op.ba && _gpu.threeWaveEyeSlots) { _gpu.threeWaveEyeSlots(e.a, e.b, Math.abs(e.op.rb | 0) - 1, e.k * _dt * _pe, e.ph + _ptEnv.n * (+e.op.pq || 0), +e.op.rb < 0); _metaStat.tw = (_metaStat.tw | 0) + 1; } else if (_gpu.rabiFieldEyeSlots && _pe > 1e-9) { _gpu.rabiFieldEyeSlots(e.a, e.b, Math.abs(e.op.rb | 0) - 1, e.k * _dt * _pe, e.ph + _ptEnv.n * (+e.op.pq || 0), +e.op.rb < 0); _metaStat.rb = (_metaStat.rb | 0) + 1; } if (+e.op.rb2 && +e.op.k2 && _gpu.threeWaveEyeSlots) { _gpu.threeWaveEyeSlots(e.a, e.b, Math.abs(e.op.rb2 | 0) - 1, +e.op.k2 * _dt, 0, +e.op.rb2 < 0); _metaStat.tw = (_metaStat.tw | 0) + 1; } } else { const _pm = !(typeof window !== "undefined" && window.AHC_PC_MET === 0) ? _cgMetTexR(ids[0], _c0, _C0, _dt) : null; if (_pm) { if (!_frOn(st(e.a), _C0)) _cgMetX(e.a, 1, _pm); if (!_frOn(st(e.b), _C0)) _cgMetX(e.b, 1, _pm); } _gpu.quatLeftFieldEyeSlots(e.a, e.b, (e.op.pc | 0) - 1, e.k * _dt); if (_pm) { if (!_frOn(st(e.a), _C0)) _cgMetX(e.a, -1, _pm); if (!_frOn(st(e.b), _C0)) _cgMetX(e.b, -1, _pm); } } }   /* THE ANDREEV EDGE IN THE MEDIUM's METRIC COORDINATES (2026-11-19 — the ⑮ norm drift FOUND): the medium's own step conserves its metric norm Q = |R̂|² + r(k)·|Î|², not |ψ|²; a cell-by-cell pass in plain coordinates conserves |ψ|² — alternated, with passes that MIX modes (the edge's textured lens, ⑮'s trap-shaped level) the two pump each other: MEASURED ⑮ (pair field frozen) ×4.9 in 700 beats; in metric coordinates (as the plain couplers already step, _cgMetX) −3.3 % in ~2000. window.AHC_PC_MET = 0 turns it off (debug) */   /* (op.rb: the LIGHT-DRIVEN edge — IFSGpu.rabiFieldEyeSlots) */ _metaStat.nb = (_metaStat.nb | 0) + 1; }   /* ⇄ THE ANDREEV EDGE (op.pc): the lens is another slot's FIELD, the action phase-conjugating (IFSGpu.quatLeftFieldEyeSlots) — a sheaf edge whose transition map is a third section */
+              else if (+e.op.xk) { if (_gpu.applyGroupSpm) { const _sa = st(e.a), _sb = st(e.b), _Ca = (_sa.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[e.a] - 1) / sub) + 1, _Cb = (_sb.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[e.b] - 1) / sub) + 1, _dtA = _dtOfBeatR(e.a, _sa, _Ca) || _dt, _dtB = _dtOfBeatR(e.b, _sb, _Cb) || _dt; _gpu.applyGroupSpm([e.a], [e.b], e.k * (+e.op.xk), 1e30, _dtA); _gpu.applyGroupSpm([e.b], [e.a], e.k * (+e.op.xb || +e.op.xk), 1e30, _dtB); _metaStat.xk = (_metaStat.xk | 0) + 1; } } else if (+e.op.sq) { const _pq = _ptEnv(e, _c0, _C0, ids[0], sub); if (_gpu.squeezeEyeSlot && _pq > 1e-9) { _gpu.squeezeEyeSlot(+e.op.sq > 0 ? e.a : e.b, +e.op.sq > 0 ? e.b : e.a, e.k * _dt * _pq, e.ph); _metaStat.sq = (_metaStat.sq | 0) + 1; } } else if (+e.op.ds) { if (_gpu.dispersiveEyeSlots) { _gpu.dispersiveEyeSlots(+e.op.ds > 0 ? e.a : e.b, +e.op.ds > 0 ? e.b : e.a, e.k * _dt); _metaStat.ds = (_metaStat.ds | 0) + 1; } } else if (+e.op.rb) { const _sa = st(e.a), _Ca = (_sa.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[e.a] - 1) / sub) + 1, _dtR = _dtOfBeatR(e.a, _sa, _Ca) || _dt, _pe = _ptEnv(e, _sa, _Ca, e.a, sub); if (+e.op.ba && _gpu.threeWaveEyeSlots) { _gpu.threeWaveEyeSlots(e.a, e.b, Math.abs(e.op.rb | 0) - 1, e.k * _dtR * _pe, e.ph + _ptEnv.n * (+e.op.pq || 0), +e.op.rb < 0); _metaStat.tw = (_metaStat.tw | 0) + 1; } else if (_gpu.rabiFieldEyeSlots && _pe > 1e-9) { _gpu.rabiFieldEyeSlots(e.a, e.b, Math.abs(e.op.rb | 0) - 1, e.k * _dtR * _pe, e.ph + _ptEnv.n * (+e.op.pq || 0), +e.op.rb < 0); _metaStat.rb = (_metaStat.rb | 0) + 1; } if (+e.op.rb2 && +e.op.k2 && _gpu.threeWaveEyeSlots) { _gpu.threeWaveEyeSlots(e.a, e.b, Math.abs(e.op.rb2 | 0) - 1, +e.op.k2 * _dtR, 0, +e.op.rb2 < 0); _metaStat.tw = (_metaStat.tw | 0) + 1; } } else if (+e.op.pip) { const _ln = (e.op.pip | 0) - 1, _isPfb = !!(+e.op.pfb && e.a !== e.b);
+                if (_isPfb) {
+                  if (_gpu.chiralMajFusionBackAction && _gpu.eyeSlotPrimed(_ln)) {
+                    const _sa = st(e.a), _Ca = (_sa.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[e.a] - 1) / sub) + 1, _dtA = _dtOfBeatR(e.a, _sa, _Ca) || _dt, _kW = _kOfBeatR(_sa, _Ca);
+                    const _pfw = e.op.pfw, _pfwOk = Array.isArray(_pfw) && _pfw.length >= 2 ? (_kW >= (_pfw[0] | 0) && _kW <= (_pfw[1] | 0)) : (!e.op.pcu || _kW >= (e.op.pcu | 0));
+                    if (_pfwOk) {
+                      const _dP = _pipDTexR(e.a, _sa, _Ca, _dtA, +e.op.pkf || 0.8), _sc = e.k * (_dP.mu || 0.35), _sA = (((_tbStep[e.a] - 1) % sub) + sub) % sub;
+                      let _str = 1; for (const _dv of [4, 2]) { if (sub % _dv === 0 && _dv * _dtA * Math.abs(_sc) * 1.25 <= 0.45) { _str = _dv; break; } }
+                      if ((_sA % _str) === ((_str - 1) >> 1)) { _gpu.chiralMajFusionBackAction(e.a, e.b, _ln, _dP.t, _sc * (+e.op.pba || 0) * (+e.op.pfb || 0), _dtA * _str); _metaStat.pipFb = (_metaStat.pipFb | 0) + _str; }
+                    }
+                  }
+                } else if (_gpu.chiralAndreevEyeSlots && _gpu.eyeSlotPrimed(_ln)) { const _same = e.a === e.b, _sa = st(e.a), _sb = _same ? _sa : st(e.b), _Ca = (_sa.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[e.a] - 1) / sub) + 1, _Cb = _same ? _Ca : ((_sb.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[e.b] - 1) / sub) + 1), _dtA = _dtOfBeatR(e.a, _sa, _Ca) || _dt, _dP = _pipDTexR(e.a, _sa, _Ca, _dtA, +e.op.pkf || 0.8), _sc = e.k * (_dP.mu || 0.35), _kW = _kOfBeatR(_sa, _Ca), _prepCool = _same && +e.op.pcool > 0 && (!e.op.pcu || _kW < (e.op.pcu | 0)), _projCool = _same && +e.op.pcool > 0 && Array.isArray(e.op.pcr) && e.op.pcr.length >= 2 && _kW >= (e.op.pcr[0] | 0) && _kW < (e.op.pcr[1] | 0), _coolOn = (_prepCool || _projCool) && !!_gpu.chiralBdgCoolSlot;
+                  const _sA = (((_tbStep[e.a] - 1) % sub) + sub) % sub; let _str = 1; const _strCap = _same ? 0.45 : 0.24, _strList = _same ? [4, 2] : [8, 4, 2]; for (const _dv of _strList) { if (sub % _dv === 0 && _dv * _dtA * Math.abs(_sc) * 1.25 <= _strCap) { _str = _dv; break; } }
+                  if ((_sA % _str) === ((_str - 1) >> 1)) { const _pm = !(typeof window !== "undefined" && window.AHC_PC_MET === 0) ? _cgMetTexR(e.a, _sa, _Ca, _dtA) : null; if (_pm) { if (!_frOn(_sa, _Ca)) _cgMetX(e.a, 1, _pm); if (!_same && !_frOn(_sb, _Cb)) _cgMetX(e.b, 1, _pm); } _gpu.chiralAndreevEyeSlots(e.a, e.b, _ln, _dP.t, _sc, _dtA * _str, _same ? 0 : _sc * (+e.op.pba || 0), _same ? 0 : (+e.op.pcool || 0)); if (_pm) { if (!_frOn(_sa, _Ca)) _cgMetX(e.a, -1, _pm); if (!_same && !_frOn(_sb, _Cb)) _cgMetX(e.b, -1, _pm); } _metaStat.pip = (_metaStat.pip | 0) + _str; }
+                  if (_coolOn && ((_sA & 1) === (sub > 1 ? 1 : 0))) { const _omT = _cgOmTexR(e.a, _sa, _Ca, _dtA), _omC = _cgOmM.c || _omT, _extP = _pipExtPotR(e.a, _sa, _Ca, _dtA, _sA), _gV0 = (_sa?.guide && _sa.guide.shape !== "live" && !_sa.guide.off) ? (+_sa.guide.V0 || 0) : 0; let _lvv = +_sa?.pot?.lv?.[0] || 0; if (_sa?.pot?.lv?.length >= 2 && +_sa.pot.lv[1] > 0) { const _f = _cgOmM.f, _mF = (+_sa.pot.lv[1]) * G / (2 * Math.PI), _m0 = Math.max(0, Math.min((G >> 1) - 2, Math.floor(_mF))), _tt = _mF - _m0; _lvv += (_f[0] - _f[_m0]) * (1 - _tt) + (_f[0] - _f[_m0 + 1]) * _tt - _gV0; } const _muC = Math.max(0.05, _dP.mu || 0.35), _etaC = (+e.op.pcool) / (_muC * _muC * (1 + 0.5 * e.k * e.k)), _nP = _projCool ? 3 : 2, _doAl = _prepCool && _sA === (sub > 1 ? 1 : 0) && (!e.op.pcu || _kW < (e.op.pcu | 0) - 18); _gpu.chiralBdgCoolSlot(e.a, _ln, _dP.t, _omC, _gV0 ? e.a : null, _gV0, _lvv, _sc, _etaC, _muC, 1.0, _nP, _doAl, _extP?.tex || null, _extP ? 1.0 : 0); _metaStat.pipCool = (_metaStat.pipCool | 0) + _nP; } } } else { const _sa = st(e.a), _sb = st(e.b), _Ca = (_sa.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[e.a] - 1) / sub) + 1, _Cb = (_sb.descStep0 ?? 0) + Math.floor(Math.max(0, _tbStep[e.b] - 1) / sub) + 1, _pm = !(typeof window !== "undefined" && window.AHC_PC_MET === 0) ? _cgMetTexR(ids[0], _c0, _C0, _dt) : null; if (_pm) { if (!_frOn(_sa, _Ca)) _cgMetX(e.a, 1, _pm); if (!_frOn(_sb, _Cb)) _cgMetX(e.b, 1, _pm); } _gpu.quatLeftFieldEyeSlots(e.a, e.b, (e.op.pc | 0) - 1, e.k * _dt); if (_pm) { if (!_frOn(_sa, _Ca)) _cgMetX(e.a, -1, _pm); if (!_frOn(_sb, _Cb)) _cgMetX(e.b, -1, _pm); } } }   /* THE ANDREEV EDGE IN THE MEDIUM's METRIC COORDINATES (2026-11-19 — the ⑮ norm drift FOUND): the medium's own step conserves its metric norm Q = |R̂|² + r(k)·|Î|², not |ψ|²; a cell-by-cell pass in plain coordinates conserves |ψ|² — alternated, with passes that MIX modes (the edge's textured lens, ⑮'s trap-shaped level) the two pump each other: MEASURED ⑮ (pair field frozen) ×4.9 in 700 beats; in metric coordinates (as the plain couplers already step, _cgMetX) −3.3 % in ~2000. window.AHC_PC_MET = 0 turns it off (debug) */   /* (op.rb: the LIGHT-DRIVEN edge — IFSGpu.rabiFieldEyeSlots) */ _metaStat.nb = (_metaStat.nb | 0) + 1; }   /* ⇄ THE ANDREEV EDGE (op.pc): the lens is another slot's FIELD, the action phase-conjugating (IFSGpu.quatLeftFieldEyeSlots) — a sheaf edge whose transition map is a third section */
+            if (!g.cp.length && !g.cd.length) continue;
             const _fm = _cgForm(world.getNodeState("register")), _ck = ids.join(",") + "|" + g.cp.map((e) => e.a + "-" + e.b + ":" + e.k + ":" + e.ph).join(";") + "|" + _dt + "|" + _fm; _cgOpsM.ops = _cgLru(_cgMeshL, _ck, () => { _metaStat.cgMesh = (_metaStat.cgMesh | 0) + 1; return _cgExpOps(ids, g.cp, _dt, _fm); }, 16);
             const _dg = (E, D) => _cgDiag(ids, E, D, _fm), _xTau = (o, dom) => dom === "k" ? o?.tau : dom === "hg" ? o?.frft : dom === "x" ? o?.xtau : 0, _tabOf = (dom, L) => dom === "k" ? _cgOmTexR(ids[0], _c0, _C0, _dt) : dom === "hg" ? _cgHgTexR() : (L && L.some((e) => +e.tau)) ? _cgOmXTexR(ids[0], _c0, _C0, _dt) : null;   /* the degree term per member; an edge's domain parameter (x: the native lens) */   /* INCREMENTAL: one entry per component (two components no longer evict each other every beat) */   /* the component's EXACT step, decomposed into a coupler mesh (module note) */
             const _pl = _cgPlanR(ids, g.cp, g.cd);   /* the component's step (module note at _cgPlan) */
@@ -14692,10 +15857,12 @@ function makeRenderer(core) {
                 ph(-1); for (const o of _cgOpsM.ops) _gpu.quatMixEyeSlots(o.a, o.b, o.u0, o.u1); _cgGph(ids, _cgOpsM.ops.gph); ph(1); _metaStat.cpl = (_metaStat.cpl | 0) + 1; }
               _frJHalf(ids, true); for (const v of ids) _cgMetK(v, -1, _cgMetTexR(ids[0], _c0, _C0, _dt)); _metaStat.cplMet = (_metaStat.cplMet | 0) + 1; continue; }
             const _gtX = _mv === true ? _cgMetTexR(ids[0], _c0, _C0, _dt) : null; if (_gtX) for (const v of ids) _cgMetX(v, 1, _gtX);   /* masks / F^a present: the metric only when forced ("on" — two more FFT pairs per slot per sub-step: MEASURED 19.4 → 11.9 beats/s on a 4-slot multiverse, the joiner could not catch up); "auto" keeps the plain frame here */
-            const _dE = (dom) => g.cd.map((d) => ({ a: ids.indexOf(d.from), b: ids.indexOf(d.to), k: d.k, ph: d.ph, mx: d.op?.mx, my: d.op?.my, lens: d.op?.lens, tau: _xTau(d.op, dom), taui: dom === "k" ? d.op?.taui || 0 : 0, dir: 1 }));   /* ⇀ the one-way arrows */
-            if (_pl.kind === "pointwise") { const E2 = [...g.cp.map((e) => ({ a: ids.indexOf(e.a), b: ids.indexOf(e.b), k: e.k, ph: e.ph, mx: e.op?.mx, my: e.op?.my, lens: e.op?.lens, tau: _xTau(e.op, _pl.dom) })), ...(_pl.split ? [] : _dE(_pl.dom))];
-              const tab = _tabOf(_pl.dom, E2); if (_pl.dom !== "x") for (const v of ids) _cgToDom(v, _pl.dom, 1);
-              _cgPw(ids, E2, _dt, _pl.dom === "x" ? 0 : 1, tab, _dg(g.cp, _pl.split ? [] : g.cd), _pl.dom === "x" && !!tab); if (_pl.dom !== "x") for (const v of ids) _cgToDom(v, _pl.dom, -1); _metaStat.cplX = (_metaStat.cplX | 0) + 1; _arrowPasses(); if (_gtX) for (const v of ids) _cgMetX(v, -1, _gtX); continue; }
+            const _dE = (dom, sIds = ids) => g.cd.map((d) => ({ a: sIds.indexOf(d.from), b: sIds.indexOf(d.to), k: d.k, ph: d.ph, mx: d.op?.mx, my: d.op?.my, lens: d.op?.lens, tau: _xTau(d.op, dom), taui: dom === "k" ? d.op?.taui || 0 : 0, dir: 1 }));   /* ⇀ the one-way arrows */
+            if (_pl.kind === "pointwise") { const _cdL = _pl.split ? [] : g.cd, _lIds = [...new Set([...g.cp.flatMap((e) => [e.a, e.b]), ..._cdL.flatMap((d) => [d.from, d.to])])].sort((a, b) => a - b);
+              if (_lIds.length >= 2) { const E2 = [...g.cp.map((e) => ({ a: _lIds.indexOf(e.a), b: _lIds.indexOf(e.b), k: e.k, ph: e.ph, mx: e.op?.mx, my: e.op?.my, lens: e.op?.lens, tau: _xTau(e.op, _pl.dom) })), ...(_pl.split ? [] : _dE(_pl.dom, _lIds))];
+                const tab = _tabOf(_pl.dom, E2); if (_pl.dom !== "x") for (const v of _lIds) _cgToDom(v, _pl.dom, 1);
+                _cgPw(_lIds, E2, _dt, _pl.dom === "x" ? 0 : 1, tab, _cgDiag(_lIds, g.cp, _cdL, _fm), _pl.dom === "x" && !!tab); if (_pl.dom !== "x") for (const v of _lIds) _cgToDom(v, _pl.dom, -1); _metaStat.cplX = (_metaStat.cplX | 0) + 1; }
+              _arrowPasses(); if (_gtX) for (const v of ids) _cgMetX(v, -1, _gtX); continue; }
             const _gg = _pl.kind === "gauge" ? _pl : null, _msk = (sgn) => { if (!_gg) return; for (const v of ids) { if (_gg.single) { const t = _gg.acc.get(v); if (t) _cgApplyOp(v, t, sgn, ids[0], _c0, _C0, _dt); } else { const sq = _gg.seq.get(v) || []; if (sgn < 0) for (let q = sq.length - 1; q >= 0; q--) _cgApplyOp(v, sq[q], -1, ids[0], _c0, _C0, _dt); else for (const o of sq) _cgApplyOp(v, o, 1, ids[0], _c0, _C0, _dt); } } };   /* M† … M: the edges' medium operators as a gauge */
             _msk(-1); for (const o of _cgOpsM.ops) _gpu.quatMixEyeSlots(o.a, o.b, o.u0, o.u1); _cgGph(ids, _cgOpsM.ops.gph); _msk(1); _metaStat.cpl = (_metaStat.cpl | 0) + 1;
             _arrowPasses();
@@ -15585,10 +16752,12 @@ function makeRenderer(core) {
         const _rmR = _t2?.rm && !_t2.sep2 && !_fpR && !_t2?.rel && _gpu.applyEyePhaseTex ? _rmTabs(i, st, _t2.rm, (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, dtL) : null; if (_rmR) _metaStat.rm = (_metaStat.rm | 0) + 1; if (_rmR && (useSpectral || st.pot?.fm)) { _gpu._specPostUsed = false; _gpu._specPost = { tex: _rmR.corr, s: dtL }; }   /* ⚛ the medium turned: its Ω(R₋θk) in the step's own dual */
         const _relT = _t2?.rel && !_t2.sep2 && !_fpR && _gpu.applyEyePhaseTex ? _cgOmTexR(i, st, (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, dtL) : null; if (_relT && (useSpectral || st.pot?.fm)) { _gpu._specPostUsed = false; _gpu._specPost = { tex: _relT, s: dtL }; }   /* ⚛F the pair's relative motion: the medium's own Ω once more in the step's dual — the kinetic ε(q) + ε(−q) = 2ε(q) */   /* ⚛F the pair's own kinetic INSIDE the step's own dual (the correction to the medium's per-mode phase) */
         if (_t2?.sep2 && (useSpectral || st.pot?.fm) && _gpu.applyEyePhaseTex) { _gpu._specPostUsed = false; _gpu._specPost = { tex: _tb2SepR(i, st, (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, dtL), s: dtL }; }   /* ⚇ the declared separable kinetic INSIDE the step's own dual (one FFT pair, not two) */
-        _frAmp = null; if (st.pot?.fm && _bthB && _gpu.applyEyeAmpTex && !(typeof window !== "undefined" && window.AHC_FRAMP === 0)) { const _bq = _bthParse(_bthB); if (_bq && _bq.gd > 0) { const _Sq = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1; _frAmp = { tex: () => (_fpR ? _fpR.omT : _rmR ? _rmR.om : _cgOmTexR(i, st, _Sq, dtL)), s: _bq.gd * dtL * (_relT ? 2 : 1), used: false }; } }   /* (the table fetched right at its use) */
+        _frAmp = null; if (st.pot?.fm && _bthB && _gpu.applyEyeAmpTex && !(typeof window !== "undefined" && window.AHC_FRAMP === 0)) { const _bq = _bthParse(_bthB); if (_bq && _bq.gd > 0) { const _Sq = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1; _frAmp = { tex: () => (_fpR ? _fpR.omT : _rmR ? _rmR.om : _cgOmTexR(i, st, _Sq, dtL * _lkR)), s: _bq.gd * dtL * _lkR * (_relT ? 2 : 1), used: false }; } }   /* (the table fetched right at its use; scaled by _lkR so imaginary-time bath matches linkRate·Ω(k) kinetic Hamiltonian) */
         const _grS = _grStrangOn() && !!st.pot?.fm && _spmOn && !_noNL && !(+(st._dop?.sigma) > 0) && !!st.guide && st.guide.shape !== "live" && !st.guide.off && !(+st.guide.osc > 0) && !(+st.guide.pcf > 0) && _gpu.applyEyeDampGuide && (() => { const q = _bthB && _bthParse(_bthB); return !!(q && q.gd > 0); })();   /* ⚛ THE LAW's SPLIT SYMMETRIC (module note at _grStrangOn) */
         if (_grS) { const _bq = _bthParse(_bthB), _Sq = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, _gV = (+st.guide.V0 || 0) * _hoV(st.guide, _bHo(s)), _muq = Number.isFinite(_bq.dm) ? _muTopR(i, st, _Sq, dtL, _gV) + _bq.dm : 0; _gdUpR(i, st);
-          _gpu.applyEyeNlSpm(-uGamma, _isatB, dtL / 2); _gpu.applyEyeGuide(i, _gV * dtL / 2); _gpu.applyEyeDampGuide(i, _gV, uGamma, _isatB, _bq.gd * dtL / 2, _muq); _metaStat.grS = (_metaStat.grS | 0) + 1; }   /* the first halves of the cell-local generator (Kerr + guide, phase and damping) before the kinetic step */
+          _gpu.applyEyeNlSpm(-uGamma, _isatB, dtL / 2); _gpu.applyEyeGuide(i, _gV * dtL / 2); _gpu.applyEyeDampGuide(i, _gV, uGamma, _isatB, _bq.gd * dtL / 2, _muq);
+          if (_t2?.pins && _gpu.applyEyePins) { const _sb = _tbSub() || 1, _btP = _kOfBeatR(st, _Sq) + ((((s % _sb) + _sb) % _sb) + 0.5) / _sb, _pp = _pinsPos(_t2.pins, _btP, G); _gpu.applyEyePins(_pp, +_t2.pins[1] * dtL / 2, +_t2.pins[2], false); _gpu.applyEyePins(_pp, +_t2.pins[1] * _bq.gd * dtL / 2, +_t2.pins[2], true); }
+          if (_t2?.hsteer && _gpu.applyEyeHoloSteer) { const _hs = _t2.hsteer, _btH = _kOfBeatR(st, _Sq), _omH = _cgOmTexR(i, st, _Sq, dtL), _spH = _holoPos(_hs, _btH, G), _faH = _hs.length >= 10 ? +_hs[9] : 1, _isFracH = _faH > 0.04 && _faH < 0.999 && !!_gpu.applyEyeFracHoloSteer, _hn = _holoNormR(_cgOmM.k, _cgOmM.f, +_hs[2], +_hs[7], _spH.length, !_isFracH && !!+_hs[8]), _hk = _cgOmM.k + ((+_hs[0] === 0) ? "|s" : "|" + _btH) + "|" + _hs.join(","); if (_isFracH) { const _fs = _fracHoloSpec(0, _spH, _hn, _faH, _cgSymR(), +_hs[3], !!+_hs[8], _btH, _hk); _gpu.applyEyeFracHoloSteer(_omH, _fs.spots, _hn.tau, +_hs[7], !!+_hs[8], _fs.normPeak, +_hs[1] * dtL / 2, false, _hk, _fs.spec); _gpu.applyEyeFracHoloSteer(_omH, _fs.spots, _hn.tau, +_hs[7], !!+_hs[8], _fs.normPeak, +_hs[1] * _bq.gd * dtL / 2, true, _hk, _fs.spec); } else { const _wg = _holoWgs4(_hn, _spH, _hk); _gpu.applyEyeHoloSteer(_omH, _spH, _hn.tau, +_hs[7], !!+_hs[8], _wg ? _wg.peak : _hn.peak, +_hs[1] * dtL / 2, false, _hk, _wg ? _wg.ph : null, _wg ? _wg.wt : null); _gpu.applyEyeHoloSteer(_omH, _spH, _hn.tau, +_hs[7], !!+_hs[8], _wg ? _wg.peak : _hn.peak, +_hs[1] * _bq.gd * dtL / 2, true, _hk, _wg ? _wg.ph : null, _wg ? _wg.wt : null); } } _metaStat.grS = (_metaStat.grS | 0) + 1; }   /* the first halves of the cell-local generator (Kerr + guide + pins/hsteer, phase and damping) before the kinetic step */
         if (_lkH) { _metaStat.nk = (_metaStat.nk | 0) + 1; }   /* ⚛ A HELD SLOT = a link layer of zero optical length (linkrate 0; user 2026-11-15: "it may already exist natively"): the kinetic step is NOT TAKEN — every cell keeps its own field, only the slot's levels and edges act. (A first form took the step and undid its phase: a residue — the medium's step is not a pure phase; held vacuum squeezed by itself, variances 0.48 / 0.53 → 0.34 / 0.83 in 26 beats.) */ else
         if (st.pot?.fm && _frStep(i, st, s, dtL * _lkR)) { }   /* ⚛ THE OWN FRAME's step (module note at _frStep) */ else
         if (useSpectral) _gpu.stepEyeSpectral(dtL * _lkR, _springKOf());                           // SPECTRAL linear step (+ optional spectral spring toward the att)
@@ -15628,12 +16797,15 @@ function makeRenderer(core) {
           else _gpu.applyEyePCF(i, _kq, Math.cos(_th), Math.sin(_th)); _metaStat.pcf = (_metaStat.pcf | 0) + 1; }
         if (_leak > 0 && _gpu.applyEyeScale) _gpu.applyEyeScale(1 - _leak);
         if (_bthB && _gpu.applyEyeBath) { const _bp = _bthParse(_bthB); if (_bp && _bp.D > 0) { _gpu.applyEyeBath(Math.sqrt(_bp.D * dtL / 2) * (+st.e0 > 0 ? Math.sqrt(+st.e0 / N) : 1), _bp.seed, i, ((st.descStep0 ?? 0) * (_tbSub() || 1)) + s + 1); _metaStat.bath = (_metaStat.bath | 0) + 1; }
-          if (_bp && _bp.gd > 0 && _gpu.applyEyeAmpTex && _gpu.fftEye) { const _Sd = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, _om = _cgOmTexR(i, st, _Sd, dtL), _gdV = (st.guide && st.guide.shape !== "live" && !st.guide.off) ? (+st.guide.V0 || 0) * _hoV(st.guide, _bHo(s)) : 0;   /* ◌ the SGPE damping: a step in imaginary time (module note at _bthParse) */
+          if (_bp && _bp.gd > 0 && _gpu.applyEyeAmpTex && _gpu.fftEye) { const _Sd = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, _om = _cgOmTexR(i, st, _Sd, dtL * _lkR), _gdV = (st.guide && st.guide.shape !== "live" && !st.guide.off) ? (+st.guide.V0 || 0) * _hoV(st.guide, _bHo(s)) : 0;   /* ◌ the SGPE damping: a step in imaginary time (module note at _bthParse) */
             const _mu = Number.isFinite(_bp.dm) ? _muTopR(i, st, _Sd, dtL, _gdV) + _bp.dm : 0;   /* ◌ grand-canonical: this slot's own reservoir */
-            if (!_frAmpUsed) { _gpu.fftEye(false); _gpu.applyEyeAmpTex(_fpR ? _fpR.omT : _rmR ? _rmR.om : _om, _bp.gd * dtL * (_relT ? 2 : 1)); _gpu.fftEye(true); }   /* (in the frame: already taken with the step — complex proper time) */ if (_relT) _gpu.applyEyeAmpTex(_ferSiteTex(), +_t2.rel[0] * _bp.gd * dtL);   /* (⚛F the pair: its doubled kinetic and the contact — imaginary time) */ _gpu.applyEyeDampGuide(i, _gdV, (_spmOn && !_noNL) ? uGamma : 0, _isatB, _bp.gd * (_grS ? dtL / 2 : dtL), _mu); if (_t2?.nlc && _t2.nlc.length === 5 && +_t2.nlc[2] >= 0 && +_t2.nlc[0] > 0 && _gpu.applyEyeSlotRe) _gpu.applyEyeSlotRe(+_t2.nlc[2] | 0, +_t2.nlc[0], _bp.gd * (_grS ? dtL / 2 : dtL), true); else if (_t2?.nlc && +_t2.nlc[0] > 0 && _spmOn && !_noNL && _gpu.applyEyeNlDampNonlocal) _gpu.applyEyeNlDampNonlocal(-(+_t2.nlc[0]), _bp.gd * (_grS ? dtL / 2 : dtL)); if (_t2?.stir && +_t2.stir[3] === 0 && +_t2.stir[5] !== 1 && _gpu.applyEyeStirAmp) { const _c0 = (G - 1) / 2; _gpu.applyEyeStirAmp(+_t2.stir[0] * _bp.gd * (_grS ? dtL / 2 : dtL), _c0 + +_t2.stir[2], _c0, +_t2.stir[1]); }   /* (a STATIC post is part of the energy the damping relaxes — a moving stirrer stays a drive) */   /* ⚛ ㊸ the damping relaxes the WHOLE energy — the nonlocal attraction too (the kernel set by the Kerr step above) */ if (_fpR?.T && _gpu.applyEyeEos) _gpu.applyEyeEos(_fpR.lutT, _fpR.T.L, _fpR.T.Imax, _bp.gd * dtL, true); _metaStat.damp = (_metaStat.damp | 0) + 1;
+            if (!_frAmpUsed) { _gpu.fftEye(false); _gpu.applyEyeAmpTex(_fpR ? _fpR.omT : _rmR ? _rmR.om : _om, _bp.gd * dtL * _lkR * (_relT ? 2 : 1)); _gpu.fftEye(true); }   /* (in the frame: already taken with the step — complex proper time) */ if (_relT) _gpu.applyEyeAmpTex(_ferSiteTex(), +_t2.rel[0] * _bp.gd * dtL);   /* (⚛F the pair: its doubled kinetic and the contact — imaginary time) */ _gpu.applyEyeDampGuide(i, _gdV, (_spmOn && !_noNL) ? uGamma : 0, _isatB, _bp.gd * (_grS ? dtL / 2 : dtL), _mu); if (_t2?.nlc && _t2.nlc.length === 5 && +_t2.nlc[2] >= 0 && +_t2.nlc[0] > 0 && _gpu.applyEyeSlotRe) _gpu.applyEyeSlotRe(+_t2.nlc[2] | 0, +_t2.nlc[0], _bp.gd * (_grS ? dtL / 2 : dtL), true); else if (_t2?.nlc && +_t2.nlc[0] > 0 && _spmOn && !_noNL && _gpu.applyEyeNlDampNonlocal) _gpu.applyEyeNlDampNonlocal(-(+_t2.nlc[0]), _bp.gd * (_grS ? dtL / 2 : dtL)); if (_t2?.stir && +_t2.stir[3] === 0 && +_t2.stir[5] !== 1 && _gpu.applyEyeStirAmp) { const _c0 = (G - 1) / 2; _gpu.applyEyeStirAmp(+_t2.stir[0] * _bp.gd * (_grS ? dtL / 2 : dtL), _c0 + +_t2.stir[2], _c0, +_t2.stir[1]); } if (_t2?.pins && _gpu.applyEyePins) { const _sb = _tbSub() || 1, _btP = _kOfBeatR(st, _Sd) + ((((s % _sb) + _sb) % _sb) + 0.5) / _sb; _gpu.applyEyePins(_pinsPos(_t2.pins, _btP, G), +_t2.pins[1] * _bp.gd * (_grS ? dtL / 2 : dtL), +_t2.pins[2], true); } if (_t2?.hsteer && _gpu.applyEyeHoloSteer) { const _hs = _t2.hsteer, _btH = _kOfBeatR(st, _Sd), _spH = _holoPos(_hs, _btH, G), _faH = _hs.length >= 10 ? +_hs[9] : 1, _isFracH = _faH > 0.04 && _faH < 0.999 && !!_gpu.applyEyeFracHoloSteer, _hn = _holoNormR(_cgOmM.k, _cgOmM.f, +_hs[2], +_hs[7], _spH.length, !_isFracH && !!+_hs[8]), _hk = _cgOmM.k + ((+_hs[0] === 0) ? "|s" : "|" + _btH) + "|" + _hs.join(","); if (_isFracH) { const _fs = _fracHoloSpec(0, _spH, _hn, _faH, _cgSymR(), +_hs[3], !!+_hs[8], _btH, _hk); _gpu.applyEyeFracHoloSteer(_om, _fs.spots, _hn.tau, +_hs[7], !!+_hs[8], _fs.normPeak, +_hs[1] * _bp.gd * (_grS ? dtL / 2 : dtL), true, _hk, _fs.spec); } else { const _wg = _holoWgs4(_hn, _spH, _hk); _gpu.applyEyeHoloSteer(_om, _spH, _hn.tau, +_hs[7], !!+_hs[8], _wg ? _wg.peak : _hn.peak, +_hs[1] * _bp.gd * (_grS ? dtL / 2 : dtL), true, _hk, _wg ? _wg.ph : null, _wg ? _wg.wt : null); } }   /* (a STATIC post is part of the energy the damping relaxes — a moving stirrer stays a drive) */   /* ⚛ ㊸ the damping relaxes the WHOLE energy — the nonlocal attraction too (the kernel set by the Kerr step above) */ if (_fpR?.T && _gpu.applyEyeEos) _gpu.applyEyeEos(_fpR.lutT, _fpR.T.L, _fpR.T.Imax, _bp.gd * dtL, true); _metaStat.damp = (_metaStat.damp | 0) + 1;
             if (_fpR && +_bp.pc > 0 && _fpR.mask) { _gpu.fftEye(false); _gpu.applyEyeAmpTex(_fpR.mask(+_bp.pc), 1); _gpu.fftEye(true); _metaStat.pgpe = (_metaStat.pgpe | 0) + 1; }   /* ⚛F the PGPE projector (module note at _ferMask) */   /* (⚛F: the damping toward the PAIR field's own state — its kinetic, its equation of state) */
-            if (_t2?.rot && _gpu.applyEyeLz && +_t2.rot[1] && +_t2.rot[3] !== 1) { { const _la = _bp.gd * (+_t2.rot[1]) / (_tbSub() || 1), _lR0 = st.guide && !st.guide.off ? Math.max(4, +st.guide.R || 16) : 0, _lsp = _lzSpecOn(), _lrg = _lsp ? _lzRegion(i, st, _Sd, dtL, (+_t2.rot[1]) / (dtL * (_tbSub() || 1)), _lR0 || 1e9) : null, _lR = _lrg ? _lrg.R : _lR0; if (_lrg) { _metaStat.lzRL = +_lrg.rL.toFixed(2); _metaStat.lzVg = +_lrg.vg.toFixed(4); _metaStat.lzR = _lR; _metaStat.lzR0 = _lR0; } if (_lsp && _gpu.applyEyeLzSpec(_la, (G - 1) / 2, (G - 1) / 2, _lR)) _metaStat.lzS = (_metaStat.lzS | 0) + 1; else _gpu.applyEyeLz(_la, (G - 1) / 2, (G - 1) / 2, _lR); } _metaStat.lz = (_metaStat.lz | 0) + 1; }   /* (L_z with the medium's own momentum — module note at _lzSpecOn) */ } }   /* ⚛ the bath CO-ROTATES with the trap: its damping relaxes toward the ROTATING frame's state, H + Ω·L_z (Ω per unit time = Ω per beat / (sub·dt), × γd·dt) — the rotating thermal cloud (module note at ⑩) */   // ◌ the bath: this sub-step's replicated draw (module note at _bthKey)             // mode-2 LINEAR TRAP: linear damping instead of SPM (sharp fixed point at A)
+            if (_t2?.rot && _gpu.applyEyeLz && +_t2.rot[1] && +_t2.rot[3] !== 1) { { const _la = _bp.gd * (+_t2.rot[1]) / (_tbSub() || 1), _lR0 = st.guide && !st.guide.off ? Math.max(4, +st.guide.R || 16) : 0, _lsp = _lzSpecOn(), _lrg = _lsp ? _lzRegion(i, st, _Sd, dtL, (+_t2.rot[1]) / (dtL * (_tbSub() || 1)), _lR0 || 1e9, _lkR) : null, _lR = _lrg ? _lrg.R : _lR0; if (_lrg) { _metaStat.lzRL = +_lrg.rL.toFixed(2); _metaStat.lzVg = +_lrg.vg.toFixed(4); _metaStat.lzR = _lR; _metaStat.lzR0 = _lR0; } if (_lsp && _gpu.applyEyeLzSpec(_la, (G - 1) / 2, (G - 1) / 2, _lR)) _metaStat.lzS = (_metaStat.lzS | 0) + 1; else _gpu.applyEyeLz(_la, (G - 1) / 2, (G - 1) / 2, _lR); } _metaStat.lz = (_metaStat.lz | 0) + 1; }   /* (L_z with the medium's own momentum — module note at _lzSpecOn) */ } }   /* ⚛ the bath CO-ROTATES with the trap: its damping relaxes toward the ROTATING frame's state, H + Ω·L_z (Ω per unit time = Ω per beat / (sub·dt), × γd·dt) — the rotating thermal cloud (module note at ⑩) */   // ◌ the bath: this sub-step's replicated draw (module note at _bthKey)             // mode-2 LINEAR TRAP: linear damping instead of SPM (sharp fixed point at A)
         if (_t2?.stir && _gpu.applyEyeStir) { const [_sV, _sw, _sr, _sO, _sat] = _t2.stir, _sb = _tbSub() || 1, _tb = ((st.descStep0 ?? 0) * _sb + s + 1) / _sb, _th = _sO * _propBeats(i, st, s, _sat, _tb - _sat) /* (2026-11-15: the stirrer's angle in PROPER time — mean beats of the slot's own time since its start) */, _c0 = (G - 1) / 2; if (+_t2.stir[5] === 1) { const _px = ((_c0 + _th) % G + G) % G; _gpu.applyEyeStir(_sV * dtL, _px, _c0 + _sr, _sw); } else _gpu.applyEyeStir(_sV * dtL, _c0 + _sr * Math.cos(_th), _c0 + _sr * Math.sin(_th), _sw); _metaStat.stir = (_metaStat.stir | 0) + 1; }   /* (㊷ stir[5] = 1: a STRAIGHT drag along x at v = stir[3] cells a proper beat, round the torus, y = c₀ + r) */
+        if (_t2?.pins && _gpu.applyEyePins) { const _sb = _tbSub() || 1, _Sp = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sb) + 1, _btP = _kOfBeatR(st, _Sp) + ((((s % _sb) + _sb) % _sb) + 0.5) / _sb; _gpu.applyEyePins(_pinsPos(_t2.pins, _btP, G), +_t2.pins[1] * (_grS ? dtL / 2 : dtL), +_t2.pins[2], false); _metaStat.pins = (_metaStat.pins | 0) + 1; }
+        if (_t2?.hsteer && _gpu.applyEyeHoloSteer) { const _hs = _t2.hsteer, _Sh = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, _btH = _kOfBeatR(st, _Sh), _omH = _cgOmTexR(i, st, _Sh, dtL), _spH = _holoPos(_hs, _btH, G), _faH = _hs.length >= 10 ? +_hs[9] : 1, _isFracH = _faH > 0.04 && _faH < 0.999 && !!_gpu.applyEyeFracHoloSteer, _hn = _holoNormR(_cgOmM.k, _cgOmM.f, +_hs[2], +_hs[7], _spH.length, !_isFracH && !!+_hs[8]), _hk = _cgOmM.k + ((+_hs[0] === 0) ? "|s" : "|" + _btH) + "|" + _hs.join(","); if (_isFracH) { const _fs = _fracHoloSpec(0, _spH, _hn, _faH, _cgSymR(), +_hs[3], !!+_hs[8], _btH, _hk); _gpu.applyEyeFracHoloSteer(_omH, _fs.spots, _hn.tau, +_hs[7], !!+_hs[8], _fs.normPeak, +_hs[1] * (_grS ? dtL / 2 : dtL), false, _hk, _fs.spec); } else { const _wg = _holoWgs4(_hn, _spH, _hk); _gpu.applyEyeHoloSteer(_omH, _spH, _hn.tau, +_hs[7], !!+_hs[8], _wg ? _wg.peak : _hn.peak, +_hs[1] * (_grS ? dtL / 2 : dtL), false, _hk, _wg ? _wg.ph : null, _wg ? _wg.wt : null); } _metaStat.hsteer = (_metaStat.hsteer | 0) + 1; }
+        if (_t2?.hbeam && _gpu.writeEyeHoloBeam) { const _hb = _t2.hbeam, _Sb = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, _btB = _kOfBeatR(st, _Sb), _omB = _cgOmTexR(i, st, _Sb, dtL), _spB = _holoPos([_hb[0], 0, _hb[1], _hb[2], _hb[3], _hb[4], _hb[5], _hb[6], _hb[7]], _btB, G), _pmB = _hb[9] | 0, _faB = _hb.length >= 11 ? +_hb[10] : 1, _isFracB = ((_faB > 0.04 && _faB < 0.999) || _pmB >= 2) && !!_gpu.writeEyeFracHoloBeam, _hnB = _holoNormR(_cgOmM.k, _cgOmM.f, +_hb[1], +_hb[6], _pmB === 4 ? 1 : _spB.length, !_isFracB && !!+_hb[7]), _baseHkB = _cgOmM.k + ((+_hb[0] === 0) ? "|s" : "|" + _btB) + "|" + _hb[0] + ",10," + _hb.slice(1, 8).join(",") + (_pmB ? "|p" + _pmB : "") + (_hb.length >= 11 ? "|a" + _faB : ""), _hkB = (_pmB === 2 || _pmB === 3) ? (_baseHkB + "|t" + _btB) : _baseHkB; if (_isFracB) { const _fB = _fracHoloSpec(_pmB, _spB, _hnB, _faB, _cgSymR(), +_hb[2], !!+_hb[7], _btB, _baseHkB); if (_fB.spec) _gpu.writeEyeFracHoloBeam(_omB, _fB.spots, _hnB.tau, +_hb[6], !!+_hb[7], _fB.normPeak, +_hb[8], _hkB, _fB.spec); else _gpu.writeEyeHoloBeam(_omB, _fB.spots, _hnB.tau, +_hb[6], false, _fB.normPeak, null, +_hb[8], _hkB, null); } else { const _phB0 = _holoPhases(_pmB, _spB.length), _wgB = _phB0 ? null : _holoWgs4(_hnB, _spB, _hkB); _gpu.writeEyeHoloBeam(_omB, _spB, _hnB.tau, +_hb[6], !!+_hb[7], _wgB ? _wgB.peak : _hnB.peak, _wgB ? _wgB.ph : _phB0, +_hb[8], _hkB, _wgB ? _wgB.wt : null); } _metaStat.hbeam = (_metaStat.hbeam | 0) + 1; }
         if (_t2?.drag && _gpu.applyEyeStir) { const [_dV, _dv, _dat] = _t2.drag, _sb = _tbSub() || 1, _Sd2 = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sb) + 1, _ck = i + "|" + _Sd2;
           if (_dragC.k !== _ck) { _cgOmTexR(i, st, _Sd2, dtL); const _f = _cgOmM.f, _k1 = 2 * Math.PI / G, _gn = Math.abs(+uGamma || 0) * (+st.e0 || 0) / N, _cK = -_f[1] / (_k1 * _k1); _dragC.k = _ck; _dragC.gn = _gn; _dragC.cs = Math.sqrt(Math.max(0, 2 * _gn * _cK)); _metaStat.dragGn = +_gn.toPrecision(4); _metaStat.dragCs = +_dragC.cs.toPrecision(4); }   /* (gn from the slot's own norm and γ, c_s from its own band's long-wave curvature — this beat) */
           const _pb = _propBeats(i, st, s, _dat, ((st.descStep0 ?? 0) * _sb + s + 1) / _sb - _dat), _c0 = (G - 1) / 2, _x = (((_c0 + _dv * _dragC.cs * dtL * _sb * _pb) % G) + G) % G; _gpu.applyEyeStir(_dV * _dragC.gn * dtL, _x, _c0, 4.24); _metaStat.drag = (_metaStat.drag | 0) + 1; }   /* ⚛ ㊷ THE DRAG: a Gaussian obstacle of height drag[0]·gn, straight along x at drag[1]·c_s (0: still), round the torus — derived by each peer's own step */
@@ -15650,7 +16822,18 @@ function makeRenderer(core) {
           if (+_t2.rel[1] > 0) { _gpu.fftEye(false); _gpu.applyEyeAmpTex(_ferBlockTex(i, st, +_t2.rel[1], (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1, dtL), 1); _gpu.fftEye(true); } _metaStat.rel = (_metaStat.rel | 0) + 1; }   /* ⚛F the contact e^{+iU·dt} on the site (attractive) · the Cooper problem: the sea's modes ε < E_F blocked */
         if (_t2?.fg && _gpu.applyEyeLut2) _ferNatSub(i, st, s, dtL);
         if (st.pot?.nb && _gpu.applyEyePhaseTex) _ferNbLevel(i, st, s, dtL);
-        if (st.pot?.lv && _gpu.applyEyePhaseTex) _gpu.applyEyePhaseTex(_onesTexR(), +st.pot.lv[0] * dtL);
+        if (st.pot?.lv && _gpu.applyEyePhaseTex) {
+          let _lvv = +st.pot.lv[0] || 0;
+          if (st.pot.lv.length >= 2 && +st.pot.lv[1] > 0) {
+            const _Slv = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / (_tbSub() || 1)) + 1;
+            _cgOmTexR(i, st, _Slv, dtL);
+            const _f = _cgOmM.f, _mF = (+st.pot.lv[1]) * G / (2 * Math.PI), _m0 = Math.max(0, Math.min((G >> 1) - 2, Math.floor(_mF))), _tt = _mF - _m0;
+            const _muF = (_f[0] - _f[_m0]) * (1 - _tt) + (_f[0] - _f[_m0 + 1]) * _tt;
+            const _gV0 = (st.guide && st.guide.shape !== "live" && !st.guide.off) ? (+st.guide.V0 || 0) : 0;
+            _lvv += _muF - _gV0;
+          }
+          if (_lvv) _gpu.applyEyePhaseTex(_onesTexR(), _lvv * dtL);
+        }
         if (st.pot?.lt && _gpu.applyEyePhaseTex) { const _lvT = _ltLevel(i, st, s, dtL); if (_lvT) _gpu.applyEyePhaseTex(_onesTexR(), _lvT * dtL); }   /* ⚛ the level following the source's reservoir (module note at _ltLevel) */
         if (st.pot?.ar && _gpu.viewCopy) _arSub(i, st);   /* ◎ the arrow: this slot ← the source run back by T (module note at _arSub) */
         if (st.pot?.ob && _gpu.applyEyeAmpTex) _gpu.applyEyeAmpTex(_olObjTex(st.pot.ob), -(+st.pot.ob[3]) * dtL);   /* ⚛ the object in the beam: an absorbing disc */
@@ -16112,7 +17295,7 @@ function makeRenderer(core) {
           let _rsDisp = false; if (!_lock && i === _viewSlot && _rs.active && _rs.slot === i && _rs.cr && +st.pot?.rs?.[4] !== 1 && frameTarget < _tbStep[i] && (frameTarget % (sub || 1)) !== 0) { try { const _Sd = (st.descStep0 ?? 0) + Math.floor(frameTarget / (sub || 1)) + 1, _ph = frameTarget % (sub || 1), _t0 = _rsTau(i, st, _Sd); if (_t0 != null) { const _f = _rsField(_t0 + _ph * (_dtOfBeatR(i, st, _Sd) || 0) * (+st.linkRate > 0 ? +st.linkRate : 1)), _full = new Float64Array(2 * N); for (let w = 0; w < _tm.n; w++) { _full[2 * _tm.I[w]] = _f.re[w]; _full[2 * _tm.I[w] + 1] = _f.im[w]; } _gpu.selectEyeSlot("rsD"); _gpu.setEyePsi(_full); _rsDisp = true; _rs.dispW = (_rs.dispW | 0) + 1; } } catch (e) {} }
           _gpu.renderDescField({ ox: P.ox, oy: P.oy, cx: G / 2, cy: G / 2, kx: P.kx, ky: P.ky, phi: P.phi, ampView: _colorMode === "amp" ? 1 : 0, filmId: useFilm ? i : null, phaseFloor: 0.12, peakGain: _GLOW * _dispPeakGain(), spec: _colorMode === "spectral" ? { id: i, ..._specMap, ...(_gpuBankOn(i) ? {} : { mode: "line" }), bankXYZ: _bankXYZ, fts: _gpuBankOn(i) && _ftsOn(i), coh: _specCoh } : null }, 1);   // phaseFloor 0.12 = the CPU hsl floor → full-field phase visible in turbo phase view if (_rsDisp) _gpu.selectEyeSlot(i);   /* (back to the slot's own record) */
           if (i === _viewSlot) _viewOff = { ox: +P.ox || 0, oy: +P.oy || 0 };
-          if (i === _viewSlot && _vtxOn && _space === "x" && _gpu.vortexRender) { try { const _gR = st.guide && !st.guide.off && +st.guide.R > 0 ? +st.guide.R : 0, r = _gpu.vortexRender(i, { ox: P.ox, oy: P.oy, nmin: 0.02 * (st.e0 > 0 ? st.e0 / N : 0), kb: G >> 2, kenv: G >> 4, nfl: _gR > 0 && st.e0 > 0 ? 0.1 * st.e0 / (Math.PI * _gR * _gR) : 0 });   /* (⚛ 2026-11-09 — user: "charges in ⑥ every 1–2 s, in ⑬ rare": the FLUID's vortices counted and bright, the halo's ghosts — where the smooth envelope |k| < G/16 holds < 10 % of the trap's mean — dim, uncounted) */ if (r) _vtxN = r; _vtxErr = r === null && !_gpu.eyeSlotPrimed?.(i) ? "no GPU field (⚡turbo)" : null; } catch (e) { if (_vtxErr !== String(e?.message || e)) console.warn("[◌] vortex overlay", e); _vtxErr = String(e?.message || e); }   /* (an error is SHOWN, not a silent switch-off) */
+          if (i === _viewSlot && _vtxOn && _space === "x" && _gpu.vortexRender) { try { const _gR = st.guide && !st.guide.off && +st.guide.R > 0 ? +st.guide.R : 0, _gDen = st.e0 > 0 ? (_gR > 0 ? st.e0 / (Math.PI * _gR * _gR) : st.e0 / N) : 0, r = _gpu.vortexRender(i, { ox: P.ox, oy: P.oy, nmin: (_gR > 0 ? 0.005 : 0.02) * _gDen, kb: G >> 2, kenv: G >> 4, nfl: _gR > 0 ? 0.1 * _gDen : 0 });   /* (⚛ 2026-11-09 — user: "charges in ⑥ every 1–2 s, in ⑬ rare": the FLUID's vortices counted and bright, the halo's ghosts — where the smooth envelope |k| < G/16 holds < 10 % of the trap's mean — dim, uncounted; G-invariant trap density for nmin so 128 and 256 match identically) */ if (r) _vtxN = r; _vtxErr = r === null && !_gpu.eyeSlotPrimed?.(i) ? "no GPU field (⚡turbo)" : null; } catch (e) { if (_vtxErr !== String(e?.message || e)) console.warn("[◌] vortex overlay", e); _vtxErr = String(e?.message || e); }   /* (an error is SHOWN, not a silent switch-off) */
             const vb = document.getElementById(containerId)?.querySelector("button[data-vtx]"), vt = "◌ " + (_vtxErr ? "✗" : _vtxN ? "+" + _vtxN[0] + " −" + _vtxN[1] : "…");   /* (not root — that is the UI binder's: here it threw, the paint's catch skipped the blit and the canvas froze) */ if (vb && vb.textContent !== vt) { vb.textContent = vt; vb.title = _vtxErr ? "◌ the overlay failed: " + _vtxErr : vb.title; } }   // ◌ the vortex overlay (display)
           if (i === _viewSlot && _gpu.tfSample && (!_tfP.on || _tfP.slot !== i)) _tfReset(i);   // ⚛ t-f's recorder: ALWAYS on the viewed slot (one tiny pass a beat) — the picture opens with its history, not black for ~112 beats
           _tfP.gpu = null; if (i === _viewSlot && _space === "tf" && _gpu.tfRender && _tfP.mode !== 3) {   /* (live through the WHOLE process — the condensate's Δφ only when chosen: mode 3) */ if (_tfP.slot !== i || !_tfP.on) _tfReset(i);   // ⚛ t-f LIVE: the Wigner–Ville from the GPU ring every frame
@@ -16345,7 +17528,9 @@ function makeRenderer(core) {
     let _holoLive = null;
     //   the native ✦ beam's phase at the sub-step the field is read at (turbo cursor → beat S, sub-step j; CPU: the beat just lived) — the
     //   same instant rule as the ◐medium detector
-    const _beamPhiNow = (i, st, em) => { const sub = _tbSub() || 1, cur = (st.turbo && _tbStep[i] > 0) ? _tbStep[i] : -1, S = cur > 0 ? (st.descStep0 ?? 0) + Math.floor((cur - 1) / sub) + 1 : (st.step | 0), j = cur > 0 ? ((cur - 1) % sub) + 1 : sub;
+    const _beamPhiNow = (i, st, em) => {
+      if (_mjSlotOn(i)) { const S0 = st.step | 0, dB = Math.max(0, (_mjLive.wroteB | 0) - (st.kstep | 0)); return _emitPhiAtR(st, S0, em) + dB * _emitIncR(st, S0, em); }
+      const sub = _tbSub() || 1, cur = (st.turbo && _tbStep[i] > 0) ? _tbStep[i] : -1, S = cur > 0 ? (st.descStep0 ?? 0) + Math.floor((cur - 1) / sub) + 1 : (st.step | 0), j = cur > 0 ? ((cur - 1) % sub) + 1 : sub;
       return _emitPhiAtR(st, S) + _emitIncR(st, S) * (j / sub); };
     const _holoFieldRS = (i, cfg) => { const st = world.getNodeState("slot_" + i); if (!st || !(st.descBase || st.re)) return null;   // the REFERENCE (real-space legs); the live path is _holoField below
       const Tq = cfg.T > 0 ? cfg.T : Math.max(1, (world.getNodeState("register")?.virtT ?? VIRT_T) | 0);   // T = 0 → the register's ±T depth
@@ -16954,14 +18139,14 @@ function makeRenderer(core) {
       if (_rb) cfg = { ...cfg, mx: _rb[0], my: _rb[1] };
       //   LIVENESS (2026-10-04, the user's priority): the VIEWED slot re-records at every sub-step frame, as before the optimisation; only the
       //   other slots' thumbnails refresh once per BEAT (a beat-rate main view was a liveness loss — and its sound's timbre followed it)
-      const _bt = (st.turbo && _tbStep[i] > 0) ? (i === _viewSlot ? _tbStep[i] : Math.floor((_tbStep[i] - 1) / (_tbSub() || 1))) : -1;
+      const _lc = _liveCur(i), _bt = (st.turbo && _lc > 0) ? (_mjSlotOn(i) || i === _viewSlot ? _lc : Math.floor((_lc - 1) / (_tbSub() || 1))) : -1;
       //   θ KEY REFERENCE (the time-oriented medium as the hologram's reference, 2026-10-12): R = A·e^{iκ·ũ(φ)}·(the carrier), ũ the θ register's
       //   exact KP wave at the Jacobian point φ, normalized (zero mean, unit RMS) — phase-only, so reading with the SAME R returns the object
       //   exactly (H·R/A² = P + twin + zero orders, |R| = A), while the twin P*·R²/A² is scrambled by the nonlinear phase. The reader's key is
       //   φ + Δ·(1, 1, 1) (cfg.thD — an error in every direction of the key torus): a wrong key multiplies the image by the screen e^{iκ(ũ' − ũ)} → unreadable. The key is 3
       //   numbers, reproducible on every peer at any time. φ = the slot's θ register when it is on (z and all), else its default point.
       const _thOn = cfg.ref === "theta", _thSt = _thOn ? (st.theta || { phi0: [0.3, 1.0, 1.7], z: 0 }) : null;
-      const key = (st.step | 0) + "|" + _bt + "|" + cfg.mx + "|" + cfg.my + "|" + cfg.A + "|" + Tq + "|" + cfg.filter + "|" + cfg.rad + "|" + cfg.zero + "|" + (_rb ? "beam" : "abs") + _occKey(cfg) + _lensKey(cfg) + (_thOn ? "|th" + (+_thSt.z || 0) + "|" + cfg.thK + "|" + cfg.thD : "");
+      const key = _liveStep(i) + "|" + _bt + "|" + cfg.mx + "|" + cfg.my + "|" + cfg.A + "|" + Tq + "|" + cfg.filter + "|" + cfg.rad + "|" + cfg.zero + "|" + (_rb ? "beam" : "abs") + _occKey(cfg) + _lensKey(cfg) + (_thOn ? "|th" + (+_thSt.z || 0) + "|" + cfg.thK + "|" + cfg.thD : "");
       if (_holoCache[i]?.key === key) return _holoCache[i];
       const F = _qReadAny(i); if (!F || !F.re) return null;
       const op = _opOfBeatR(i, st, st.step | 0), Zr = Float64Array.from(F.re, Number), Zi = Float64Array.from(F.im, Number); mixedRadix2d(Zr, Zi, G, false);   // the field's dual
@@ -17069,7 +18254,7 @@ function makeRenderer(core) {
       //   the reference's k NOW: a native emitter that RIDES the ⇥roll sits shifted (beam 0 of _beamBins at this beat), so the hologram's
       //   2k_R order moves with it; the lock-in keeps the item's own k as its key (the sweep must not restart it — est is carrier-free)
       const _b0 = em.nat ? _beamBins(em, G, _rollIAtR(st, (st.step | 0) + 1))[0] : null;
-      const kx = _b0 ? 2 * Math.PI * _b0[0] / G : +em.kx || 0, ky = _b0 ? 2 * Math.PI * _b0[1] / G : +em.ky || 0, wR = +em.w || 0, rq = +cfg?.rad || 0, key = (st.step | 0) + "|" + _tbStep[i] + "|" + kx + "|" + ky + "|" + wR + "|" + rq + "|" + (cfg?.exp ?? 1); if (_medCache[i]?.key === key) return _medCache[i];
+      const kx = _b0 ? 2 * Math.PI * _b0[0] / G : +em.kx || 0, ky = _b0 ? 2 * Math.PI * _b0[1] / G : +em.ky || 0, wR = +em.w || 0, rq = +cfg?.rad || 0, key = _liveStep(i) + "|" + _liveCur(i) + "|" + kx + "|" + ky + "|" + wR + "|" + rq + "|" + (cfg?.exp ?? 1); if (_medCache[i]?.key === key) return _medCache[i];
       const F = _qReadAny(i); if (!F || !F.re) return null;
       const bx = kx * G / (2 * Math.PI), by = ky * G / (2 * Math.PI), r = rq > 0 ? rq : _medAutoR(i, Math.hypot(bx, by)), H2 = G >> 1, wr = (v) => ((v + H2) % G + G) % G - H2;
       const R = Float64Array.from(F.re, Number), I = Float64Array.from(F.im, Number); mixedRadix2d(R, I, G, false);
@@ -17085,7 +18270,7 @@ function makeRenderer(core) {
       if (at?.re) { ref = { re: new Float64Array(N), im: new Float64Array(N) }; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const d = ((y + syr) % G + G) % G * G + ((x + sxr) % G + G) % G, c = y * G + x; ref.re[d] = +at.re[c] || 0; ref.im[d] = at.im ? (+at.im[c] || 0) : 0; } }
       const fidOf = (u) => { if (!ref) return 0; let nr = 0, ni = 0, da = 0, db = 0; for (let c = 0; c < N; c++) { const er = u.re[c], ei = u.im[c]; nr += er * ref.re[c] + ei * ref.im[c]; ni += ei * ref.re[c] - er * ref.im[c]; da += er * er + ei * ei; db += ref.re[c] ** 2 + ref.im[c] ** 2; } return (da > 0 && db > 0) ? Math.hypot(nr, ni) / Math.sqrt(da * db) : 0; };
       //   the LOCK-IN (per slot; restarts when the emitter or the disk changes)
-      const tt = (st.turbo && _tbStep[i] >= 0) ? (st.descStep0 ?? 0) + _tbStep[i] / (_tbSub() || 1) : (st.step | 0), lk = (+em.kx || 0) + "|" + (+em.ky || 0) + "|" + wR + "|" + rq + "|" + !!em.nat;
+      const _isMj = _mjSlotOn(i), tt = _isMj ? (_mjLive.wroteB | 0) : ((st.turbo && _tbStep[i] >= 0) ? (st.descStep0 ?? 0) + _tbStep[i] / (_tbSub() || 1) : (st.step | 0)), lk = (+em.kx || 0) + "|" + (+em.ky || 0) + "|" + wR + "|" + rq + "|" + !!em.nat;
       //   the emitter's OWN phase Φ(t): a native emitter's accumulated medium phase (the fractal clock — no fixed ω), a harmonic one's ω·t
       //   THE DETECTOR, NATIVE (2026-10-03) — a lock-in "camera" on the medium's own clock:
       //   · the sample's time: the slot's CASCADE TICK at the very sub-step the field was read (turbo: cursor → beat S, sub-step j; CPU: the
@@ -17095,12 +18280,12 @@ function makeRenderer(core) {
       //   · EXPOSURE: an exponential time average, time constant τ = exp × one cascade cycle (K_PERIOD ticks; cfg.exp, default 1) —
       //     frame-rate independent (each sample weighted by the TIME since the last); a short exposure follows motion (a short trail after a
       //     ⇄shift), a long one rejects the beam / object copies harder (they rotate at Φ / 0 against the hologram's 2Φ) and steadies the image
-      const _sub = _tbSub() || 1, _cur = (st.turbo && _tbStep[i] > 0) ? _tbStep[i] : -1, _S = _cur > 0 ? (st.descStep0 ?? 0) + Math.floor((_cur - 1) / _sub) + 1 : (st.step | 0), _j = _cur > 0 ? ((_cur - 1) % _sub) + 1 : _sub;
-      const Phi = em.nat ? _emitPhiAtR(st, _S) + _emitIncR(st, _S) * (_j / _sub) : wR * tt, kq = _kOfBeatR(st, _S) - 1 + _j / _sub;
+      const _sub = _tbSub() || 1, _cur = (st.turbo && _tbStep[i] > 0) ? _tbStep[i] : -1, _S = _isMj ? (st.step | 0) : (_cur > 0 ? (st.descStep0 ?? 0) + Math.floor((_cur - 1) / _sub) + 1 : (st.step | 0)), _j = _cur > 0 ? ((_cur - 1) % _sub) + 1 : _sub;
+      const Phi = em.nat ? (_emitPhiAtR(st, _S, em) + (_isMj ? Math.max(0, (_mjLive.wroteB | 0) - (st.kstep | 0)) * _emitIncR(st, _S, em) : _emitIncR(st, _S, em) * (_j / _sub))) : wR * tt, kq = _isMj ? (_mjLive.wroteB | 0) : (_kOfBeatR(st, _S) - 1 + _j / _sub);
       let L = _medLock[i]; if (!L || L.lk !== lk || L.dual) L = _medLock[i] = { lk, n: 0, W: 0, kq: kq, age: 0, ch: [0, 1, 2].map(() => ({ re: new Float64Array(N), im: new Float64Array(N) })) };
       const tau = Math.max(0, Math.min(8, Number.isFinite(+cfg?.exp) ? +cfg.exp : 1)) * K_PERIOD, dk = Math.max(0, kq - L.kq), dec = tau > 0 ? Math.exp(-dk / tau) : 0; L.kq = kq; L.age += dk; L.n++;
       L.W = L.W * dec + 1;
-      const _hbL = _histAtR(st, _S), agL = +((_hbL && Number.isFinite(_hbL[1])) ? _hbL[1] : (st._dop?.phase ?? 0));   // the register angle ∠ (the object rides it — see _lockStep)
+      const _hbL = _histAtR(st, _S), _regOpL = _isMj ? world.getNodeState("register")?.ops?.[i] : null, agL = _isMj && _regOpL && Number.isFinite(+_regOpL.phase) ? +_regOpL.phase : +((_hbL && Number.isFinite(_hbL[1])) ? _hbL[1] : (st._dop?.phase ?? 0));   // the register angle ∠ (the object rides it — see _lockStep)
       [2 * Phi - agL, Phi, agL].forEach((ang, k) => { const c0 = Math.cos(ang), s0 = Math.sin(ang), A = L.ch[k];
         for (let c = 0; c < N; c++) { const ur = est.re[c] * c0 - est.im[c] * s0, ui = est.re[c] * s0 + est.im[c] * c0; A.re[c] = A.re[c] * dec + ur; A.im[c] = A.im[c] * dec + ui; } });
       const _nrm = (A) => ({ re: Float64Array.from(A.re, (x) => x / L.W), im: Float64Array.from(A.im, (x) => x / L.W) });   // the exposure's mean
@@ -17170,8 +18355,8 @@ function makeRenderer(core) {
       const kx = _b0 ? 2 * Math.PI * _b0[0] / G : +em.kx || 0, ky = _b0 ? 2 * Math.PI * _b0[1] / G : +em.ky || 0, bx = kx * G / (2 * Math.PI), by = ky * G / (2 * Math.PI);
       //   (a continuous-k harmonic beam: its 2k at the NEAREST whole bin — see _medB2; the real-space analyser is only the check now)
       const _omF = _eyePic(cfg, st, i, true, !(Math.max(0, +cfg?.T | 0) > 0)), Fc = _omF && !(typeof window !== "undefined" && window.AHC_MED_CPUCHAIN) ? _qReadViewChain(i, _omF, cfg, "mp" + i + "|G") : null;   // (▸ items: the chain on the GPU — _qReadViewChain)
-      const F = Fc || _qReadView(i); if (!F || !F.re) return null; const _tbC = Number.isFinite(F.cur) ? F.cur : _tbStep[i];   // the view's read, at ITS cursor (see _qReadView)
-      const wR = +em.w || 0, rq = +cfg?.rad || 0, Td = Math.max(0, +cfg?.T | 0), key = (st.step | 0) + "|" + F.ver + "|" + kx + "|" + ky + "|" + wR + "|" + rq + "|" + (cfg?.exp ?? 1) + "|" + Td + _occKey(cfg) + _lensKey(cfg); if (_medCache[i]?.key === key) return _medCache[i];
+      const F = Fc || _qReadView(i); if (!F || !F.re) return null; const _isMj = _mjSlotOn(i), _tbC = _isMj ? _liveCur(i) : (Number.isFinite(F.cur) ? F.cur : _tbStep[i]);   // the view's read, at ITS cursor (see _qReadView)
+      const wR = +em.w || 0, rq = +cfg?.rad || 0, Td = Math.max(0, +cfg?.T | 0), key = _liveStep(i) + "|" + F.ver + (_isMj ? "|mj" + _tbC : "") + "|" + kx + "|" + ky + "|" + wR + "|" + rq + "|" + (cfg?.exp ?? 1) + "|" + Td + _occKey(cfg) + _lensKey(cfg); if (_medCache[i]?.key === key) return _medCache[i];
       const r = rq > 0 ? rq : _medAutoR(i, Math.hypot(bx, by)), H2 = G >> 1, wr = (v) => ((v + H2) % G + G) % G - H2, b2x = Math.round(2 * bx), b2y = Math.round(2 * by);
       const _om = _eyePic(cfg, st, i, true, !(Td > 0));
       //   Ω — the baseband disk |q| < r (torus distance), as flat indices; est̂ on Ω; the 2k-order energy share
@@ -17210,9 +18395,9 @@ function makeRenderer(core) {
       const fidH = (Are, Aim) => { if (!rh || !(rh.e > 0)) return 0; let nr = 0, ni = 0, da = 0; for (let t = 0; t < M; t++) { const c = om[t], a = Are[t], b = Aim[t]; nr += a * rh.re[c] + b * rh.im[c]; ni += b * rh.re[c] - a * rh.im[c]; da += a * a + b * b; } return da > 0 ? Math.hypot(nr, ni) / Math.sqrt(da * rh.e) : 0; };
       //   the LOCK-IN — NATIVE when the probe runs it (see _lockStep: derived state, every sub-step, the same on every peer), mapped from
       //   its beat-safe disk onto this view's Ω (Ω lies inside it); else (no GPU probe: a CPU slot) the paint-sampled lock-in below, on Ω
-      const tt = (st.turbo && _tbC >= 0) ? (st.descStep0 ?? 0) + _tbC / (_tbSub() || 1) : (st.step | 0), lk = (+em.kx || 0) + "|" + (+em.ky || 0) + "|" + wR + "|" + rq + "|" + !!em.nat + "|" + r;   // (NOT the eye's H-compute: the exposure keeps integrating while the hand moves, as a real camera does)
-      const _sub = _tbSub() || 1, _cur = (st.turbo && _tbC > 0) ? _tbC : -1, _S = _cur > 0 ? (st.descStep0 ?? 0) + Math.floor((_cur - 1) / _sub) + 1 : (st.step | 0), _j = _cur > 0 ? ((_cur - 1) % _sub) + 1 : _sub;
-      const Phi = em.nat ? _emitPhiAtR(st, _S) + _emitIncR(st, _S) * (_j / _sub) : wR * tt, kq = _kOfBeatR(st, _S) - 1 + _j / _sub;
+      const tt = _isMj ? (_mjLive.wroteB | 0) : ((st.turbo && _tbC >= 0) ? (st.descStep0 ?? 0) + _tbC / (_tbSub() || 1) : (st.step | 0)), lk = (+em.kx || 0) + "|" + (+em.ky || 0) + "|" + wR + "|" + rq + "|" + !!em.nat + "|" + r;   // (NOT the eye's H-compute: the exposure keeps integrating while the hand moves, as a real camera does)
+      const _sub = _tbSub() || 1, _cur = (st.turbo && _tbC > 0) ? _tbC : -1, _S = _isMj ? (st.step | 0) : (_cur > 0 ? (st.descStep0 ?? 0) + Math.floor((_cur - 1) / _sub) + 1 : (st.step | 0)), _j = _cur > 0 ? ((_cur - 1) % _sub) + 1 : _sub;
+      const Phi = em.nat ? (_emitPhiAtR(st, _S, em) + (_isMj ? Math.max(0, (_mjLive.wroteB | 0) - (st.kstep | 0)) * _emitIncR(st, _S, em) : _emitIncR(st, _S, em) * (_j / _sub))) : wR * tt, kq = _isMj ? (_mjLive.wroteB | 0) : (_kOfBeatR(st, _S) - 1 + _j / _sub);
       const NL = _lkMirror(_band.lk[i], i), nD = NL && NL.r ? _lkDisk(NL.r) : null, natL = !_om && !!(nD && NL.n > 0 && st.turbo && _tbC >= 0 && Math.abs(_tbC - NL.c) < 64);   // (a GPU lock-in: its mirror, ≤ 2 Hz — the GPU picture reads the textures)
       //   (under the eye's occlusion the native lock-in — fed the WHOLE field by the probe — is not this eye's: the masked read exposes itself below)
       let L = null, lockOK = false, chS = null, en = [0, 0, 0];
@@ -17222,7 +18407,7 @@ function makeRenderer(core) {
       else { const { ur, ui } = _fwd();
       L = _medLock[i]; if (!L || L.lk !== lk || !L.dual || L.M !== M) L = _medLock[i] = { lk, dual: true, M, n: 0, W: 0, kq, age: 0, ch: [0, 1, 2].map(() => ({ re: new Float64Array(M), im: new Float64Array(M) })) };
       const tau = Math.max(0, Math.min(8, Number.isFinite(+cfg?.exp) ? +cfg.exp : 1)) * K_PERIOD, dk = Math.max(0, kq - L.kq), dec = tau > 0 ? Math.exp(-dk / tau) : 0; L.kq = kq; L.age += dk; L.n++; L.W = L.W * dec + 1;
-      const _hbL = _histAtR(st, _S), agL = +((_hbL && Number.isFinite(_hbL[1])) ? _hbL[1] : (st._dop?.phase ?? 0));   // the register angle ∠ at the beat (see _lockStep: the object rides it)
+      const _hbL = _histAtR(st, _S), _regOpL = _isMj ? world.getNodeState("register")?.ops?.[i] : null, agL = _isMj && _regOpL && Number.isFinite(+_regOpL.phase) ? +_regOpL.phase : +((_hbL && Number.isFinite(_hbL[1])) ? _hbL[1] : (st._dop?.phase ?? 0));   // the register angle ∠ at the beat (see _lockStep: the object rides it)
       [2 * Phi - agL, Phi, agL].forEach((ang, k) => { const c0 = Math.cos(ang), s0 = Math.sin(ang), A = L.ch[k];
         for (let t = 0; t < M; t++) { const a = ur[t] * c0 - ui[t] * s0, b = ur[t] * s0 + ui[t] * c0; A.re[t] = A.re[t] * dec + a; A.im[t] = A.im[t] * dec + b; } });
       en = L.ch.map((A) => { let e = 0; for (let t = 0; t < M; t++) e += A.re[t] ** 2 + A.im[t] ** 2; return e; });
@@ -17286,8 +18471,8 @@ function makeRenderer(core) {
     const _olPhiM = new Map();
     const _olBackPhi = (i, st, lt, g) => { const S = Math.max(1, st.step | 0), dt = _dtOfBeatR(i, st, S); _cgOmTexR(i, st, S, dt); const f = _cgOmM.f, key = _cgOmM.k + "|" + lt + "|" + g; let P = _olPhiM.get(key); if (P) return P; P = new Float64Array(N); const sc = G / (2 * Math.PI), eps = (xf, y) => { const x0 = Math.floor(xf), u = xf - x0, a = ((x0 % G) + G) % G, b = (a + 1) % G; return -(f[y * G + a] * (1 - u) + f[y * G + b] * u); };
       for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { let t = 0; for (let j = 0; j < lt; j++) t += eps(x + g * (j + 0.5) * FDT * sc, y); P[y * G + x] = t * FDT; } _olPhiM.set(key, P); if (_olPhiM.size > 6) _olPhiM.delete(_olPhiM.keys().next().value); return P; };
-    const _fieldRead = (i, cfg) => { const r = (+cfg.rad || 0) >= FULL_R ? 0 : (+cfg.rad || 0), L = cfg.lock ? _band.lk[i] : null, nat = !!(L && L.lk && L.lk[0] === "F" && L.ok && Math.abs((_tbStep[i] | 0) - L.c) < 64);
-      const lt = cfg.lensT | 0, _olG = lt > 0 && +world.getNodeState("slot_" + i)?.pot?.ol?.[0] ? +world.getNodeState("slot_" + i).pot.ol[0] : 0, om = _eyePic(cfg, world.getNodeState("slot_" + i), i), es = _chainOf(cfg).some((x) => (x.p | 0) >= 1); if (!(r > 0) && !nat && !om && !lt && !es) return null; const st = world.getNodeState("slot_" + i), key = (st?.step | 0) + "|" + ((om || lt) && i !== _viewSlot && st?.turbo && _tbStep[i] > 0 ? "b" + Math.floor((_tbStep[i] - 1) / (_tbSub() || 1)) : _tbStep[i]) + "|" + r + "|" + (nat ? "L" + L.c : "") + _occKey(cfg) + _lensKey(cfg), mm = _fieldReadMemo[i]; if (mm && mm.key === key) return mm.f;
+    const _fieldRead = (i, cfg) => { const _lc = _liveCur(i), r = (+cfg.rad || 0) >= FULL_R ? 0 : (+cfg.rad || 0), L = cfg.lock ? _band.lk[i] : null, nat = !!(L && L.lk && L.lk[0] === "F" && L.ok && Math.abs(_lc - L.c) < 64);
+      const lt = cfg.lensT | 0, _olG = lt > 0 && +world.getNodeState("slot_" + i)?.pot?.ol?.[0] ? +world.getNodeState("slot_" + i).pot.ol[0] : 0, om = _eyePic(cfg, world.getNodeState("slot_" + i), i), es = _chainOf(cfg).some((x) => (x.p | 0) >= 1); if (!(r > 0) && !nat && !om && !lt && !es) return null; const st = world.getNodeState("slot_" + i), key = _liveStep(i) + "|" + ((om || lt) && i !== _viewSlot && !_mjSlotOn(i) && st?.turbo && _lc > 0 ? "b" + Math.floor((_lc - 1) / (_tbSub() || 1)) : _lc) + "|" + r + "|" + (nat ? "L" + L.c : "") + _occKey(cfg) + _lensKey(cfg), mm = _fieldReadMemo[i]; if (mm && mm.key === key) return mm.f;
       const re = new Float64Array(N), im = new Float64Array(N), H2 = G >> 1, r2 = r > 0 ? r * r : Infinity;
       if (nat) { _lkMirror(L, i); const D = _lkDisk(L.r), A = L.ch[0]; for (let t = 0; t < L.M; t++) { if (D.qs[2 * t] ** 2 + D.qs[2 * t + 1] ** 2 >= r2) continue; re[D.fl[t]] = A.re[t] / L.W; im[D.fl[t]] = A.im[t] / L.W; } }
       else { const F = _qReadAny(i); if (!F || !F.re) return null; const R = Float64Array.from(F.re, Number), I = Float64Array.from(F.im, Number);
@@ -17368,7 +18553,7 @@ function makeRenderer(core) {
     let _hvStatPrev = null;   // (holoViewStats: the previous view, for its corPrev)
     const _holoViewField = (i) => { const cfg = world.getNodeState("register")?.holoLive; if (!cfg) return null;
       if (cfg.view === "field") { const f = _fieldRead(i, cfg); if (f || !_eyeMembers(i)) return f;
-        const st = world.getNodeState("slot_" + i), k = (st?.step | 0) + "|" + _tbStep[i], m = _rawViewMemo[i]; if (m && m.k === k) return m.f;   // (one readback per member per sub-step, not per frame)
+        const st = world.getNodeState("slot_" + i), k = _liveStep(i) + "|" + _liveCur(i), m = _rawViewMemo[i]; if (m && m.k === k) return m.f;   // (one readback per member per sub-step, not per frame)
         const F = _qReadAny(i), v = F && F.re ? { re: F.re, im: F.im } : null; _rawViewMemo[i] = { k, f: v }; return v; }   // (an ℍ / ℍ⊗𝔻 member with nothing in the chain: its plain field — the pair is still seen as one)
       if (cfg.view === "med") { const m = _holoMedium(i, cfg); if (!m) return null; if (!cfg.lock || !m.lockCh) return m.est; const ch = Number.isFinite(+cfg.ch) ? +cfg.ch : 2; return ch === 2 ? m.lockEst : m.lockCh(ch); }   // ·lock: the exposed channel (2 = the hologram)   // ·lock: the heterodyne image (until the lock-in has a cycle: the raw view)
       const h = _holoField(i, cfg); return h ? (cfg.view === "H" ? h.H : cfg.view === "spec" ? h.spec : h.rec) : null; };
@@ -17487,7 +18672,7 @@ function makeRenderer(core) {
       return dom; };
     const _hvEyes = (i, st, cfg) => { const v = cfg.view, Td = Math.max(0, +cfg.T | 0);   // the CPU's eyes for this view (see _fieldRead / _holoMedium / _holoField)
       return v === "field" ? { E: _eyePic(cfg, st, i) } : v === "med" ? { E: _eyePic(cfg, st, i, true, !(Td > 0)), side: Td > 0 ? _eyeSide(cfg, st, i, 0) : null } : { E: _eyePic(cfg, st, i, false), side: v === "rec" ? _eyeSide(cfg, st, i, 0) : null }; };
-    const _hvSlotOK = (j, cfg) => { const st = world.getNodeState("slot_" + j); if (!st?.turbo || !st.abstract || !(_tbStep[j] >= 0)) return false;
+    const _hvSlotOK = (j, cfg) => { const st = world.getNodeState("slot_" + j); if (!st?.turbo || !st.abstract || !(_liveCur(j) >= 0)) return false;
       if (cfg.view === "med" && !_emRef(st.tileItems)) return false;   // (◐medium needs its ✦ reference)
       const S = st.step | 0, ops = _hvRingOps(j, st, S, cfg), e = _hvEyes(j, st, cfg); return _hvLensOK(e.E, ops) && _hvLensOK(e.side, ops) && (cfg.view === "H" || _hvLensOK(_eyeSide(cfg, st, j, 2), ops)); };
     //   ◐medium·lock ON THE GPU, the SAME picture (2026-10-21). te102's GPU lock path drew the native lock image only when _holoMedium had it as
@@ -17536,12 +18721,12 @@ function makeRenderer(core) {
       if (_hvRun(_eyeSide(cfg, st, j, 2), ops, "x", id + "|D") === "k") _gpu.fftEye(true); };   // ☾ the dream on the percept
     //   ONE slot's view into its own eye slot "hv"+j (committed); returns { op, S, cur } or null
     const _hvSer = new Array(NS).fill(0);   // the ◐ view's draw serial per slot ("hv"+j redrawn → +1)
-    const _hvGpuView = (j, cfg, id = "hv" + j, num = false) => { if (id === "hv" + j) _hvSer[j]++; const st = world.getNodeState("slot_" + j), S = st.step | 0, cur = _tbStep[j] | 0, _tft = _tfTexOf(j, cfg); if (!(_tft ? _gpu.viewLoadTex(id, _tft) : _gpu.viewCopy((st.pcm && st.pcm.strobe && _sbHas[j] === st.pcm.at) ? "sb" + j : j, id))) return null;   // (◧ ⫼ ⇋: the time-filtered field enters the view; ◎ strobe: the cavity's frame)
+    const _hvGpuView = (j, cfg, id = "hv" + j, num = false) => { if (id === "hv" + j) _hvSer[j]++; const st = world.getNodeState("slot_" + j), S = st.step | 0, cur = _liveCur(j), _tft = _tfTexOf(j, cfg); if (!(_tft ? _gpu.viewLoadTex(id, _tft) : _gpu.viewCopy((st.pcm && st.pcm.strobe && _sbHas[j] === st.pcm.at) ? "sb" + j : j, id))) return null;   // (◧ ⫼ ⇋: the time-filtered field enters the view; ◎ strobe: the cavity's frame)
       try { const op = _opOfBeatR(j, st, S), ring = (o = op) => { if (o.ring.r.length) { _gpu.setRings(o.ring.r, o.ring.w, o.ring.o); _ringOwner = -1; } }, gC = cfg.lensC | 0, pd = _pinDepthOf(j), ops = _hvRingOps(j, st, S, cfg), eyes = _hvEyes(j, st, cfg);
         if (cfg.view === "field") { const r = (+cfg.rad || 0) >= FULL_R ? 0 : (+cfg.rad || 0), lt = cfg.lensT | 0;
           //   field·LOCK (2026-10-21): the native field lock-in's image, exactly _fieldRead's — its disk spectrum (cut at res) scattered here,
           //   uploaded, back to space, ◎, then the eye's chain ON THE IMAGE (the exposure ran on the whole field) and the eye side
-          const Lk = cfg.lock ? _band.lk[j] : null, natF = !!(Lk && Lk.lk && Lk.lk[0] === "F" && Lk.ok && Math.abs((_tbStep[j] | 0) - Lk.c) < 64);
+          const Lk = cfg.lock ? _band.lk[j] : null, natF = !!(Lk && Lk.lk && Lk.lk[0] === "F" && Lk.ok && Math.abs(cur - Lk.c) < 64);
           if (natF) { const D = _lkDisk(Lk.r), r2 = r > 0 ? r * r : 1e30;
             if (Lk.g && _gpu.lkScatter) _gpu.lkScatter("lk" + j, 0, _gpu.lkIdxTex(D.id, D.idx), r2, Lk.W > 0 ? 1 / Lk.W : 0);   // the GPU lock-in's image, straight from its textures
             else { const A = Lk.ch[0], a = new Float64Array(2 * N); for (let t = 0; t < Lk.M; t++) { if (D.qs[2 * t] ** 2 + D.qs[2 * t + 1] ** 2 >= r2) continue; a[2 * D.fl[t]] = A.re[t] / Lk.W; a[2 * D.fl[t] + 1] = A.im[t] / Lk.W; } _gpu.setEyePsi(a); }
@@ -17556,7 +18741,7 @@ function makeRenderer(core) {
           const rq = +cfg.rad || 0, r = rq > 0 ? rq : _medAutoR(j, Math.hypot(bx, by)), Td = Math.max(0, +cfg.T | 0), Tf = Td + (cfg.lensT | 0);
           //   ·lock with the GPU lock-in usable (native, locked, current, no eye-plate items — _holoMedium's own natL test): its image straight from
           //   the textures, back to space, refocused by T + lensT as the raw read (no CPU _holoMedium, no upload)
-          const NLg = cfg.lock ? _band.lk[j] : null, natG = !!(NLg && NLg.g && NLg.ok && NLg.n > 0 && _lkGpuOn() && _gpu.lkScatter && Math.abs((_tbStep[j] | 0) - NLg.c) < 64 && !_eyePic(cfg, st, j, true, !(Td > 0)));
+          const NLg = cfg.lock ? _band.lk[j] : null, natG = !!(NLg && NLg.g && NLg.ok && NLg.n > 0 && _lkGpuOn() && _gpu.lkScatter && Math.abs(cur - NLg.c) < 64 && !_eyePic(cfg, st, j, true, !(Td > 0)));
           if (natG) { const D = _lkDisk(NLg.r), chv = Number.isFinite(+cfg.ch) ? +cfg.ch : 2; _gpu.lkScatter("lk" + j, chv === 2 ? 0 : chv === 1 ? 1 : 2, _gpu.lkIdxTex(D.id, D.idx), r * r, NLg.W > 0 ? 1 / NLg.W : 0); _gpu.fftEye(true);
             if (Tf) { ring(_glassOf(st, j, S, cfg)); _gpu.stepEyeJump(Math.abs(Tf), Tf > 0 ? -FDT : FDT); } }
           const mL = cfg.lock && !natG ? _holoMedium(j, cfg) : null, hL = mL ? _medPicHat(mL, cfg) : null; if (mL) _gpu.selectEyeSlot(id);   // (_holoMedium may READ the slot on the GPU — it selects and releases eye slots: the view's slot again, or the upload lands elsewhere)
@@ -17567,7 +18752,7 @@ function makeRenderer(core) {
           if (_hvRun(eyes.side, ops, "x", id + "|S") === "k") _gpu.fftEye(true); _hvEyeSide(j, cfg, st, id, ops); }   // ▸ items at the object's plane (a recording at depth) · ◉ / ☾
         else { const Tq = cfg.T > 0 ? cfg.T : Math.max(1, (world.getNodeState("register")?.virtT ?? VIRT_T) | 0);   // _holoField's parameters, as it reads them
           const em = cfg.ref === "beam" ? _emPrim(st.tileItems) : null, rb = em ? _beamBins(em, G, _rollIAtR(st, S + 1))[0] : null, mx = rb ? rb[0] : cfg.mx, my = rb ? rb[1] : cfg.my;
-          const hb = _histAtR(st, S), ang0 = rb ? _beamPhiNow(j, st, em) : +((hb && Number.isFinite(hb[1])) ? hb[1] : (st._dop?.phase ?? 0));
+          const hb = _histAtR(st, S), _regOpV = _mjSlotOn(j) ? world.getNodeState("register")?.ops?.[j] : null, ang0 = rb ? _beamPhiNow(j, st, em) : (_mjSlotOn(j) && _regOpV && Number.isFinite(+_regOpV.phase) ? +_regOpV.phase : +((hb && Number.isFinite(hb[1])) ? hb[1] : (st._dop?.phase ?? 0)));
           ring(); _gpu.stepEyeJump(Tq, FDT);   // +T: the plate plane
           const th = cfg.ref === "theta" && _gpu.viewTheta ? _hvTheta(st, cfg) : false;   // the θ key: the writer's and the reader's screens
           _gpu.holoViewPass(cfg.view === "H" ? 0 : 1, cfg.A, mx, my, ang0, cfg.zero !== "none", cfg.zero === "both", th, eyes.E && eyes.E.amask ? eyes.E.hm : null);   // (the hand's mask on H)
@@ -17575,7 +18760,7 @@ function makeRenderer(core) {
             let dom = _hvRun(eyes.E, ops, "x", id + "|E");   // the illuminated plate through the eye's chain
             if (kr > 0 && cfg.filter) { if (dom === "x") _gpu.fftEye(false); _gpu.viewGate({ r2: kr * kr }); dom = "k"; } if (dom === "k") _gpu.fftEye(true);
             const Trd = Tq + (cfg.lensT | 0); if (Trd) { ring(gC ? _opAtAgeR(_ageOfBeatR(st, S) + gC * K_PERIOD, _mkOfBeatR(st, S)) : op); _gpu.stepEyeJump(Math.abs(Trd), Trd > 0 ? -FDT : FDT); }   // (◎ glass: another cycle's operator)
-            if (!num && id === "hv" + j && _chainOf(cfg).length) { _gpu.commitEyeSlot(id); if (_gpu.viewCopy(id, "hn" + j)) _hvNumSnap[j] = { at: performance.now(), S }; _gpu.selectEyeSlot(id); }   // (the panel's number is THIS picture before ▸ / ◉ / ☾ — kept, not rebuilt: _hvNumOf)
+            if (!num && id === "hv" + j && _chainOf(cfg).length) { _gpu.commitEyeSlot(id); if (_gpu.viewCopy(id, "hn" + j)) _hvNumSnap[j] = { at: performance.now(), S: _liveStep(j) }; _gpu.selectEyeSlot(id); }   // (the panel's number is THIS picture before ▸ / ◉ / ☾ — kept, not rebuilt: _hvNumOf)
             if (!num) { if (_hvRun(eyes.side, ops, "x", id + "|S") === "k") _gpu.fftEye(true); _hvEyeSide(j, cfg, st, id, ops); } } }   // ▸ items at the object's plane · ◉ / ☾ (num: the panel's number, measured before them — _holoField's)
         _gpu.commitEyeSlot(id); return { op, S, cur };
       } finally { _gpu.selectEyeSlot(null); } };
@@ -17595,13 +18780,13 @@ function makeRenderer(core) {
       const n = _hvNum[j] || (_hvNum[j] = { h: null, v: null }); const st = world.getNodeState("slot_" + j);
       if (n.h && _gpu.readEyePsiReady(n.h)) { const r = _gpu.specReadFinish(n.h); n.h = null; if (r[2] > 0 && r[3] > 0) n.v = { step: n.step, fid: Math.hypot(r[0], r[1]) / Math.sqrt(r[2] * r[3]), energy: Math.sqrt(r[2] / r[3]) }; }
       //   the reconstruction to measure: in ◐recon the one already drawn (the main view, or this slot's thumbnail — ≤ one tick old); ◐plate builds it
-      if (!n.h) { const own = cfg.view === "rec" && !_chainOf(cfg).length, id = own ? "hv" + j : "hn" + j, snap = cfg.view === "rec" && _hvNumSnap[j] && performance.now() - _hvNumSnap[j].at < 250 && _hvNumSnap[j].S === (st.step | 0);   // (◐recon with a chain: the main view's copy before its eye side — no second build)
-        if (own || snap || _hvGpuView(j, { ...cfg, view: "rec" }, id, true)) { n.h = _gpu.viewDotStart(id, j); n.step = st.step | 0; } }
+      if (!n.h) { const own = cfg.view === "rec" && !_chainOf(cfg).length, id = own ? "hv" + j : "hn" + j, ls = _liveStep(j), snap = cfg.view === "rec" && _hvNumSnap[j] && performance.now() - _hvNumSnap[j].at < 250 && _hvNumSnap[j].S === ls;   // (◐recon with a chain: the main view's copy before its eye side — no second build)
+        if (own || snap || _hvGpuView(j, { ...cfg, view: "rec" }, id, true)) { n.h = _gpu.viewDotStart(id, j); n.step = ls; } }
       return n.v || (n.h ? { pend: true } : null); };   // (pend: the first GPU number still in flight — not the CPU's)
     const _hvBlit = (i) => { const cv = document.getElementById(containerId + "-cvs"); if (!cv) return null; const ctx = cv.getContext("2d"); cv.width = G; cv.height = G; ctx.save(); ctx.scale(1, -1); ctx.drawImage(_gpuCanvas, 0, -G, G, G); ctx.restore(); _tileOverlay(i, ctx); if (i === _viewSlot) _badgeView(); return ctx; };
     let _hvPose = { at: 0, i: -1, P: null };
     const _hvKey = (j, cfg) => { const st = world.getNodeState("slot_" + j), em = _emRef(st.tileItems);
-      return (_tbStep[j] | 0) + "|" + (st.step | 0) + "|" + (em ? em.kx + "," + em.ky + "," + !!em.nat : "") + "|" + (st.pinDepth ? st.pinDepth.T + "@" + st.pinDepth.age : "") + (cfg.ref === "theta" ? "|" + JSON.stringify(st.theta || 0) : ""); };
+      return _liveCur(j) + "|" + _liveStep(j) + "|" + (em ? em.kx + "," + em.ky + "," + !!em.nat : "") + "|" + (st.pinDepth ? st.pinDepth.T + "@" + st.pinDepth.age : "") + (cfg.ref === "theta" ? "|" + JSON.stringify(st.theta || 0) : ""); };
     const _hvGpuDraw = (i, cfg) => { const M = _eyeMembers(i), prev = _hvGpuSt[i];
       const key = (M ? M.m.slice(0, 2) : [i]).map((j) => _hvKey(j, cfg)).join("/") + "|" + JSON.stringify(cfg) + "|" + _colorMode + "|" + _specMap.mode + "|" + _specMap.centre + "|" + _specMap.span + "|" + _specMap.exp + "|" + _dispGain;
       if (prev && prev.key === key) return true;   // the same moment, the same view: the canvas holds
@@ -17617,8 +18802,8 @@ function makeRenderer(core) {
       if (M) { const [a, b] = M.m; if (!_hvGpuView(a, cfg) || !_hvGpuView(b, cfg)) return false; if (!_gpu.quatRender("hv" + a, "hv" + b, _GLOW)) return false;   // ℍ: _paintQuat on the GPU
         _synLookAsk(i); const ctx = _hvBlit(i); const now = performance.now();
         if (now - _hvPose.at > 500 || _hvPose.i !== i) { _hvPose.at = now; _hvPose.i = i; const F = M.m.map((j) => _holoViewField(j)); _hvPose.P = _eyePose(i, M, M.kind === "dq" ? F : [F[0], F[1]]); }   // the pose gizmo: fitted on the CPU ~2 Hz
-        if (ctx && _hvPose.P) _poseGizmo(ctx, _hvPose.P); _hvGpuSt[i] = { key, cur: _tbStep[i] | 0 }; _hvGpuN++; return true; }
-      const q = _hvSubR[i], r = q && q.cfg === cfg && q.ser === _hvSer[i] && _hvSub[i] === (_tbStep[i] | 0) ? q.r : _hvGpuView(i, cfg); if (!r) return false; return _hvRender(i, "hv" + i, world.getNodeState("slot_" + i), r, prev, key); };   // (the sampler's view of this very sub-step, when current: its slot already holds it)
+        if (ctx && _hvPose.P) _poseGizmo(ctx, _hvPose.P); _hvGpuSt[i] = { key, cur: _liveCur(i) }; _hvGpuN++; return true; }
+      const q = _hvSubR[i], r = q && q.cfg === cfg && q.ser === _hvSer[i] && _hvSub[i] === _liveCur(i) ? q.r : _hvGpuView(i, cfg); if (!r) return false; return _hvRender(i, "hv" + i, world.getNodeState("slot_" + i), r, prev, key); };   // (the sampler's view of this very sub-step, when current: its slot already holds it)
     //   render an eye slot's view (◈ sampled on it, filmed, the field shader) to slot i's canvas
     const _hvSpecDbg = { ok: 0, noPrev: 0, same: 0, far: 0, sub: 0 };   // (diagnostics: ahc.hvGpu().spec — does the ◈ view accumulate its light?)
     //   ◈ THE HOLO VIEW's LIGHT PER SUB-STEP (2026-10-21, user: field / ◐ medium coloured wrong — a speckled rainbow at a narrow span): the plain
@@ -17664,8 +18849,8 @@ function makeRenderer(core) {
       _gpu.selectEyeSlot(i); _hvSub[i] = r ? cur : -1; _hvSubR[i] = r ? { r, cfg, ser: _hvSer[i] } : null; return !!r; };
     const _hvSubR = new Array(NS).fill(null);   // the view the sampler just formed at the block's last sub-step — the frame draws it as is (no second pass)
     //   ◈ the view's own light into id's accumulators (one sample per new sub-step span) — _hvRender's, and each member of a pair (_hvGpuDraw)
-    const _hvSpecAcc = (i, id, st, r, prev) => { const { op, S, cur } = r;
-        if (_colorMode === "spectral" && _gpu.specAccum && !(_hvSub[i] >= 0 && (_tbStep[i] | 0) - _hvSub[i] < 64 * Math.max(1, _tbSub()))) { const ns = prev ? cur - prev.cur : 0, dt = _dtOfBeatR(i, st, S), g0 = _modePhase(op.lam.re[0], op.lam.im ? (+op.lam.im[0] || 0) : 0, dt), ok = ns > 0 && ns <= 4 * Math.max(1, _tbSub()); _hvSpecDbg[ok ? "ok" : !prev ? "noPrev" : ns <= 0 ? "same" : "far"]++;   // ◈ the view's own light: one sample per new sub-step span
+    const _hvSpecAcc = (i, id, st, r, prev) => { const { op, S, cur } = r, _lc = _liveCur(i), _isMj = _mjSlotOn(i);
+        if (_colorMode === "spectral" && _gpu.specAccum && !(_hvSub[i] >= 0 && _lc - _hvSub[i] < 64 * Math.max(1, _tbSub()))) { const ns = prev ? cur - prev.cur : 0, dt = _dtOfBeatR(i, st, S) * (_isMj ? (_tbSub() || 1) : 1), g0 = _modePhase(op.lam.re[0], op.lam.im ? (+op.lam.im[0] || 0) : 0, dt), ok = ns > 0 && ns <= 4 * Math.max(1, _tbSub()); _hvSpecDbg[ok ? "ok" : !prev ? "noPrev" : ns <= 0 ? "same" : "far"]++;   // ◈ the view's own light: one sample per new sub-step span
           _gpu.specAccum(id, ok ? _specA(ns * dt) : 0, ok ? Math.cos(ns * g0) : 1, ok ? Math.sin(ns * g0) : 0, ok ? ns * dt : 0);
           if (ok && _specFts() && _gpu.specFtsAccum) { const o = _ftsTick(id, ns * dt, ns * g0); _gpu.specFtsAccum(id, o.L, _ftsAw(ns * dt), o.Q, o.rot); if (_specCoh && _gpu.specFtsCoh) _gpu.specFtsCoh(id, o.L, _ftsAw(ns * dt), o.rot); _gpu.specFtsBox(id, o.L, o.rot, o.first); if (o.push) _gpu.specFtsPush(id, o.L, o.sc); o.done(); }
           else if (ok && _specBank() && _gpu.specBankAccum) { _gpu.specBankAccum(id, _bankA(ns * dt), _bankRot(ns * dt, ns * g0)); if (_specMap.exp && _gpu.specBankPow) _gpu.specBankPow(id, _specA(ns * dt)); } } };
@@ -18537,9 +19722,12 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
           <span data-edgekv style="width:30px;color:#e3b341;">0.20</span>
         </div>
         <div style="display:flex;gap:5px;margin-top:4px;align-items:center;font-size:9px;color:#555;">
-          <span title="⧗ TEMPO — this slot's proper-time clock rate, LIVE and replicated. The clock IS the Fresnel cascade: per tick the slot lives the beats its medium's cycle fires over [A, A+tempo) — so time breathes with the cascade (±12.6% cycle to cycle) and the step is dt = 0.15·(proper beats lived). Boot value = the slot's genome rate relative to W (1 / 0.808 / 0.727 / 0.654). Acts only with 'per-slot dilated' (homog reads W's clock for every slot). ⧗lock gives a coupled component its slowest member's tempo.">⧗</span>
+          <span title="⧗ TEMPO — this slot's proper-time clock rate (${TEMPO_MIN}–${TEMPO_MAX}×), LIVE and replicated. The clock IS the Fresnel cascade: per tick the slot lives the beats its medium's cycle fires over [A, A+tempo) — scaling ALL frequencies (kinetic, potential, carrier, color/sound spectrometer). Acts only with 'dilated' (homog reads W's clock for every slot). ⧗lock gives a coupled component its slowest member's tempo.">⧗</span>
           <input type="range" data-tempo min="${TEMPO_MIN}" max="${TEMPO_MAX}" step="0.01" value="1" style="flex:1;height:3px;accent-color:#e3b341;">
-          <span id="${containerId}-tv" style="width:28px;color:#e3b341;"></span>
+          <span id="${containerId}-tv" style="width:34px;color:#e3b341;"></span>
+          <span title="⧗k LINKRATE (kinetic optical-length / inverse effective mass m⁻¹: 0.05–4×, LIVE and replicated). Scales ONLY this slot's kinetic step (c_K → s·c_K) while keeping its proper clock, chemical potential carrier, RGB phase precession, and harmonic sound at full realtime under homog! (0 = held slot)">⧗k</span>
+          <input type="range" data-linkrate min="0.05" max="4" step="0.05" value="1" style="width:52px;height:3px;accent-color:#58a6ff;">
+          <span id="${containerId}-lrv" style="width:28px;color:#58a6ff;">1.00</span>
           <button data-coupclk title="⧗ COUPLING CLOCK. retarded (default): each slot keeps its own tempo and reads an edged neighbour's field as it was coupDelay ticks ago (a fixed signal delay, read from tick-tagged reports — the Timely frontier with a lag, so the value never depends on report arrival order). lock: a coupled component runs at its SLOWEST member's tempo — the edge binds the clocks (Timely's wait semantics)." style="font-size:9px;padding:2px 5px;background:#1b1b1b;color:#e3b341;border:1px solid #2a2a2a;border-radius:3px;cursor:pointer;">⧗ret</button>
           <button data-clkgrain title="⧗ CLOCK GRAIN. cycle (default): per tick a slot lives the beats its medium's Fresnel cycle actually fires — time BREATHES ±12.6% from cycle to cycle, and the step dt with it (the honest matter clock; at high β the lock is visibly kicked each cycle). mean: the cascade's mean rate — a smooth dt, the pre-clock look (proper time then drifts from the beat count by <1%)." style="font-size:9px;padding:2px 5px;background:#1b1b1b;color:#e3b341;border:1px solid #2a2a2a;border-radius:3px;cursor:pointer;">⧗cyc</button>
           <span id="${containerId}-clk" style="color:#8b949e;"></span>
@@ -18967,7 +20155,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
              <div data-qlabhelp style="color:#8b949e;white-space:pre-wrap;"></div>
              <div data-qlabv style="color:#ffa657;white-space:pre-wrap;"></div>
              <canvas data-qlabcv width="384" height="192" style="display:none;width:384px;max-width:100%;background:#05070a;border:1px solid #21262d;border-radius:3px;margin-top:2px;"></canvas>
-             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;color:#d2a8ff;" title="⚛F A FERMIONIC CONDENSATE — spin-½ fermions in the ◠ bowl, as ORBITALS (Pauli cannot live in one c-field): the single-particle levels of the medium's own dispersion ε(k) (angle-averaged — round to 0.3–1 % at these k) in the bowl, per angular momentum ℓ, then Bogoliubov–de Gennes pairing ↑↓ with a contact attraction set by the two-body bound state E_b IN the medium (its whole band the cutoff). ① the ideal Fermi sea (shells) · ② paired: the gap Δ(r), the quasi-particles · ③ the BEC–BCS crossover (E_b/E_F swept) · ④ warmed: Δ → 0 at T_c · ⑤ a vortex: Δ·e^{iθ}, its core's Caroli–de Gennes–Matricon states inside the gap. Every peer computes the same numbers from the replicated knobs (paced on beats).">⚛F fermionic condensate <select data-qfer style="font-size:9px;background:#161b22;color:#d2a8ff;border:1px solid #2a3138;border-radius:3px;max-width:200px;"><option value="">⚛F fermions…</option><option value="1">① the Fermi sea (no pairing)</option><option value="2">② paired (BdG)</option><option value="3">③ the BEC–BCS crossover</option><option value="4">④ warm it — T_c</option><option value="5">⑤ a vortex — its core states</option><option value="6">⑥ the PAIR FIELD on P2 — loaded from BdG, live</option><option value="7">⑦ warm the pair field — BKT (vortex pairs unbind)</option><option value="8">⑧ the LIVE BdG — the medium relaxes the orbitals (and keeps following it)</option><option value="9">⑨ the LIVE vortex — complex BdG on the lattice, its core states</option><option value="10">⑩ REAL TIME: quench the pairing (g × (1 + q)) — Δ rings (the Higgs mode)</option><option value="11">⑪ the PAIR in the medium — two fermions bind (↑↓) or cannot (↑↑: Pauli)</option><option value="12">⑫ the COOPER problem — the pair above the Fermi sea binds for any U</option><option value="13">⑬ COOL a Fermi gas in the medium — LIVE from noise: the sea fills, the gap opens</option><option value="15">⑮ A QUASI-PARTICLE — a particle packet in the pair field: particle ⇄ hole (V and P1 two layers, their edge's lens P2's Δ)</option><option value="16">⑯ THE PAIR LASER — the pair field (⑥) → P1 through an output coupler: a beam of molecules (δ, g, κ: the atom laser's knobs)</option><option value="17">⑰ close the pair laser</option><option value="18">⑱ the BOSE–FERMI MIXTURE — a condensate on P1 with the pair field (⑥), the density–density edge g_BF (live)</option><option value="19">⑲ undo the Bose–Fermi edge</option><option value="20">⑳ MAJORANA ZERO MODES — a vortex–antivortex dipole in a p+ip gap from the band's own velocity: γ_a on V, γ_b on P1, Δ on P2</option><option value="21">㉑ BRAID — the dipole turned (time-dependent BdG, live): each turn γ → −γ</option><option value="22">undo ⑳ / ㉑</option><option value="14">⑭ THE NATIVE FIELD — the paired gas with NO matrices: P2 relaxes to rung 2 (per-mode Ginzburg–Landau on the medium)</option><option value="0">off</option></select></div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;color:#d2a8ff;" title="⚛F A FERMIONIC CONDENSATE — spin-½ fermions in the ◠ bowl, as ORBITALS (Pauli cannot live in one c-field): the single-particle levels of the medium's own dispersion ε(k) (angle-averaged — round to 0.3–1 % at these k) in the bowl, per angular momentum ℓ, then Bogoliubov–de Gennes pairing ↑↓ with a contact attraction set by the two-body bound state E_b IN the medium (its whole band the cutoff). ① the ideal Fermi sea (shells) · ② paired: the gap Δ(r), the quasi-particles · ③ the BEC–BCS crossover (E_b/E_F swept) · ④ warmed: Δ → 0 at T_c · ⑤ a vortex: Δ·e^{iθ}, its core's Caroli–de Gennes–Matricon states inside the gap. Every peer computes the same numbers from the replicated knobs (paced on beats).">⚛F fermionic condensate <select data-qfer style="font-size:9px;background:#161b22;color:#d2a8ff;border:1px solid #2a3138;border-radius:3px;max-width:200px;"><option value="">⚛F fermions…</option><option value="1">① the Fermi sea (no pairing)</option><option value="2">② paired (BdG)</option><option value="3">③ the BEC–BCS crossover</option><option value="4">④ warm it — T_c</option><option value="5">⑤ a vortex — its core states</option><option value="6">⑥ the PAIR FIELD on P2 — loaded from BdG, live</option><option value="7">⑦ warm the pair field — BKT (vortex pairs unbind)</option><option value="8">⑧ the LIVE BdG — the medium relaxes the orbitals (and keeps following it)</option><option value="9">⑨ the LIVE vortex — complex BdG on the lattice, its core states</option><option value="10">⑩ REAL TIME: quench the pairing (g × (1 + q)) — Δ rings (the Higgs mode)</option><option value="11">⑪ the PAIR in the medium — two fermions bind (↑↓) or cannot (↑↑: Pauli)</option><option value="12">⑫ the COOPER problem — the pair above the Fermi sea binds for any U</option><option value="13">⑬ COOL a Fermi gas in the medium — LIVE from noise: the sea fills, the gap opens</option><option value="15">⑮ A QUASI-PARTICLE — a particle packet in the pair field: particle ⇄ hole (V and P1 two layers, their edge's lens P2's Δ)</option><option value="16">⑯ THE PAIR LASER — the pair field (⑥) → P1 through an output coupler: a beam of molecules (δ, g, κ: the atom laser's knobs)</option><option value="17">⑰ close the pair laser</option><option value="18">⑱ the BOSE–FERMI MIXTURE — a condensate on P1 with the pair field (⑥), the density–density edge g_BF (live)</option><option value="19">⑲ undo the Bose–Fermi edge</option><option value="20">⑳ MAJORANA ZERO MODES — a vortex–antivortex dipole in a p+ip gap from the band's own velocity: γ_a on V, γ_b on P1, Δ on P2</option><option value="21">㉑ BRAID — the dipole turned (time-dependent BdG, live): each turn γ → −γ</option><option value="23">㉓ MAJORANA EXCHANGE (2 dipoles · 4 cores · qubit S gate) — swaps two +1 vortices: γ₁ → ±γ₂, γ₂ → ∓γ₁ live on the slots</option><option value="24">㉔ MAJORANA QUBIT — X GATE (2 dipoles · 4 cores) — cross-dipole braid flips |0⟩_L ↔ |1⟩_L live</option><option value="25">㉕ MAJORANA QUBIT — S then X (2 dipoles · 4 cores) — non-commuting Clifford gate sequence live</option><option value="26">㉖ MAJORANA FREE EXCHANGE (Magnus flow · 0 pins · scale 1×) — unpinned C₄ torus, derived stiffness, spontaneous S→Z→S†</option><option value="27">㉗ MAJORANA BOWL EXCHANGE (medium bowl · 0 pins · 0 flux) — two +1 vortices orbit freely in V_bowl(r), no antivortices</option><option value="28">㉘ MAJORANA FULL-SEA TDHFB (Δ = U·κ from fermions · live wells &amp; quench) — full occupied sea evolves live under true fermionic Magnus force</option><option value="29">㉙ MAJORANA SHEAF (living slots · op.pip · medium bowl · live knobs) — spinors as coupled living slots glued to P2 (scales with ?SLOTS=5+)</option><option value="30">㉚ NATIVE MAJORANA EXCHANGE — S GATE (living slots · 0 pins · 0 matrices) — free 2-vortex orbit in medium bowl, self-dual V &amp; P1</option><option value="31">㉛ NATIVE MAJORANA QUBIT — S / X / X·S / √X / H (5 living slots · harmonic grin bowl · 4 cores · turns 0–5)</option><option value="32">㉜ NATIVE +4 MAGNUS BOWL — C₄ (5 living slots · IFS-native kern bowl · 0 pins · 0 matrices) — free 4-vortex crystal orbit, 4 self-dual Majoranas</option><option value="33">㉝ NATIVE MAJORANA FUSION &amp; RAMSEY Y (5 living slots · IFS-native kern bowl · live genome disorder · turns 0–6)</option><option value="34">㉞ AUTONOMOUS TOPOLOGICAL OSCILLATOR &amp; DRIVERS (0=closed · 1=warm C₄ · 2=homog linkrate · 3=parity pulse · 4=4π Rabi clock · 5=Floquet stirrer)</option><option value="35">㉟ HOLOGRAPHIC VORTEX STEERING (Fourier SLM + live beam slot · 0=still · 1=Complex S · 2=SLM S · 3=Complex Z · 4=4v X · 5=4v SLM X · 6=optical back-action)</option><option value="36">㊱ NATIVE IFS MAJORANA QUBIT — S / X / X·S / √X / H (5 living slots · IFS-native kern bowl · live genome disorder · turns 0–5)</option><option value="37">㊲ HOLOGRAPHIC OPTICAL BUS — FAN-OUT &amp; PHASE READOUT (0=Complex fan-out · 1=SLM ghost fan-out · 2=Disorder A/B twin · 3=Phase-multiplexed Rabi bus)</option><option value="38">㊳ FRACTIONAL FOURIER HOLOGRAPHY &amp; COMPUTING — F^a (0=Wigner chirp filter · 1=Dual-a optical bus · 2=F^½ SLM Majorana braid · 3=Cascaded F^½ D²NN)</option><option value="22">undo ⑳ / ㉑ / ㉓–㊳</option><option value="14">⑭ THE NATIVE FIELD — the paired gas with NO matrices: P2 relaxes to rung 2 (per-mode Ginzburg–Landau on the medium)</option><option value="0">off</option></select></div>
              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;color:#d2a8ff;" title="⚛F the atoms per spin (a closed shell: 1, 3, 6, 10, 15, 21, 28, 36, …) · the pair's binding E_b in units of the ideal sea's E_F (log: ≪ 1 BCS, ≫ 1 BEC of molecules) · the temperature in E_F">
                <span style="width:62px;">fermions</span><input type="range" data-qn="fmN" min="2" max="120" step="1" value="30" style="width:60px;height:3px;accent-color:#d2a8ff;"><span data-qnv="fmN" style="width:50px;">30 / spin</span>
                <input type="range" data-qn="fmEb" min="-2" max="1" step="0.05" value="-1" style="width:60px;height:3px;accent-color:#d2a8ff;"><span data-qnv="fmEb" style="width:76px;">E_b 0.10 E_F</span>
@@ -18990,9 +20178,10 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
              <div data-qferv style="color:#d2a8ff;white-space:pre-wrap;"></div>
              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;color:#d2a8ff;" title="⚛F ⑳ ㉑ THE MAJORANAS, LIVE (2026-11-22): the dipole's separation d (cells of the 32-cell torus), the p+ip gap Δ₀ in units of μ, and for ㉑ the braid — the turns and the beats it takes (slow = adiabatic: the turn rate well below the cores' minigap)">
                <span style="width:62px;">Majorana</span><input type="range" data-qn="mjD" min="4" max="16" step="1" value="12" style="width:50px;height:3px;accent-color:#d2a8ff;"><span data-qnv="mjD" style="width:30px;">d 12</span>
-               <input type="range" data-qn="mjDr" min="0.2" max="1.2" step="0.05" value="0.6" style="width:50px;height:3px;accent-color:#d2a8ff;"><span data-qnv="mjDr" style="width:56px;">Δ₀ 0.60 μ</span>
-               <input type="range" data-qn="mjN" min="0" max="4" step="1" value="1" style="width:40px;height:3px;accent-color:#d2a8ff;"><span data-qnv="mjN" style="width:44px;">1 turn</span>
-               <input type="range" data-qn="mjT" min="500" max="20000" step="100" value="3700" style="width:60px;height:3px;accent-color:#d2a8ff;"><span data-qnv="mjT" style="width:66px;">3700 beats</span></div>
+               <input type="range" data-qn="mjDr" min="0.2" max="1.2" step="0.05" value="0.9" style="width:50px;height:3px;accent-color:#d2a8ff;"><span data-qnv="mjDr" style="width:56px;">Δ₀ 0.90 μ</span>
+               <input type="range" data-qn="mjN" min="0" max="6" step="1" value="1" style="width:40px;height:3px;accent-color:#d2a8ff;" title="turns · Acts ㉛/㊱ Clifford: 0=static, 1=S, 2=X, 3=X·S, 4=√X, 5=H · Act ㉝ fusion: 0=I, 1=S, 2=X, 3=√X, 4=√X diag, 5=√X Born, 6=Ramsey Y · Act ㉟ holo: 0=still, 1=Complex S, 2=SLM S, 3=Complex Z, 4=4v X, 5=4v SLM X, 6=back-action · Act ㊲ holo bus: 0=Complex fan-out, 1=SLM fan-out, 2=Disorder A/B twin, 3=Phase-mux Rabi · Acts ㉚/㉜/㉞: 0=closed γd 0, ≥1=co-rot bath"><span data-qnv="mjN" style="width:44px;">1 turn</span>
+               <input type="range" data-qn="mjT" min="500" max="20000" step="100" value="3700" style="width:60px;height:3px;accent-color:#d2a8ff;"><span data-qnv="mjT" style="width:66px;">3700 beats</span>
+               <input type="range" data-qn="mjNs" min="0" max="0.3" step="0.02" value="0" style="width:48px;height:3px;accent-color:#d2a8ff;" title="⚛F ㉓–㊲ disorder & deterministic thermal/spatial noise on the living P2 superfluid — in Acts ㉜–㊱ injects live IFS-native fractal genome spatial disorder on P2 (and ㊲ A/B twin) to stress-test topological protection"><span data-qnv="mjNs" style="width:52px;">noise 0</span></div>
              <canvas data-qfercv width="600" height="132" style="display:none;width:600px;max-width:100%;background:#05070a;border:1px solid #21262d;border-radius:3px;margin-top:2px;" title="⚛F n(x, y) the density (both spins) · Δ(x, y) the pair field (brightness |Δ|, hue its phase) · n(k) the momentum distribution per k-shell (normalised to k → 0; white: this run, grey: the ideal sea) · the quasi-particle energies E against ℓ (the gap; a vortex's core states inside it) — or, for a sweep, its curve"></canvas>
              <div style="color:#3fb950;margin-top:3px;" title="∿ THE QUANTUM PENDULUM — the viewed slot's x-ring IS the phase φ = 2πmx/G of a pendulum: ∿ cosine@m writes −E_J cos φ, the medium's own step is the kinetic term ½E_C p² (the meta-circular quantization). Its quantum phase slip = tunnelling between neighbouring minima = the width W of the top band, solved by a Bloch TWIST: the step's kernel threaded with e^{iΦΔx/G}, W = E(Φ 0) − E(Φ mπ) — exact, no WKB.">∿ quantum pendulum · the meta-circular twist</div>
              <div style="display:flex;gap:5px;align-items:center;" title="∿ m — the number of minima around the x-ring (even). Applied by ∿cosine.">
@@ -20243,7 +21432,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       let mx = 0; for (let c = 0; c < N; c++) mx = Math.max(mx, Math.abs(Sg[c])); let x0 = G, y0 = G, x1 = -1, y1 = -1; for (let c = 0; c < N; c++) if (Math.abs(Sg[c]) > 1e-6 * mx) { const x = c % G, y = (c / G) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
       x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(G - 1, x1 + pad); y1 = Math.min(G - 1, y1 + pad); const idx = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) idx.push(y * G + x); const n = idx.length, I = Int32Array.from(idx);
       const c0 = (G - 1) / 2, Mq = rot ? Mc : M, deg = (() => { let d = 0; while ((d + 1) * (d + 2) / 2 < Mq) d++; return d; })(), Phi = []; for (let d = 0; d <= deg && Phi.length < M; d++) for (let a = d; a >= 0 && Phi.length < M; a--) { const b = d - a, v = new Float64Array(n); for (let w = 0; w < n; w++) { const x = (I[w] % G) - c0, y = ((I[w] / G) | 0) - c0; v[w] = Sg[I[w]] * (x / 8) ** a * (y / 8) ** b; } if (rot) { const u0 = new Float64Array(2 * n), u1 = new Float64Array(2 * n); u0.set(v, 0); u1.set(v, n); Phi.push(u0, u1); } else Phi.push(v); }   /* seeds: S·xᵃyᵇ, a + b ≤ d — the oscillator's shells 0 … d */
-      const rr = M >= 40 && !!_gpu.modeGram && !(sched && sched.inv);   /* (invariant mode: the CPU's own Gram — module note at _rsInv) */ Object.assign(_tm, { on: true, slot: i, M, B: rr ? Math.max(B, 8) : B, K, p: rr ? 2 : Math.max(2, Math.min(4, p | 0)), rr, I, n, win: [x0, y0, x1 - x0 + 1, y1 - y0 + 1], Phi, GPhi: null, E: null, res: null, iter: 0, stage: "mv", q: [], out: [], fl: [], bud: 0, cbud: 0, lastB: st.step | 0, S0: null, key: null, mv: 0, ms: 0, msB: 0, beats0: st.step | 0, iterB: [], leakG: 0, imG: 0, pops: null, leak: null, err: null, lag: null, sched, hist: [], bc: [], rot: +rot || 0, rotR: rot ? (_lzSpecOn() ? _lzRegion(i, st, Math.max(1, st.step | 0), _dtOfBeatR(i, st, Math.max(1, st.step | 0)) * (+st.linkRate > 0 ? +st.linkRate : 1), rot, Math.max(4, +gd.R || 16)).R : Math.max(4, +gd.R || 16)) : 0, rotW: null, Mc, L: rot ? 2 * n : n }); _tmIter(); return { slot: i, M, window: _tm.win, cells: n, seeds: Phi.length }; };
+      const rr = M >= 40 && !!_gpu.modeGram && !(sched && sched.inv);   /* (invariant mode: the CPU's own Gram — module note at _rsInv) */ Object.assign(_tm, { on: true, slot: i, M, B: rr ? Math.max(B, 8) : B, K, p: rr ? 2 : Math.max(2, Math.min(4, p | 0)), rr, I, n, win: [x0, y0, x1 - x0 + 1, y1 - y0 + 1], Phi, GPhi: null, E: null, res: null, iter: 0, stage: "mv", q: [], out: [], fl: [], bud: 0, cbud: 0, lastB: st.step | 0, S0: null, key: null, mv: 0, ms: 0, msB: 0, beats0: st.step | 0, iterB: [], leakG: 0, imG: 0, pops: null, leak: null, err: null, lag: null, sched, hist: [], bc: [], rot: +rot || 0, rotR: rot ? (_lzSpecOn() ? _lzRegion(i, st, Math.max(1, st.step | 0), _dtOfBeatR(i, st, Math.max(1, st.step | 0)), rot, Math.max(4, +gd.R || 16), (+st.linkRate > 0 ? +st.linkRate : 1)).R : Math.max(4, +gd.R || 16)) : 0, rotW: null, Mc, L: rot ? 2 * n : n }); _tmIter(); return { slot: i, M, window: _tm.win, cells: n, seeds: Phi.length }; };
     const _tmIter = () => { const st = world.getNodeState("slot_" + _tm.slot), S0 = _tm.sched ? _tm.sched.base + _tm.iter * _tm.sched.P : Math.max(1, st.step | 0); if (_tm.sched && (st.step | 0) < S0) { _tm.stage = "wait"; _tm.waitS = S0; return; } const _dtq = 0, dt0 = _dtOfBeatR(_tm.slot, st, S0) * (+st.linkRate > 0 ? +st.linkRate : 1); _cgOmTexR(_tm.slot, st, S0, dt0); const key = _cgOmM.k + "|" + (_gdKeyR.get(_tm.slot) || "");
       const reuse = !_tm.sched && _tm.GPhi && key === _tm.key;   /* (under the schedule never: a joiner recomputes, so every peer must) */ _tm.S0 = S0; _tm.dt0 = dt0; _tm.st0 = st; _tm.key = key; _tm.V0 = +st.guide?.V0 || 0; _tm.Sg = _gdArrR[_tm.slot]; _tm.reuse = reuse;
       const M = _tm.M, L = _tm.p * M; _tm.Z = new Array(L).fill(null); _tm.GZ = new Array(L).fill(null); _tm.Phi.forEach((v, j) => { _tm.Z[j] = v; }); if (reuse) _tm.Phi.forEach((_, j) => { _tm.GZ[j] = _tm.GPhi[j]; _tm.Z[M + j] = _tm.GPhi[j]; });   /* the block Krylov space {Φ, GΦ, …, G^{p−1}Φ} and its image */
@@ -20525,7 +21714,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
     //   applyEyeLz, ψ ← ψ + a·L_zψ, a = γd·Ω per sub-step, windowed r < R). The 78 real modes (shells 0–11) span the states it needs (ℓ ≤ 11), so the cloud lives in them and
     //   the term enters as a small matrix: L_mn = −i·A_mn, A_mn = φ_m·(w·Kφ_n) (K = x∂_y − y∂_x, real antisymmetric) — built matrix-free when the modes change (w·Kφ on the
     //   CPU, the overlaps one GPU pass), applied to the coefficients each sub-step (ifs-gpu modeLzStep). A rotating ELLIPTICITY (ε > 0) is a time-dependent pass: excluded
-    const _rsLzA = (R, st) => { if (R.lzPhi === R.Phi) return true; const [x0, y0, ww, hh] = _tm.win, n = _tm.n, M = R.Phi.length, c0 = (G - 1) / 2, _S1 = Math.max(1, st.step | 0), _dt1 = _dtOfBeatR(R.slot, st, _S1), Rr = _lzSpecOn() ? _lzRegion(R.slot, st, _S1, _dt1, (+st.pot.rot[1]) / (_dt1 * (_tbSub() || 1)), Math.max(4, +st.guide?.R || 16)).R : Math.max(4, +st.guide?.R || 16), w = new Float64Array(n); for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) { const r = Math.hypot(x0 + x - c0, y0 + y - c0); w[y * ww + x] = r <= Rr ? 1 : Math.max(0, 1 - (r - Rr) / 6); }
+    const _rsLzA = (R, st) => { if (R.lzPhi === R.Phi) return true; const [x0, y0, ww, hh] = _tm.win, n = _tm.n, M = R.Phi.length, c0 = (G - 1) / 2, _S1 = Math.max(1, st.step | 0), _dt1 = _dtOfBeatR(R.slot, st, _S1), Rr = _lzSpecOn() ? _lzRegion(R.slot, st, _S1, _dt1, (+st.pot.rot[1]) / (_dt1 * (_tbSub() || 1)), Math.max(4, +st.guide?.R || 16), (+st.linkRate > 0 ? +st.linkRate : 1)).R : Math.max(4, +st.guide?.R || 16), w = new Float64Array(n); for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) { const r = Math.hypot(x0 + x - c0, y0 + y - c0); w[y * ww + x] = r <= Rr ? 1 : Math.max(0, 1 - (r - Rr) / 6); }
       const kp = new Float32Array(M * n), LB = _lzSpecOn() ? _lzBatch(R.Phi.map((phi) => ({ re: phi, im: null })), Rr) : null; R.Phi.forEach((phi, m) => { if (LB) { for (let q = 0; q < n; q++) kp[m * n + q] = -LB[m].im[q]; return; } const k = _tmKr(phi, 0); for (let q = 0; q < n; q++) kp[m * n + q] = w[q] * k[q]; }); const fl = new Float32Array(M * n); R.Phi.forEach((phi, m) => fl.set(phi, m * n));
       _gpu.modeSet(ww, hh, M, fl, 4); _gpu.modeSet(ww, hh, M, kp, 5); const Sg = _gpu.modeGram(4, 5), A = new Float32Array(M * M); for (let a = 0; a < M; a++) for (let b = 0; b < M; b++) A[a * M + b] = Sg[b * M + a]; _gpu.modeMatSet(A); R.lzPhi = R.Phi; _metaStat.rsLz = (_metaStat.rsLz | 0) + 1; return true; };   /* (A[m][n] = φ_m·w·Kφ_n) */
     //   THE LAW'S SPLIT IS SYMMETRIC (2026-11-20, MEASURED — the condensate in 78 modes turned 0.013–0.015 slower than its own GP generator, μ_phase 5.730 vs
@@ -20546,9 +21735,9 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
     //   once per operator, the guide's own profile along a ray; the same region for the reader (_tm.rotR) and the modes (_rsLzA). A pure function of the
     //   replicated state. (v_g,max and r_L reported beside it.)
     const _lzRegM = new Map();
-    const _lzRegion = (i, st, S, dt, OmT, R0) => { _cgOmTexR(i, st, S, dt); const V0 = +st.guide?.V0 || 0, Sg = _gdArrR[i], key = _cgOmM.k + "|" + (+OmT).toPrecision(6) + "|" + R0 + "|" + V0 + "|" + (_gdKeyR.get(i) || ""), hit = _lzRegM.get(key); if (hit) return hit;
-      const f = _cgOmM.f, kw = (m) => 2 * Math.PI * (m >= G / 2 ? m - G : m) / G, wrp = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), D = 2 * Math.PI / G; let vg = 0, fmax = -Infinity; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const j = y * G + x; fmax = Math.max(fmax, f[j]); const vx = wrp((f[y * G + (x + 1) % G] - f[y * G + (x + G - 1) % G]) * dt) / dt / (2 * D), vy = wrp((f[((y + 1) % G) * G + x] - f[((y + G - 1) % G) * G + x]) * dt) / dt / (2 * D); vg = Math.max(vg, Math.hypot(vx, vy)); }
-      const rMax = Math.min(G / 2 - 1, (R0 > 1e8 ? G / 2 : R0 + 6)), sMax = OmT * rMax, NS = 96, hs = new Float64Array(NS + 1); for (let q = 0; q <= NS; q++) { const sv = sMax * q / NS; let h = -Infinity; for (let j = 0; j < N; j++) { const v = f[j] + sv * kw((j / G) | 0); if (v > h) h = v; } hs[q] = h; }
+    const _lzRegion = (i, st, S, dt, OmT, R0, lkR = 1) => { const lr = +lkR > 0 ? +lkR : 1, dtK = dt * lr; _cgOmTexR(i, st, S, dtK); const V0 = +st.guide?.V0 || 0, Sg = _gdArrR[i], key = _cgOmM.k + "|" + lr.toPrecision(5) + "|" + (+OmT).toPrecision(6) + "|" + R0 + "|" + V0 + "|" + (_gdKeyR.get(i) || ""), hit = _lzRegM.get(key); if (hit) return hit;
+      const f = _cgOmM.f, kw = (m) => 2 * Math.PI * (m >= G / 2 ? m - G : m) / G, wrp = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), D = 2 * Math.PI / G; let vg = 0, fmax = -Infinity; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const j = y * G + x; fmax = Math.max(fmax, lr * f[j]); const vx = wrp((f[y * G + (x + 1) % G] - f[y * G + (x + G - 1) % G]) * dtK) / dt / (2 * D), vy = wrp((f[((y + 1) % G) * G + x] - f[((y + G - 1) % G) * G + x]) * dtK) / dt / (2 * D); vg = Math.max(vg, Math.hypot(vx, vy)); }
+      const rMax = Math.min(G / 2 - 1, (R0 > 1e8 ? G / 2 : R0 + 6)), sMax = OmT * rMax, NS = 96, hs = new Float64Array(NS + 1); for (let q = 0; q <= NS; q++) { const sv = sMax * q / NS; let h = -Infinity; for (let j = 0; j < N; j++) { const v = lr * f[j] + sv * kw((j / G) | 0); if (v > h) h = v; } hs[q] = h; }
       const H = (sv) => { const u = Math.min(NS, Math.max(0, sv / (sMax || 1) * NS)), q = Math.min(NS - 1, Math.floor(u)), t = u - q; return hs[q] * (1 - t) + hs[q + 1] * t; }, c = Math.floor((G - 1) / 2), Sr = (r) => (Sg ? Sg[c * G + Math.min(G - 1, c + Math.round(r))] : 0), g0 = fmax + V0 * Sr(0);
       const ok = (R) => { for (let r = 0; r <= rMax; r += 0.5) { const m = Math.max(0, Math.min(1, 1 - (r - R) / 6)); if (H(OmT * m * r) + V0 * Sr(r) > g0 + 1e-9) return false; } return true; };
       let R = Math.min(R0, rMax); while (R > 4 && !ok(R)) R -= 0.5; const out = { vg, rL: OmT > 0 ? vg / OmT : Infinity, R: Math.max(4, R), g0 }; if (_lzRegM.size > 16) _lzRegM.clear(); _lzRegM.set(key, out); return out; };
@@ -20558,6 +21747,107 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
     //   cone needs ε ∝ k², which this medium has only at its longest waves). Cached per (operator, dt, m).
     const _dirNatM = new Map();
     const _dirNatTex = (i0, st0, S0, dt, m) => { _cgOmTexR(i0, st0, S0, dt); const f = _cgOmM.f, key = _cgOmM.k + "|" + (+m).toPrecision(6); let t = _dirNatM.get(key); if (t) return t; const d = new Float32Array(N); for (let q = 0; q < N; q++) d[q] = Math.sqrt(Math.max(0, 2 * (+m) * (f[0] - f[q]))); t = _gpu.makePhaseTex(d); if (_dirNatM.size > 6) { const [k0, t0] = _dirNatM.entries().next().value; _gpu.freePhaseTex(t0); _dirNatM.delete(k0); } _dirNatM.set(key, t); return t; };
+    //   ⚛F CHIRAL p_x - i p_y FORM-FACTOR d(k) = (v_x - i v_y) / v_F FROM THE LIVE MEDIUM DISPERSION:
+    //   Exact odd parity d(-k) = -d(k) via central differences on ε(k) = f[0] - f[q], normalized at k_F, tapered cleanly past 1.45·k_F
+    //   (strictly below Fresnel roton shelves) with odd-parity magnitude saturation |d(k)| ≤ 1.25. Chirality χ = -1 pairs with q = +1 vortices
+    //   so the index-theorem angular momentum satisfies 2m = χ + q = 0 ⇒ m = 0 (radial peak at every +1 vortex core, >99% localization). Returns { t, mu, d, f }.
+    const _pipDM = new Map();
+    const _pipDTexR = (i0, st0, S0, dt, kF = 0.8) => {
+      _cgOmTexR(i0, st0, S0, dt);
+      const f = _cgOmM.f, gIm = _cgOmM.gIm || null, kf = Math.max(0.2, +kF || 0.8), key = _cgOmM.k + "|" + kf.toPrecision(5);
+      let hit = _pipDM.get(key); if (hit) return hit;
+      //   Even-symmetrize Ω_R(q) before central-differencing so d(-k) = -d(k) holds strictly even when
+      //   nh or an asymmetric fieldTilt genome band breaks f(-k) = f(k) (exact Pauli antisymmetry Δ^T = -Δ).
+      const fe = new Float32Array(N);
+      for (let y = 0; y < G; y++) {
+        const ym = y === 0 ? 0 : G - y;
+        for (let x = 0; x < G; x++) {
+          const xm = x === 0 ? 0 : G - x;
+          fe[y * G + x] = 0.5 * (f[y * G + x] + f[ym * G + xm]);
+        }
+      }
+      const dk = 2 * Math.PI / G, inv2dk = 0.5 / dk;
+      const vxOf = (x, y) => ((fe[y * G + ((x + 1) % G)] - fe[y * G + ((x + G - 1) % G)]) * -inv2dk);
+      const vyOf = (x, y) => ((fe[((y + 1) % G) * G + x] - fe[((y + G - 1) % G) * G + x]) * -inv2dk);
+      const mF = Math.max(1, Math.min((G >> 1) - 2, kf * G / (2 * Math.PI))), m0 = Math.floor(mF), tt = mF - m0;
+      const vF = Math.max(1e-6, Math.abs(vxOf(m0, 0) * (1 - tt) + vxOf(m0 + 1, 0) * tt));
+      const mu = Math.max(0.05, (fe[0] - fe[m0]) * (1 - tt) + (fe[0] - fe[m0 + 1]) * tt);
+      const k1 = 1.45 * kf, k2 = Math.min(0.65 * Math.PI, 2.25 * kf), cap = 1.25;
+      const d = new Float32Array(2 * N);
+      for (let y = 0; y < G; y++) {
+        const ky = (y >= (G >> 1) ? y - G : y) * dk;
+        for (let x = 0; x < G; x++) {
+          const kx = (x >= (G >> 1) ? x - G : x) * dk;
+          const km = Math.hypot(kx, ky);
+          const env = km <= k1 ? 1 : (km >= k2 ? 0 : 0.5 * (1 + Math.cos(Math.PI * (km - k1) / Math.max(1e-6, k2 - k1))));
+          let dx = vxOf(x, y) / vF, dy = vyOf(x, y) / vF;
+          const dm = Math.hypot(dx, dy);
+          if (dm > 1e-9) { const sat = (cap * Math.tanh(dm / cap)) / dm; dx *= sat; dy *= sat; }
+          const q = y * G + x;
+          d[2 * q] = dx * env;
+          d[2 * q + 1] = -dy * env;
+        }
+      }
+      hit = { t: _gpu.makeRG32FTex(d), mu, d, f, gIm };
+      if (_pipDM.size > 6) { const [k0, h0] = _pipDM.entries().next().value; _gpu.freePhaseTex(h0.t); _pipDM.delete(k0); }
+      _pipDM.set(key, hit); return hit;
+    };
+    //   ⚛F LIVE fieldTilt COMPLEX POTENTIAL RATE (V_R, V_I) FOR FUSED BdG COOLER & _pipHrms:
+    //   Mirrors _tbAdvanceTo / GLSL_EYE_PHASE_TILT exactly (tilt, trap, well, kern, genome, and non-Hermitian pot.g)
+    //   in rate-per-unit-time units (÷ FDT). Returns null immediately (0 overhead) when fieldTilt is inactive.
+    const _pipExtM = new Map();
+    const _pipExtPotR = (i0, st0, S0, dt, subIdx = 0) => {
+      if (!st0?.fieldTilt) return null;
+      const pt = st0.pot || {};
+      const ftKx = st0._dop?.kx ?? 0, ftKy = st0._dop?.ky ?? 0;
+      const ftV = pt.shape === "genome" ? (+pt.V || 0) : 0;
+      const ftWell = +pt.well || 0, ftKern = +pt.kern || 0;
+      if (!ftKx && !ftKy && !ftWell && !ftKern && !ftV) return null;
+      const tsub = _tbSub() || 1, roll = pt.shape === "roll", trap = pt.shape === "trap";
+      const potC = (pt.acW > 0) ? _potWalkR(st0, S0, null) : null;
+      const dcg = +pt.dc || 0, acg = (pt.acW > 0 && potC) ? dcg + (1 - dcg) * Math.cos(pt.acW * (potC.t + potC.len * (((subIdx % tsub) + tsub) % tsub) / tsub)) : 1;
+      const cc = (G - 1) / 2, pfx = pt.follow ? (+st0.shiftX || 0) : 0, pfy = pt.follow ? (+st0.shiftY || 0) : 0;
+      const m = Math.max(1, (+pt.m | 0) || 1), cx = cc + (+pt.cx || 0) + pfx, cy = cc + (+pt.cy || 0) + pfy, g = +pt.g || 0;
+      const wellR = ftWell / FDT;
+      let kxr = roll ? 0 : (ftKx / FDT) * acg, kyr = roll ? 0 : (ftKy / FDT) * acg, kernWR = 0, useProfAsK = false, profKey = "", profFn = null;
+      if (pt.shape === "genome") {
+        const ox = Math.round((+pt.cx || 0) + pfx), oy = Math.round((+pt.cy || 0) + pfy), gtP = _gtOfBeatR(st0, S0);
+        profKey = "g" + _gkOf(pt.gen, gtP) + "|" + ox + "|" + oy + "|" + (pt.gd ? pt.gd.join(",") : "");
+        profFn = () => _genomePot(_genDMk(gtP), pt.gen | 0, G, ox, oy, pt.gd);
+        useProfAsK = true; kyr = 0; kernWR = 0;
+        if (pt.kick) {
+          const c1 = _clkOfBeatR(st0, S0), a1 = _clkAR(c1, _kOfBeatR(st0, S0)) + (+pt.cph || 0) * K_PERIOD, da = c1?._cDA || 0;
+          const nK = _clkCasR(_mkOfBeatR(st0, S0)).beatsIn(a1 - da, a1);
+          kxr = dt > 0 ? (ftV * nK) / (dt * tsub) : 0;
+        } else { kxr = (ftV / FDT) * acg; }
+      } else if (pt.shape === "kern" || ftKern) {
+        const opK = _genOpOf(_genOpR, _opOfBeatR(i0, st0, S0), st0.fieldTilt, st0.pot, _gtOfBeatR(st0, S0));
+        profKey = "k" + opK.n + (opK.gkey || "") + "|" + m + "|" + Math.round(cx) + "|" + Math.round(cy);
+        profFn = () => _kernProfile(opK.lam, G, m, cx, cy);
+        if (pt.shape === "kern") { useProfAsK = true; kxr = Math.hypot(kxr, kyr) * Math.sign(kxr || kyr); kyr = 0; }
+        kernWR = ftKern / FDT;
+      }
+      if (!kxr && !kyr && !wellR && !kernWR) return null;
+      const key = [pt.shape || "", m, cx.toFixed(3), cy.toFixed(3), kxr.toPrecision(6), kyr.toPrecision(6), wellR.toPrecision(6), kernWR.toPrecision(6), g.toPrecision(6), profKey].join("|");
+      let hit = _pipExtM.get(key);
+      if (hit) { _pipExtM.delete(key); _pipExtM.set(key, hit); return hit; }
+      const prof = profFn ? profFn() : null;
+      const arr = new Float32Array(2 * N), w = 2 * Math.PI * m / G, invW = 1 / w, invW2 = invW * invW;
+      for (let y = 0; y < G; y++) {
+        const dy = y - cy, Qy = -(1 - Math.cos(w * dy)) * invW2, Sy = trap ? Qy : Math.sin(w * dy) * invW;
+        for (let x = 0; x < G; x++) {
+          const dx = x - cx, Qx = -(1 - Math.cos(w * dx)) * invW2, Sx = trap ? Qx : Math.sin(w * dx) * invW;
+          const q = y * G + x;
+          const tk = useProfAsK && prof ? kxr * prof[q] : kxr * Sx + kyr * Sy;
+          arr[2 * q] = tk + wellR * (Qx + Qy) + (kernWR && prof ? kernWR * prof[q] : 0);
+          arr[2 * q + 1] = g * tk;
+        }
+      }
+      hit = { tex: _gpu?.makeRG32FTex ? _gpu.makeRG32FTex(arr) : null, arr };
+      _pipExtM.set(key, hit);
+      while (_pipExtM.size > 6) { const [k0, v0] = _pipExtM.entries().next().value; _pipExtM.delete(k0); if (v0.tex && _gpu?.freePhaseTex) _gpu.freePhaseTex(v0.tex); }
+      return hit;
+    };
     const _mixSlot = (i) => (NS > 4 && i !== 4 ? 4 : i - 1);   /* ⚛F ⑱'s condensate: P3 when the session has a 5th slot (?SLOTS=5 — P1 then stays the pair laser's beam: both at once), else P1 */
     const _lzSpecOn = () => !!(_gpu?.applyEyeLzSpec && !(typeof window !== "undefined" && window.AHC_LZCD));
     //   THE ORDINARY STEP's LAW SPLIT SYMMETRIC (2026-11-20, plan step 2): a bath slot in the frame took the kinetic step (its damping fused — complex time), then the
@@ -20978,26 +22268,1398 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
     //   own conjugate, the hole is U*) — the 32-cell torus drawn ×G/32. The three slots are held (stopped): nothing else steps them. ㉑ turns the dipole by 2π·turns over the
     //   braid's beats (s(u) = u − sin 2πu/2π: at rest at both ends), a held-still twin beside it: R = O_turn·O_stillᵀ, its angle π a turn. Deterministic: a pure function of
     //   the declaration and the beats (≤ 4 beats a frame; a joiner recomputes from the act's beat)
-    const _mj = { key: "", L: null, B: -1, at: 0, err: null, last: null, wroteB: -1 };
-    const _mjAct = (n, q, kN) => { inj(0, "act", { kind: "fer", n, slot: _BEC.slot }); if (n !== 22) { _viewSlot = 1; _cpuImg = null; }   /* (only the trigger — the register derives the births, the hold and pot.mj from the replicated knobs) */
-      if (n === 22) return "⚛F ⑳ / ㉑ off — the slots keep the last picture (start them again with any act)";
+    const _mj = { key: "", L: null, B: -1, syncB: -1, at: 0, err: null, last: null, wroteB: -1, quad: false, tdhfb: false, gpuTdhfb: false, K: 4, gpuMode: false, xiTex: null, dTex: null, omTex: null, vDisTex: null, vTrapTex: null, gpuTauAcc: 0, gpuStepAcc: 0, dispGain: 1.0, flushSync: null, tdQ0: 0, tdLiveKey: "" };
+    const _mjFreeGpu = () => {
+      if (_gpu?.freePhaseTex) { if (_mj.xiTex) _gpu.freePhaseTex(_mj.xiTex); if (_mj.dTex) _gpu.freePhaseTex(_mj.dTex); if (_mj.omTex) _gpu.freePhaseTex(_mj.omTex); if (_mj.vDisTex) _gpu.freePhaseTex(_mj.vDisTex); if (_mj.vTrapTex) _gpu.freePhaseTex(_mj.vTrapTex); }
+      if (_gpu?.tdhfbFree) _gpu.tdhfbFree();
+      _mj.xiTex = null; _mj.dTex = null; _mj.omTex = null; _mj.vDisTex = null; _mj.vTrapTex = null; _mj.gpuMode = false; _mj.tdhfb = false; _mj.gpuTdhfb = false; _mj.gpuStepAcc = 0; _mj.flushSync = null; _mj.K = 4; _mj.tdLiveKey = "";
+    };
+    const _pipFuseBase = { key: "", B: 0, eCov: 0, jNorm: 0, dMin: 0 };
+    const _frftStat = { key: "", pend: null, lastT: 0, lastB: -1, last: null };
+    const _frftStatReset = () => {
+      if (_frftStat.pend && _gpu?.readEyePsiDrop) for (const h of Object.values(_frftStat.pend.hs)) { try { _gpu.readEyePsiDrop(h); } catch (e) {} }
+      _frftStat.key = ""; _frftStat.pend = null; _frftStat.lastT = 0; _frftStat.lastB = -1; _frftStat.last = null;
+    };
+    const _pipGate = { key: "", pend: null, lastT: 0, lastB: -1, refU: null, refD: null, refVorts: null, refB: -1, phiD: 0, prevD: null, thetaPrev: null, thetaAcc: 0, orth0: 0, hRms0: null, core0: null, minCore0: null, hRms: null, hRmsB: -999, last: null, lastGate: null, finalGate: null, projGate: null, preFuseO: null, halfTurns: 0, tickCand: null, fusePeak: null, fuseHold: null, oscTicks: [], holoBusPeakPe: 0 };
+    const _pipGateReset = () => {
+      if (_pipGate.pend && _gpu?.readEyePsiDrop) for (const h of Object.values(_pipGate.pend.hs)) { try { _gpu.readEyePsiDrop(h); } catch (e) {} }
+      _pipGate.key = ""; _pipGate.pend = null; _pipGate.lastT = 0; _pipGate.lastB = -1; _pipGate.refU = null; _pipGate.refD = null; _pipGate.refVorts = null; _pipGate.refB = -1;
+      _pipGate.phiD = 0; _pipGate.prevD = null; _pipGate.thetaPrev = null; _pipGate.thetaAcc = 0; _pipGate.orth0 = 0; _pipGate.hRms0 = null; _pipGate.core0 = null; _pipGate.minCore0 = null; _pipGate.hRms = null; _pipGate.hRmsB = -999;
+      _pipGate.last = null; _pipGate.lastGate = null; _pipGate.finalGate = null; _pipGate.projGate = null; _pipGate.preFuseO = null; _pipGate.halfTurns = 0; _pipGate.tickCand = null; _pipGate.fusePeak = null; _pipGate.fuseHold = null; _pipGate.oscTicks = []; _pipGate.holoBusPeakPe = 0;
+      _frftStatReset();
+    };
+    const _pipFindVortices = (buf, Rmax) => {
+      const c0 = (G - 1) / 2, r2Max = Rmax * Rmax; let dMax2 = 0;
+      for (let c = 0; c < N; c++) { const m = buf[2 * c] * buf[2 * c] + buf[2 * c + 1] * buf[2 * c + 1]; if (m > dMax2) dMax2 = m; }
+      const thr = 1e-18 * dMax2, raw = [];   // keep deep optical-tweezer vortex cores visible (|Δ|² ~ 1e-5 inside Vpin=6.5) while skipping exact 0/0 outside the bowl
+      const phStep = (a, b) => Math.atan2(buf[2 * a] * buf[2 * b + 1] - buf[2 * a + 1] * buf[2 * b], buf[2 * a] * buf[2 * b] + buf[2 * a + 1] * buf[2 * b + 1]);
+      for (let y = 1; y < G - 2; y++) {
+        const dy = y + 0.5 - c0;
+        for (let x = 1; x < G - 2; x++) {
+          const dx = x + 0.5 - c0; if (dx * dx + dy * dy > r2Max) continue;
+          const c00 = y * G + x, c10 = c00 + 1, c11 = c00 + G + 1, c01 = c00 + G;
+          if (buf[2 * c00] * buf[2 * c00] + buf[2 * c00 + 1] * buf[2 * c00 + 1] <= thr) continue;
+          if (buf[2 * c10] * buf[2 * c10] + buf[2 * c10 + 1] * buf[2 * c10 + 1] <= thr) continue;
+          if (buf[2 * c11] * buf[2 * c11] + buf[2 * c11 + 1] * buf[2 * c11 + 1] <= thr) continue;
+          if (buf[2 * c01] * buf[2 * c01] + buf[2 * c01 + 1] * buf[2 * c01 + 1] <= thr) continue;
+          const w = phStep(c00, c10) + phStep(c10, c11) + phStep(c11, c01) + phStep(c01, c00);
+          if (Math.abs(w) > 4.2) raw.push({ x: x + 0.5, y: y + 0.5, q: w > 0 ? 1 : -1, n: 1 });
+        }
+      }
+      const out = [];
+      for (const v of raw) {
+        let hit = null;
+        for (const u of out) if (u.q === v.q && Math.hypot(u.x - v.x, u.y - v.y) < 3.0) { hit = u; break; }
+        if (hit) { hit.x = (hit.x * hit.n + v.x) / (hit.n + 1); hit.y = (hit.y * hit.n + v.y) / (hit.n + 1); hit.n++; }
+        else out.push({ x: v.x, y: v.y, q: v.q, n: 1 });
+      }
+      return out;
+    };
+    const _pipHrms = (normU, dBuf, mSlots, pe0, snapB = null) => {
+      try {
+        const s0 = world.getNodeState("slot_" + mSlots[0]); if (!s0) return null;
+        const kNow = world.getNodeState("register")?.kstep | 0;
+        const S0 = Math.max(1, (s0.step | 0) - (Number.isFinite(snapB) ? Math.max(0, kNow - snapB) : 0));
+        const dt = _dtOfBeatR(mSlots[0], s0, S0) || (DT_BEAT * BEAT_UNIT);
+        const dP = _pipDTexR(mSlots[0], s0, S0, dt, +pe0.op?.pkf || 0.58);
+        if (!dP?.d || !dP?.f || !(dP.mu > 0)) return null;
+        const f = dP.f, gIm = dP.gIm || null, dv = dP.d, mu = dP.mu, sc = 0.5 * (+pe0.k || 1.35) * mu;
+        const ext = _pipExtPotR(mSlots[0], s0, S0, dt, 0);
+        const gd = s0.guide && s0.guide.shape !== "live" && !s0.guide.off ? s0.guide : null;
+        const V0 = gd ? (+gd.V0 || 0) : 0, R = gd ? Math.max(4, +gd.R || 28) : 28, c0 = (G - 1) / 2;
+        const gP = gd && Array.isArray(gd.P) && gd.P.length === N ? gd.P : null;
+        let lv = +s0.pot?.lv?.[0] || 0;
+        if (s0.pot?.lv?.length >= 2 && +s0.pot.lv[1] > 0) {
+          const mF = (+s0.pot.lv[1]) * G / (2 * Math.PI), m0 = Math.max(0, Math.min((G >> 1) - 2, Math.floor(mF))), tt = mF - m0;
+          lv += (f[0] - f[m0]) * (1 - tt) + (f[0] - f[m0 + 1]) * tt - V0;
+        }
+        const potR = new Float64Array(N), potI = ext ? new Float64Array(N) : null;
+        for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+          const q = y * G + x, r2 = (x - c0) * (x - c0) + (y - c0) * (y - c0);
+          potR[q] = lv + (V0 ? (gP ? V0 * (+gP[q] || 0) : (r2 < R * R ? V0 * (1 - r2 / (R * R)) : 0)) : 0) + (ext ? ext.arr[2 * q] : 0);
+          if (potI) potI[q] = ext.arr[2 * q + 1];
+        }
+        const tr = new Float64Array(N), ti = new Float64Array(N), ar = new Float64Array(N), ai = new Float64Array(N), br = new Float64Array(N), bi = new Float64Array(N);
+        let sumH2 = 0;
+        for (let m = 0; m < normU.length; m++) {
+          const u = normU[m];
+          for (let q = 0; q < N; q++) {
+            const ur = u[2 * q], ui = u[2 * q + 1], dr = dBuf[2 * q], di = dBuf[2 * q + 1];
+            tr[q] = ur; ti[q] = ui;
+            ar[q] = ur; ai[q] = -ui;
+            br[q] = dr * ur + di * ui; bi[q] = di * ur - dr * ui;   // Δ · u*
+          }
+          mixedRadix2d(tr, ti, G, false); mixedRadix2d(ar, ai, G, false); mixedRadix2d(br, bi, G, false);
+          for (let q = 0; q < N; q++) {
+            const er = f[0] - f[q], ei = gIm ? (gIm[0] - gIm[q]) : 0, dx = dv[2 * q], dy = dv[2 * q + 1];
+            const ntr = er * tr[q] - ei * ti[q], nti = er * ti[q] + ei * tr[q]; tr[q] = ntr; ti[q] = nti;
+            const nar = dx * ar[q] - dy * ai[q], nai = dx * ai[q] + dy * ar[q]; ar[q] = nar; ai[q] = nai;
+            const nbr = dx * br[q] - dy * bi[q], nbi = dx * bi[q] + dy * br[q]; br[q] = nbr; bi[q] = nbi;
+          }
+          mixedRadix2d(tr, ti, G, true); mixedRadix2d(ar, ai, G, true); mixedRadix2d(br, bi, G, true);
+          let h2 = 0;
+          for (let q = 0; q < N; q++) {
+            const dr = dBuf[2 * q], di = dBuf[2 * q + 1], ur = u[2 * q], ui = u[2 * q + 1], pr = potR[q], pi = potI ? potI[q] : 0;
+            const hr = tr[q] - (pr * ur - pi * ui) + sc * (dr * ar[q] - di * ai[q] + br[q]);
+            const hi = ti[q] - (pr * ui + pi * ur) + sc * (dr * ai[q] + di * ar[q] + bi[q]);
+            h2 += hr * hr + hi * hi;
+          }
+          sumH2 += h2;
+        }
+        return Math.sqrt(sumH2 / Math.max(1, normU.length)) / mu;
+      } catch (e) { return null; }
+    };
+    const _pipFuseSig = (ua, ub, dBuf, dv, accR = null, accI = null, accW = 0, win = null) => {
+      const ar = new Float64Array(N), ai = new Float64Array(N), br = new Float64Array(N), bi = new Float64Array(N);
+      for (let q = 0; q < N; q++) { ar[q] = ua[2 * q]; ai[q] = ua[2 * q + 1]; br[q] = ub[2 * q]; bi[q] = ub[2 * q + 1]; }
+      mixedRadix2d(ar, ai, G, false); mixedRadix2d(br, bi, G, false);
+      for (let q = 0; q < N; q++) {
+        const dx = dv[2 * q], dy = -dv[2 * q + 1];
+        const nar = dx * ar[q] - dy * ai[q], nai = dx * ai[q] + dy * ar[q]; ar[q] = nar; ai[q] = nai;
+        const nbr = dx * br[q] - dy * bi[q], nbi = dx * bi[q] + dy * br[q]; br[q] = nbr; bi[q] = nbi;
+      }
+      mixedRadix2d(ar, ai, G, true); mixedRadix2d(br, bi, G, true);
+      const wx = win ? win[0] : 0, wy = win ? win[1] : 0, wr0 = win ? win[2] : 0, wInv2s2 = win ? 0.5 / (win[3] * win[3]) : 0;
+      const hasNotch = !!(win && win.length >= 9 && win[8] > 0), wAx = hasNotch ? win[4] : 0, wAy = hasNotch ? win[5] : 0, wBx = hasNotch ? win[6] : 0, wBy = hasNotch ? win[7] : 0, wInv2c2 = hasNotch ? 0.5 / (win[8] * win[8]) : 0;
+      let j2 = 0, cr = 0, ci = 0;
+      for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+        const q = y * G + x;
+        let wBr = 1;
+        if (win) {
+          const r = Math.hypot(x - wx, y - wy);
+          if (r > wr0) { const dr0 = r - wr0; wBr = Math.exp(-dr0 * dr0 * wInv2s2); if (wBr < 1e-6) continue; }
+          if (hasNotch) {
+            const rA2 = (x - wAx) * (x - wAx) + (y - wAy) * (y - wAy), rB2 = (x - wBx) * (x - wBx) + (y - wBy) * (y - wBy);
+            wBr *= (1 - Math.exp(-rA2 * wInv2c2)) * (1 - Math.exp(-rB2 * wInv2c2));
+            if (wBr < 1e-6) continue;
+          }
+        }
+        const uar = ua[2 * q], uai = ua[2 * q + 1], ubr = ub[2 * q], ubi = ub[2 * q + 1];
+        const jr = (uar * br[q] - uai * bi[q]) - (ar[q] * ubr - ai[q] * ubi);
+        const ji = (uar * bi[q] + uai * br[q]) - (ar[q] * ubi + ai[q] * ubr);
+        j2 += wBr * (jr * jr + ji * ji);
+        if (accR && accI && accW) { const sw = Math.sqrt(wBr) * accW; accR[q] += sw * jr; accI[q] += sw * ji; }
+        const dr = dBuf[2 * q], di = dBuf[2 * q + 1];
+        cr += wBr * (dr * jr + di * ji); ci += wBr * (dr * ji - di * jr);
+      }
+      return { jNorm: Math.sqrt(j2), cRe: cr, cIm: ci, eFuse: -ci };
+    };
+    const _pipFuseCovSig = (normU, mSlots, fbEdges, dBuf, dv, win = null) => {
+      const jSumR = new Float64Array(N), jSumI = new Float64Array(N), terms = [];
+      let cRe = 0, cIm = 0;
+      const idxOf = new Map(); for (let i = 0; i < mSlots.length; i++) idxOf.set(mSlots[i], i);
+      for (const e of fbEdges) {
+        const w = +e.op?.pfb || 0, ia = idxOf.get(e.a), ib = idxOf.get(e.b);
+        if (!w || ia === undefined || ib === undefined || ia === ib) continue;
+        const sig = _pipFuseSig(normU[ia], normU[ib], dBuf, dv, jSumR, jSumI, w, win);
+        cRe += w * sig.cRe; cIm += w * sig.cIm;
+        terms.push({ a: e.a, b: e.b, ia, ib, w, jNorm: sig.jNorm, cRe: sig.cRe, cIm: sig.cIm, eFuse: sig.eFuse });
+      }
+      let j2 = 0;
+      for (let q = 0; q < N; q++) j2 += jSumR[q] * jSumR[q] + jSumI[q] * jSumI[q];
+      return { jNorm: Math.sqrt(j2), cRe, cIm, eCov: -cIm, terms };
+    };
+    const _frftStatTick = (reg) => {
+      if (!_gpu?.readEyePsiStart || !_gpu?.readEyePsiReady || !_gpu?.readEyePsiFinish) return;
+      const s0 = world.getNodeState("slot_0");
+      const hb = Array.isArray(s0?.pot?.hbeam) && s0.pot.hbeam.length === 11 ? s0.pot.hbeam : null;
+      const phMode = hb ? (hb[9] | 0) : -1;
+      const dirFrft = _cgDir(reg).filter((d) => Math.abs(+d.op?.frft || 0) > 1e-4);
+      if (!hb || phMode < 2 || phMode > 4 || !dirFrft.length) { if (_frftStat.key) _frftStatReset(); return; }
+      const key = phMode + "|" + hb.join(",") + "|" + dirFrft.map((d) => `${d.from}>${d.to}:${d.op.frft}`).join(",");
+      if (_frftStat.key !== key) { _frftStatReset(); _frftStat.key = key; }
+      const kB = reg?.kstep | 0, now = performance.now(), c0 = (G - 1) / 2;
+      if (_frftStat.pend) {
+        const hs = _frftStat.pend.hs;
+        for (const h of Object.values(hs)) if (!_gpu.readEyePsiReady(h)) return;
+        const B = _frftStat.pend.B, bufs = {};
+        for (const [j, h] of Object.entries(hs)) bufs[j | 0] = _gpu.readEyePsiFinish(h);
+        _frftStat.pend = null;
+        if (phMode === 2 && bufs[0] && bufs[1] && bufs[2]) {
+          const hSig = +hb[2] || Math.round(10 * G / 128), r2Sig = 36;
+          const sp = [[c0 - hSig, c0], [c0 + hSig, c0]];
+          const _sigFrac = (buf) => {
+            let eSig = 0, eTot = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+              const c = y * G + x, I = buf[2 * c] * buf[2 * c] + buf[2 * c + 1] * buf[2 * c + 1];
+              eTot += I;
+              if ((x - sp[0][0]) ** 2 + (y - sp[0][1]) ** 2 <= r2Sig || (x - sp[1][0]) ** 2 + (y - sp[1][1]) ** 2 <= r2Sig) eSig += I;
+            }
+            return { frac: eTot > 1e-18 ? eSig / eTot : 0, eTot };
+          };
+          const rRaw = _sigFrac(bufs[0]), rClean = _sigFrac(bufs[2]);
+          const rejDb = 10 * Math.log10(Math.max(1e-6, 1 - rRaw.frac) / Math.max(1e-6, 1 - rClean.frac));
+          const ob = world.getNodeState("slot_1")?.pot?.ob;
+          let eV = 0, eNotch = 0;
+          const obX = ob ? +ob[0] : (c0 + 22 * G / 128), obY = ob ? +ob[1] : c0, obR2 = (ob ? +ob[2] : Math.max(4, Math.round(7 * G / 128))) ** 2;
+          for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+            const c = y * G + x, I = bufs[1][2 * c] * bufs[1][2 * c] + bufs[1][2 * c + 1] * bufs[1][2 * c + 1];
+            eV += I;
+            if ((x - obX) ** 2 + (y - obY) ** 2 <= obR2) eNotch += I;
+          }
+          const aFwd = +dirFrft[0].op.frft, aInv = +(dirFrft[1]?.op?.frft ?? -aFwd);
+          _frftStat.last = { kind: "chirp", B, fRaw: rRaw.frac, fClean: rClean.frac, rejDb, notchFrac: eV > 1e-18 ? eNotch / eV : 0, eV, eOut: rClean.eTot, aFwd, aInv };
+        } else if (phMode === 3 && bufs[1] && bufs[2]) {
+          const hMux = +hb[2] || Math.round(16 * G / 128), ax = c0 - hMux, bx = c0 + hMux, r2Pk = 25;
+          const _spotPeak = (buf, sx, sy) => {
+            let pk = 0;
+            const x0 = Math.max(0, Math.floor(sx - 5)), x1 = Math.min(G - 1, Math.ceil(sx + 5));
+            const y0 = Math.max(0, Math.floor(sy - 5)), y1 = Math.min(G - 1, Math.ceil(sy + 5));
+            for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+              if ((x - sx) ** 2 + (y - sy) ** 2 > r2Pk) continue;
+              const c = y * G + x, I = buf[2 * c] * buf[2 * c] + buf[2 * c + 1] * buf[2 * c + 1];
+              if (I > pk) pk = I;
+            }
+            return pk;
+          };
+          const _kerrDimple = (buf, sx, sy, R) => {
+            const r2Blk = (0.55 * R) ** 2;
+            let fSum = 0, fCnt = 0, bSum = 0, bCnt = 0;
+            for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+              const r2 = (x - c0) ** 2 + (y - c0) ** 2; if (r2 > r2Blk) continue;
+              const d2 = (x - sx) ** 2 + (y - sy) ** 2, c = y * G + x, rho = buf[2 * c] * buf[2 * c] + buf[2 * c + 1] * buf[2 * c + 1];
+              if (d2 <= 6.25) { fSum += rho; fCnt++; }
+              else if (d2 >= 36) { bSum += rho; bCnt++; }
+            }
+            const rhoF = fCnt ? fSum / fCnt : 0, rhoB = bCnt ? bSum / bCnt : 1;
+            return rhoB > 1e-12 ? Math.max(-1, Math.min(1, 1 - rhoF / rhoB)) : 0;
+          };
+          const pkAV = _spotPeak(bufs[1], ax, c0), pkBV = _spotPeak(bufs[1], bx, c0);
+          const pkAP1 = _spotPeak(bufs[2], ax, c0), pkBP1 = _spotPeak(bufs[2], bx, c0);
+          const isoA = 10 * Math.log10(Math.max(1e-12, pkAV) / Math.max(1e-12, pkBV));
+          const isoB = 10 * Math.log10(Math.max(1e-12, pkBP1) / Math.max(1e-12, pkAP1));
+          const R3 = +world.getNodeState("slot_3")?.guide?.R || 44;
+          const dimA = bufs[3] ? _kerrDimple(bufs[3], ax, c0, R3) : null;
+          const dimB = bufs[4] ? _kerrDimple(bufs[4], bx, c0, R3) : null;
+          const aA = Math.abs(+(dirFrft.find((d) => d.to === 1)?.op?.frft) || 0.20);
+          const aB = Math.abs(+(dirFrft.find((d) => d.to === 2)?.op?.frft) || 0.90);
+          _frftStat.last = { kind: "mux", B, aA, aB, isoA, isoB, pkAV, pkBP1, dimA, dimB, hasP3: !!bufs[4] };
+        } else if (phMode === 4 && bufs[2] && bufs[3]) {
+          //   frftMatrix centres F^{+0.5} ∘ F^{+0.5} = F^{+1.0} at (G/2, G/2); measuring around c1 = G/2 with symmetric dx === 0 split eliminates the 0.5-cell artificial right-bias
+          let eTot = 0, eCtr = 0, eSide = 0, eLeft = 0, eRight = 0;
+          const c1 = G >> 1, rCtr = 4.5 * Math.sqrt(G / 128), r2Ctr = rCtr * rCtr;
+          for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+            const c = y * G + x, I = bufs[2][2 * c] * bufs[2][2 * c] + bufs[2][2 * c + 1] * bufs[2][2 * c + 1];
+            const dx = x - c1, dy = y - c1, r2 = dx * dx + dy * dy;
+            eTot += I;
+            if (r2 <= r2Ctr) eCtr += I;
+            else { eSide += I; if (dx < 0) eLeft += I; else if (dx > 0) eRight += I; else { eLeft += 0.5 * I; eRight += 0.5 * I; } }
+          }
+          const R3 = +world.getNodeState("slot_3")?.guide?.R || 36;
+          const vorts = _pipFindVortices(bufs[3], 0.85 * R3);
+          const sumA = dirFrft.reduce((s, d) => s + (+d.op.frft || 0), 0);
+          const a1 = +dirFrft[0].op.frft, a2 = +(dirFrft[1]?.op?.frft ?? a1);
+          _frftStat.last = { kind: "d2nn", B, ctrFrac: eTot > 1e-18 ? eCtr / eTot : 0, sideFrac: eTot > 1e-18 ? eSide / eTot : 0, lrAsym: eSide > 1e-18 ? (eRight - eLeft) / eSide : 0, eOut: eTot, nV: vorts.length, nVp: vorts.filter((v) => v.q > 0).length, nVm: vorts.filter((v) => v.q < 0).length, sumA, a1, a2 };
+        }
+        return;
+      }
+      if (now - _frftStat.lastT < 180 || kB - _frftStat.lastB < 6) return;
+      const req = phMode === 2 ? [0, 1, 2] : (phMode === 3 ? (NS >= 5 ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]) : [0, 1, 2, 3]);
+      if (!req.every((j) => _gpu.eyeSlotPrimed(j))) return;
+      const hs = {};
+      for (const j of req) { _gpu.selectEyeSlot(j); hs[j] = _gpu.readEyePsiStart(); _gpu.selectEyeSlot(null); }
+      _frftStat.pend = { B: kB, hs }; _frftStat.lastT = now; _frftStat.lastB = kB;
+    };
+    const _pipGateTick = () => {
+      if (!_gpu?.readEyePsiStart || !_gpu?.readEyePsiReady || !_gpu?.readEyePsiFinish) return;
+      const reg = world.getNodeState("register"), allPip = _cgEdges(reg).filter((e) => +e.op?.pip > 0);
+      const pe = allPip.filter((e) => e.a === e.b && !+e.op?.pfb);
+      const fbEdges = allPip.filter((e) => +e.op?.pfb && e.a !== e.b);
+      if (pe.length < 2) { if (_pipGate.key) _pipGateReset(); _frftStatTick(reg); return; }
+      if (_frftStat.key) _frftStatReset();
+      const ln = (pe[0].op.pip | 0) - 1, sl = world.getNodeState("slot_" + ln);
+      const pins = Array.isArray(sl?.pot?.pins) && sl.pot.pins.length === 7 ? sl.pot.pins : null;
+      const hsteer = Array.isArray(sl?.pot?.hsteer) && (sl.pot.hsteer.length === 9 || sl.pot.hsteer.length === 10) ? sl.pot.hsteer : null;
+      const isFracSlm = !!(hsteer && hsteer.length >= 10 && +hsteer[9] > 0 && +hsteer[9] < 0.999);
+      const steer = pins || hsteer, posc = pe[0].op?.posc | 0;
+      const pcr = Array.isArray(pe[0].op?.pcr) && pe[0].op.pcr.length >= 2 ? pe[0].op.pcr : null;
+      const mSlots = pe.map((e) => e.a).sort((a, b) => a - b), pcu = pe[0].op.pcu | 0;
+      const allEdges = _cgEdges(reg);
+      let hBeamSlot = -1, abTwinSlot = -1;
+      for (let j = 0; j < NS; j++) {
+        const pt = world.getNodeState("slot_" + j)?.pot;
+        if (hBeamSlot < 0 && Array.isArray(pt?.hbeam) && (pt.hbeam.length === 10 || pt.hbeam.length === 11)) hBeamSlot = j;
+        if (hsteer && j !== ln && abTwinSlot < 0 && Array.isArray(pt?.hsteer) && (pt.hsteer.length === 9 || pt.hsteer.length === 10)) abTwinSlot = j;
+      }
+      const rbDrv = posc === 5 ? allEdges.find((e) => +e.op?.rb && (Math.abs(e.op.rb | 0) - 1) === mSlots[0]) : null;
+      const xkDrv = posc === 6 ? allEdges.find((e) => +e.op?.xk && (e.a === ln || e.b === ln)) : null;
+      const flqSlot = xkDrv ? (xkDrv.a === ln ? xkDrv.b : xkDrv.a) : -1;
+      const hRbDrv = (hsteer && hBeamSlot >= 0) ? allEdges.find((e) => +e.op?.rb && (Math.abs(e.op.rb | 0) - 1) === hBeamSlot) : null;
+      const hFanEdge = (hsteer && hBeamSlot >= 0) ? allEdges.find((e) => +e.op?.xk && ((e.a === hBeamSlot && e.b !== ln) || (e.b === hBeamSlot && e.a !== ln))) : null;
+      const hFanSlot = hFanEdge ? (hFanEdge.a === hBeamSlot ? hFanEdge.b : hFanEdge.a) : -1;
+      const hBaEdge = (hsteer && hBeamSlot >= 0) ? allEdges.find((e) => +e.op?.xk && ((e.a === ln && e.b === hBeamSlot) || (e.b === ln && e.a === hBeamSlot))) : null;
+      const extraSlots = [...new Set([
+        ...(rbDrv ? [rbDrv.a, rbDrv.b] : []),
+        ...(flqSlot >= 0 ? [flqSlot] : []),
+        ...(hRbDrv ? [hRbDrv.a, hRbDrv.b] : []),
+        ...(hFanSlot >= 0 ? [hFanSlot] : []),
+        ...(abTwinSlot >= 0 ? [abTwinSlot] : []),
+        ...(hBaEdge ? [hBeamSlot] : []),
+        ...(isFracSlm && hBeamSlot >= 0 ? [hBeamSlot] : []),
+      ])];
+      const key = ln + "|" + mSlots.join(",") + "|" + pcu + "|" + fbEdges.length + "|" + posc + "|" + hBeamSlot + "|" + extraSlots.join(",") + "|" + (pins ? "P" + pins.join(",") : (hsteer ? "H" + hsteer.join(",") : ""));
+      if (_pipGate.key !== key) { _pipGateReset(); _pipGate.key = key; }
+      const kB = reg?.kstep | 0, now = performance.now(), R = +sl?.guide?.R || 28;
+      if (_pipGate.pend) {
+        const hs = _pipGate.pend.hs;
+        for (const h of Object.values(hs)) if (!_gpu.readEyePsiReady(h)) return;   // non-blocking fence poll: zero pipeline stall
+        const B = _pipGate.pend.B, bufs = {};
+        for (const [j, h] of Object.entries(hs)) bufs[j | 0] = _gpu.readEyePsiFinish(h);
+        _pipGate.pend = null;
+        const dBuf = bufs[ln]; if (!dBuf) return;
+        const vorts = _pipFindVortices(dBuf, 0.85 * R);
+        const c0 = (G - 1) / 2, r2AnnIn = (0.58 * R) ** 2, r2AnnOut = (0.85 * R) ** 2;
+        const _annPhase = (bufA, bufB) => {
+          let pr = 0, pi = 0;
+          for (let y = 0; y < G; y++) { const dy = y - c0; for (let x = 0; x < G; x++) {
+            const dx = x - c0, r2 = dx * dx + dy * dy; if (r2 < r2AnnIn || r2 > r2AnnOut) continue;
+            const c = y * G + x, ar = bufA[2 * c], ai = bufA[2 * c + 1], br = bufB[2 * c], bi = bufB[2 * c + 1];
+            pr += ar * br + ai * bi; pi += ar * bi - ai * br;
+          } }
+          return pr * pr + pi * pi > 1e-12 ? Math.atan2(pi, pr) : null;
+        };
+        if (_pipGate.prevD) {
+          //   Integrate condensate U(1) phase over the vortex-free outer annulus (0.58 R <= r <= 0.85 R) to eliminate moving-vortex Magnus phase bias
+          const dPhi = _annPhase(_pipGate.prevD, dBuf);
+          if (dPhi !== null) _pipGate.phiD += dPhi;
+        }
+        _pipGate.prevD = dBuf;
+        const K = mSlots.length, normU = [], cores = [];
+        for (let m = 0; m < K; m++) {
+          const u = bufs[mSlots[m]]; let n2 = 0, c2 = 0;
+          for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+            const c = y * G + x, a2 = u[2 * c] * u[2 * c] + u[2 * c + 1] * u[2 * c + 1]; n2 += a2;
+            for (let v = 0; v < vorts.length; v++) { const dx = x - vorts[v].x, dy = y - vorts[v].y; if (dx * dx + dy * dy <= 64) { c2 += a2; break; } }
+          }
+          const inv = n2 > 1e-18 ? 1 / Math.sqrt(n2) : 0, nf = new Float32Array(2 * N);
+          for (let c = 0; c < 2 * N; c++) nf[c] = u[c] * inv;
+          normU.push(nf); cores.push(n2 > 1e-18 ? c2 / n2 : 0);
+        }
+        const coreMean = cores.reduce((a, b) => a + b, 0) / Math.max(1, K);
+        const minCore = cores.length ? Math.min(...cores) : 0;
+        let lag = 0;
+        if (steer) {
+          const pp = pins ? _pinsPos(pins, B, G) : _holoPos(hsteer, B, G);
+          for (let p = 0; p < pp.length; p++) {
+            let best = 99;
+            for (const v of vorts) if (v.q > 0) best = Math.min(best, Math.hypot(v.x - pp[p][0], v.y - pp[p][1]));
+            if (best < 99) lag = Math.max(lag, best);
+          }
+        }
+        if (!steer) {
+          const vp = vorts.filter((v) => v.q > 0);
+          if (K === 2 && vp.length === 2) {
+            let th = Math.atan2(vp[1].y - vp[0].y, vp[1].x - vp[0].x);
+            if (_pipGate.thetaPrev !== null) {
+              let d = th - _pipGate.thetaPrev;
+              while (d > Math.PI / 2) d -= Math.PI;
+              while (d < -Math.PI / 2) d += Math.PI;
+              _pipGate.thetaAcc += d;
+            }
+            _pipGate.thetaPrev = th;
+          } else if (K >= 4 && vp.length === 4) {
+            let sr = 0, si = 0;
+            for (const v of vp) { const a = Math.atan2(v.y - c0, v.x - c0); sr += Math.cos(4 * a); si += Math.sin(4 * a); }
+            if (sr * sr + si * si > 1e-6) {
+              const th4 = Math.atan2(si, sr) / 4;
+              if (_pipGate.thetaPrev !== null) {
+                let d = th4 - _pipGate.thetaPrev;
+                while (d > Math.PI / 4) d -= Math.PI / 2;
+                while (d < -Math.PI / 4) d += Math.PI / 2;
+                _pipGate.thetaAcc += d;
+              }
+              _pipGate.thetaPrev = th4;
+            }
+          }
+        }
+        const settleB = steer && (steer[0] | 0) > 0 ? 8 : 0;
+        const needRef = !_pipGate.refU && B >= pcu;
+        const needFinalNow = !!steer && !_pipGate.finalGate && B >= steer[4] + steer[5] + settleB;
+        const needProjNow = !!steer && !!pcr && !!_pipGate.finalGate && !_pipGate.projGate && B >= (pcr[1] | 0);
+        if (needRef) {
+          _pipGate.refU = normU; _pipGate.refD = dBuf; _pipGate.refB = B; _pipGate.phiD = 0; _pipGate.thetaAcc = 0;
+          _pipGate.core0 = coreMean; _pipGate.minCore0 = minCore;
+          const vpRef = vorts.filter((v) => v.q > 0), refVorts = [];
+          for (let a = 0; a < K; a++) {
+            const ua = normU[a];
+            let bestV = null, bestW = -1;
+            for (const v of vpRef) {
+              let w = 0;
+              const x0 = Math.max(0, Math.floor(v.x - 7)), x1 = Math.min(G - 1, Math.ceil(v.x + 7));
+              const y0 = Math.max(0, Math.floor(v.y - 7)), y1 = Math.min(G - 1, Math.ceil(v.y + 7));
+              for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+                if ((x - v.x) ** 2 + (y - v.y) ** 2 <= 49) { const c = y * G + x; w += ua[2 * c] * ua[2 * c] + ua[2 * c + 1] * ua[2 * c + 1]; }
+              }
+              if (w > bestW) { bestW = w; bestV = v; }
+            }
+            if (bestV) refVorts.push({ x: bestV.x, y: bestV.y, r: Math.hypot(bestV.x - c0, bestV.y - c0), ang: Math.atan2(bestV.y - c0, bestV.x - c0) });
+          }
+          _pipGate.refVorts = refVorts.length === K ? refVorts : null;
+          let mxO = 0;
+          for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) {
+            let zr = 0; const ua = normU[a], ub = normU[b];
+            for (let c = 0; c < N; c++) zr += ua[2 * c] * ub[2 * c] + ua[2 * c + 1] * ub[2 * c + 1];
+            mxO = Math.max(mxO, Math.abs(zr));
+          }
+          _pipGate.orth0 = mxO;
+        }
+        if (needRef || needFinalNow || needProjNow || B - _pipGate.hRmsB >= 12) {
+          const hr = _pipHrms(normU, dBuf, mSlots, pe[0], B);
+          if (Number.isFinite(hr)) { _pipGate.hRms = hr; _pipGate.hRmsB = B; if (needRef) _pipGate.hRms0 = hr; }
+        }
+        let O = null, kept = 0, qGate = null, ang2 = 0, dHat = 0, keptHat = 0, qGateHat = null, osc = null;
+        if (_pipGate.refU) {
+          let phiUse = _pipGate.phiD;
+          if (steer && B >= steer[4] + steer[5] && _pipGate.refD) {
+            //   On closed-loop completion, snap cumulative annulus phase mod 2π to direct ⟨refD | dBuf⟩_annulus (zero long-run drift, preserves ±1 branch)
+            const snapPhi = _annPhase(_pipGate.refD, dBuf);
+            if (snapPhi !== null) {
+              phiUse = _pipGate.phiD + Math.atan2(Math.sin(snapPhi - _pipGate.phiD), Math.cos(snapPhi - _pipGate.phiD));
+              if (!_pipGate.finalGate || needProjNow) _pipGate.phiD = phiUse;
+            }
+          }
+          const cs = Math.cos(-0.5 * phiUse), sn = Math.sin(-0.5 * phiUse);
+          O = Array.from({ length: K }, () => new Array(K).fill(0));
+          const Zr = Array.from({ length: K }, () => new Array(K).fill(0));
+          const Zi = Array.from({ length: K }, () => new Array(K).fill(0));
+          //   For unpinned free-Magnus oscillators (!steer), align refU[a] purely radially to the live ring radius rLive along its own reference ray
+          //   (zero azimuthal shift, zero phase rotation — eliminates Bessel J₀(k_F δr) radial-breathing zeros while keeping C₄ azimuth & ±1 branch exact).
+          let rLive = null;
+          if (!steer && _pipGate.refVorts && _pipGate.refVorts.length === K) {
+            const vpLive = vorts.filter((v) => v.q > 0);
+            if (vpLive.length === K) rLive = vpLive.reduce((s, v) => s + Math.hypot(v.x - c0, v.y - c0), 0) / K;
+          }
+          const _radShift = (ua, dx, dy) => {
+            const out = new Float32Array(2 * N); let n2 = 0;
+            for (let y = 0; y < G; y++) {
+              const sy = y - dy, iy = Math.floor(sy); if (iy < 0 || iy >= G - 1) continue;
+              const fy = sy - iy, wy0 = 1 - fy, wy1 = fy;
+              for (let x = 0; x < G; x++) {
+                const sx = x - dx, ix = Math.floor(sx); if (ix < 0 || ix >= G - 1) continue;
+                const fx = sx - ix, w00 = (1 - fx) * wy0, w10 = fx * wy0, w01 = (1 - fx) * wy1, w11 = fx * wy1;
+                const c00 = iy * G + ix, c10 = c00 + 1, c01 = c00 + G, c11 = c01 + 1, c = y * G + x;
+                const vr = w00 * ua[2 * c00] + w10 * ua[2 * c10] + w01 * ua[2 * c01] + w11 * ua[2 * c11];
+                const vi = w00 * ua[2 * c00 + 1] + w10 * ua[2 * c10 + 1] + w01 * ua[2 * c01 + 1] + w11 * ua[2 * c11 + 1];
+                out[2 * c] = vr; out[2 * c + 1] = vi; n2 += vr * vr + vi * vi;
+              }
+            }
+            if (n2 > 1e-18) { const inv = 1 / Math.sqrt(n2); for (let c = 0; c < 2 * N; c++) out[c] *= inv; }
+            return out;
+          };
+          let s2r = 0, s2i = 0;
+          for (let a = 0; a < K; a++) {
+            let ua = _pipGate.refU[a];
+            if (rLive !== null) {
+              const rv = _pipGate.refVorts[a], dr = rLive - rv.r;
+              if (Math.abs(dr) > 0.25 && Math.abs(dr) < 18) ua = _radShift(ua, dr * Math.cos(rv.ang), dr * Math.sin(rv.ang));
+            }
+            for (let b = 0; b < K; b++) {
+              const ub = normU[b]; let zr = 0, zi = 0;
+              for (let c = 0; c < N; c++) { zr += ua[2 * c] * ub[2 * c] + ua[2 * c + 1] * ub[2 * c + 1]; zi += ua[2 * c] * ub[2 * c + 1] - ua[2 * c + 1] * ub[2 * c]; }
+              const wr = cs * zr - sn * zi, wi = cs * zi + sn * zr;
+              Zr[a][b] = wr; Zi[a][b] = wi;
+              O[a][b] = wr; kept += wr * wr;
+              s2r += wr * wr - wi * wi; s2i += 2 * wr * wi;
+            }
+          }
+          kept /= Math.max(1, K);
+          //   Data-estimated residual global phase δ̂ = ½·arg(Σ_{a,b} Z_{ab}²) ∈ [-π/2, π/2] (branch-preserving diagnostic separating phase-estimator offset from real excitation)
+          dHat = (s2r * s2r + s2i * s2i > 1e-18) ? 0.5 * Math.atan2(s2i, s2r) : 0;
+          const cd = Math.cos(-dHat), sd = Math.sin(-dHat);
+          const Ohat4 = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+          for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) {
+            const vh = cd * Zr[a][b] - sd * Zi[a][b]; keptHat += vh * vh;
+            if (a < 4 && b < 4) Ohat4[a][b] = vh;
+          }
+          keptHat /= Math.max(1, K);
+          qGateHat = _ferMajGate(Ohat4);
+          const O4 = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+          for (let a = 0; a < Math.min(4, K); a++) for (let b = 0; b < Math.min(4, K); b++) O4[a][b] = O[a][b];
+          qGate = _ferMajGate(O4);
+          if (K === 2) ang2 = Math.atan2(O[1][0] - O[0][1], O[0][0] + O[1][1]);
+          const _certOf = () => {
+            const rs = [];
+            if (vorts.length !== K) rs.push(`vorts ${vorts.length}/${K}`);
+            if (kept < 0.70) rs.push(`kept ${kept.toFixed(2)}`);
+            if (qGate.unitarity < 0.75) rs.push(`unit ${qGate.unitarity.toFixed(2)}`);
+            if (qGate.detR < 0.75) rs.push(`det ${qGate.detR.toFixed(2)}`);
+            if (qGate.fidelity < 0.90) rs.push(`fid ${qGate.fidelity.toFixed(2)}`);
+            return { ok: rs.length === 0, reason: rs.join(", ") };
+          };
+          const fwPre = pins && (pins[0] | 0) >= 6 ? _pinsFuseWin(pins) : null;
+          if (fwPre && !_pipGate.preFuseO && B >= fwPre.fStart - 4 && B <= fwPre.fStart + 8 && qGateHat) {
+            _pipGate.preFuseO = { B, gate: qGateHat.gate, fid: qGateHat.fidelity, p01: Ohat4[0][0] * Ohat4[1][1] - Ohat4[0][1] * Ohat4[1][0], d0: Ohat4[0][0], d1: Ohat4[1][1], d2: Ohat4[2][2], d3: Ohat4[3][3], kept: keptHat, unitarity: qGateHat.unitarity };
+          }
+          if (needFinalNow) {
+            const ct = _certOf();
+            _pipGate.finalGate = { B, gate: qGate.gate, fid: qGate.fidelity, angle: qGate.angle, axis: qGate.axis, det: qGate.detR, kept, unitarity: qGate.unitarity, dHat, keptHat, unitHat: qGateHat.unitarity, detHat: qGateHat.detR, nV: vorts.length, lag, hRms: _pipGate.hRms, coreMean, minCore, ok: ct.ok, reason: ct.reason };
+          } else if (needProjNow) {
+            const ct = _certOf();
+            _pipGate.projGate = { B, gate: qGate.gate, fid: qGate.fidelity, angle: qGate.angle, axis: qGate.axis, det: qGate.detR, kept, unitarity: qGate.unitarity, dHat, keptHat, unitHat: qGateHat.unitarity, detHat: qGateHat.detR, nV: vorts.length, lag, hRms: _pipGate.hRms, coreMean, minCore, ok: ct.ok, reason: ct.reason };
+          }
+          if (posc && K >= 4) {
+            const mAt = (a, b) => (O[a][0] * O[b][1] - O[a][1] * O[b][0]) + (O[a][2] * O[b][3] - O[a][3] * O[b][2]);
+            osc = {
+              z: 0.5 * (mAt(0, 1) + mAt(2, 3)),
+              x: 0.5 * (mAt(1, 2) + mAt(0, 3)),
+              y: 0.5 * (mAt(0, 2) - mAt(1, 3)),
+              spinor: 0.25 * (O[0][0] + O[1][1] + O[2][2] + O[3][3])
+            };
+          } else if (posc && K === 2) {
+            osc = {
+              z: O[0][0] * O[1][1] - O[0][1] * O[1][0],
+              x: 0,
+              y: 0,
+              spinor: 0.5 * (O[0][0] + O[1][1])
+            };
+          }
+          if (!steer) {
+            const turnUnit = K >= 4 ? Math.PI / 2 : Math.PI;
+            const turns = Math.abs(_pipGate.thetaAcc) / turnUnit;
+            const nextK = (_pipGate.halfTurns | 0) + 1;
+            if (Math.abs(turns - nextK) <= 0.07) {
+              const ct = _certOf();
+              if (!_pipGate.tickCand || _pipGate.tickCand.k !== nextK || kept > _pipGate.tickCand.kept) {
+                _pipGate.tickCand = { k: nextK, B, kept, qGate, qGateHat, dHat, ang2, hRms: _pipGate.hRms, osc: osc ? { ...osc } : null, ct };
+              }
+            }
+            const cand = _pipGate.tickCand && _pipGate.tickCand.k === nextK ? _pipGate.tickCand : null;
+            const passedPeak = cand && turns >= nextK && kept < cand.kept - 0.01;
+            if (turns >= nextK + 0.05 || passedPeak) {
+              const tk = cand || { k: nextK, B, kept, qGate, qGateHat, dHat, ang2, hRms: _pipGate.hRms, osc: osc ? { ...osc } : null, ct: _certOf() };
+              _pipGate.halfTurns = nextK;
+              _pipGate.tickCand = null;
+              _pipGate.lastGate = { nPi: nextK, turnUnit, B: tk.B, gate: tk.qGate.gate, fid: tk.qGate.fidelity, kept: tk.kept, unitarity: tk.qGate.unitarity, det: tk.qGate.detR, dHat: tk.dHat, unitHat: tk.qGateHat.unitarity, ang2: tk.ang2, hRms: tk.hRms, ok: tk.ct.ok, reason: tk.ct.reason };
+              if (posc && tk.osc) {
+                _pipGate.oscTicks.push({ k: nextK, B: tk.B, z: tk.osc.z, x: tk.osc.x, y: tk.osc.y, spinor: tk.osc.spinor, gate: tk.qGate.gate, kept: tk.kept, ok: tk.ct.ok });
+                if (_pipGate.oscTicks.length > 16) _pipGate.oscTicks.shift();
+              }
+            }
+          }
+        }
+        let fuse = null;
+        if ((pins && (pins[0] | 0) >= 6) || fbEdges.length > 0) {
+          try {
+            const s0 = world.getNodeState("slot_" + mSlots[0]);
+            const S0 = Math.max(1, (s0?.step | 0) - Math.max(0, kB - B));
+            const dtF = _dtOfBeatR(mSlots[0], s0, S0) || (DT_BEAT * BEAT_UNIT);
+            const dP = _pipDTexR(mSlots[0], s0, S0, dtF, +pe[0].op?.pkf || 1.0);
+            if (dP?.d && K >= 2) {
+              const mode = pins ? (pins[0] | 0) : 0;
+              let dProbe = 0, bridgeD = 0, winBr = null;
+              if (pins) {
+                const pp = _pinsPos(pins, B, G), iA = 0, iB = (mode === 9 || mode === 11) ? 2 : 1;
+                const nearV = (pt) => {
+                  let best = null, bd = 99;
+                  for (const v of vorts) if (v.q > 0) { const dd = Math.hypot(v.x - pt[0], v.y - pt[1]); if (dd < bd) { bd = dd; best = v; } }
+                  return best ? [best.x, best.y] : pt;
+                };
+                const pA = nearV(pp[iA]), pB = nearV(pp[iB]);
+                dProbe = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]);
+                const mxF = 0.5 * (pA[0] + pB[0]), myF = 0.5 * (pA[1] + pB[1]);
+                winBr = [mxF, myF, 4.5, 2.0, pA[0], pA[1], pB[0], pB[1], 2.5];
+                const mx = Math.max(1, Math.min(G - 2, Math.round(mxF)));
+                const my = Math.max(1, Math.min(G - 2, Math.round(myF)));
+                let sD = 0;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                  const q = (my + dy) * G + (mx + dx);
+                  sD += Math.hypot(dBuf[2 * q], dBuf[2 * q + 1]);
+                }
+                bridgeD = sD / 9;
+              }
+              const cov = _pipFuseCovSig(normU, mSlots, fbEdges, dBuf, dP.d, winBr);
+              const bKey = `${G}|${pins ? pins[3] : 12}|${(+pe[0].k || 0).toFixed(3)}|${(+fbEdges[0]?.op?.pba || 0).toFixed(3)}`;
+              const fw = _pinsFuseWin(pins);
+              const inHold = fw ? (B >= fw.holdStart && B <= fw.holdEnd) : (B >= pcu);
+              const inFuse = fw ? (B >= fw.fStart && B <= fw.fEnd) : (B >= pcu);
+              if (inHold) {
+                const h0 = _pipGate.fuseHold || { n: 0, sumE: 0, sumCRe: 0, sumJ: 0, sumD: 0, sumBr: 0, sumLag: 0, b0: B, b1: B, peakAbsE: -1, peakE: 0, peakJ: 0, peakD: dProbe, peakBr: bridgeD, peakLag: lag, peakB: B, terms: cov.terms };
+                h0.n += 1; h0.sumE += cov.eCov; h0.sumCRe += cov.cRe; h0.sumJ += cov.jNorm; h0.sumD += dProbe; h0.sumBr += bridgeD; h0.sumLag += lag; h0.b1 = B; h0.terms = cov.terms;
+                if (Math.abs(cov.eCov) > h0.peakAbsE) { h0.peakAbsE = Math.abs(cov.eCov); h0.peakE = cov.eCov; h0.peakJ = cov.jNorm; h0.peakD = dProbe; h0.peakBr = bridgeD; h0.peakLag = lag; h0.peakB = B; }
+                _pipGate.fuseHold = h0;
+                if (mode === 6) {
+                  _pipFuseBase.key = bKey; _pipFuseBase.B = B;
+                  _pipFuseBase.eCov = h0.sumE / h0.n; _pipFuseBase.jNorm = h0.sumJ / h0.n; _pipFuseBase.dMin = h0.sumD / h0.n;
+                }
+              }
+              if (inFuse) {
+                const jMag = cov.jNorm;
+                if (!_pipGate.fusePeak || jMag > _pipGate.fusePeak.jMag) _pipGate.fusePeak = { B, jMag, dProbe, bridgeD, lag, cov };
+              }
+              const baseOk = _pipFuseBase.key === bKey && Math.abs(_pipFuseBase.eCov) > 1e-6;
+              const liveRatio = baseOk ? (cov.eCov / _pipFuseBase.eCov) : null;
+              const holdE = _pipGate.fuseHold ? (_pipGate.fuseHold.sumE / _pipGate.fuseHold.n) : null;
+              const holdRatio = baseOk && holdE != null ? (holdE / _pipFuseBase.eCov) : null;
+              fuse = { dProbe, bridgeD, cov, bKey, baseOk, baseE: baseOk ? _pipFuseBase.eCov : null, liveRatio, holdRatio, isDiag: mode === 10 };
+            }
+          } catch (e) {}
+        }
+        let drv = null;
+        if (rbDrv && bufs[rbDrv.a] && bufs[rbDrv.b]) {
+          const gB = bufs[rbDrv.a], eB = bufs[rbDrv.b];
+          let nG = 0, nE = 0, cr = 0, ci = 0;
+          for (let c = 0; c < N; c++) {
+            const gr = gB[2 * c], gi = gB[2 * c + 1], er = eB[2 * c], ei = eB[2 * c + 1];
+            nG += gr * gr + gi * gi; nE += er * er + ei * ei;
+            cr += gr * er + gi * ei; ci += gr * ei - gi * er;
+          }
+          const nTot = Math.max(1e-18, nG + nE), pE = nE / nTot;
+          const csD = Math.cos(-0.5 * _pipGate.phiD), snD = Math.sin(-0.5 * _pipGate.phiD);
+          const cohRe = (csD * cr - snD * ci) / nTot, cohIm = (csD * ci + snD * cr) / nTot;
+          drv = { kind: "rabi", gSlot: rbDrv.a, eSlot: rbDrv.b, pE, cohRe, cohIm, nTot };
+        } else if (flqSlot >= 0 && bufs[flqSlot]) {
+          const tB = bufs[flqSlot], mFold = K >= 4 ? 4 : 2, r2Max = (0.85 * R) ** 2;
+          let nT = 0, cmR = 0, cmI = 0, lzNum = 0;
+          for (let y = 1; y < G - 1; y++) {
+            const dy = y - c0;
+            for (let x = 1; x < G - 1; x++) {
+              const dx = x - c0, r2 = dx * dx + dy * dy; if (r2 > r2Max) continue;
+              const c = y * G + x, re = tB[2 * c], im = tB[2 * c + 1], rho = re * re + im * im;
+              nT += rho;
+              if (r2 > 1e-6) {
+                const ang = mFold * Math.atan2(dy, dx);
+                cmR += rho * Math.cos(ang); cmI += rho * Math.sin(ang);
+              }
+              const dRx = 0.5 * (tB[2 * (c + 1)] - tB[2 * (c - 1)]), dIx = 0.5 * (tB[2 * (c + 1) + 1] - tB[2 * (c - 1) + 1]);
+              const dRy = 0.5 * (tB[2 * (c + G)] - tB[2 * (c - G)]), dIy = 0.5 * (tB[2 * (c + G) + 1] - tB[2 * (c - G) + 1]);
+              const px = re * dIx - im * dRx, py = re * dIy - im * dRy;
+              lzNum += dx * py - dy * px;
+            }
+          }
+          const tVorts = _pipFindVortices(tB, 0.85 * R).length;
+          drv = { kind: "floq", slot: flqSlot, mFold, cm: nT > 1e-18 ? Math.hypot(cmR, cmI) / nT : 0, lz: nT > 1e-18 ? lzNum / nT : 0, nV: tVorts };
+        } else if (hRbDrv && bufs[hRbDrv.a] && bufs[hRbDrv.b]) {
+          const gB = bufs[hRbDrv.a], eB = bufs[hRbDrv.b];
+          let nG = 0, nE = 0, cr = 0, ci = 0;
+          for (let c = 0; c < N; c++) {
+            const gr = gB[2 * c], gi = gB[2 * c + 1], er = eB[2 * c], ei = eB[2 * c + 1];
+            nG += gr * gr + gi * gi; nE += er * er + ei * ei;
+            cr += gr * er + gi * ei; ci += gr * ei - gi * er;
+          }
+          const nTot = Math.max(1e-18, nG + nE), pE = nE / nTot;
+          _pipGate.holoBusPeakPe = Math.max(_pipGate.holoBusPeakPe || 0, pE);
+          drv = { kind: "holoRabi", beamSlot: hBeamSlot, gSlot: hRbDrv.a, eSlot: hRbDrv.b, pE, peakPe: _pipGate.holoBusPeakPe, cohRe: cr / nTot, cohIm: ci / nTot, nTot };
+        } else if (hFanSlot >= 0 && bufs[hFanSlot] && hsteer) {
+          const tB = bufs[hFanSlot], mFold = K >= 4 ? 4 : 2, r2Max = (0.85 * R) ** 2, r2Blk = (0.55 * R) ** 2;
+          const pp = _holoPos(hsteer, B, G);
+          let nT = 0, cmR = 0, cmI = 0, lzNum = 0, fSum = 0, fCnt = 0, bSum = 0, bCnt = 0;
+          for (let y = 1; y < G - 1; y++) {
+            const dy = y - c0;
+            for (let x = 1; x < G - 1; x++) {
+              const dx = x - c0, r2 = dx * dx + dy * dy; if (r2 > r2Max) continue;
+              const c = y * G + x, re = tB[2 * c], im = tB[2 * c + 1], rho = re * re + im * im;
+              nT += rho;
+              if (r2 > 1e-6) { const ang = mFold * Math.atan2(dy, dx); cmR += rho * Math.cos(ang); cmI += rho * Math.sin(ang); }
+              const dRx = 0.5 * (tB[2 * (c + 1)] - tB[2 * (c - 1)]), dIx = 0.5 * (tB[2 * (c + 1) + 1] - tB[2 * (c - 1) + 1]);
+              const dRy = 0.5 * (tB[2 * (c + G)] - tB[2 * (c - G)]), dIy = 0.5 * (tB[2 * (c + G) + 1] - tB[2 * (c - G) + 1]);
+              lzNum += dx * (re * dIy - im * dRy) - dy * (re * dIx - im * dRx);
+              let minD2 = 1e9;
+              for (let p = 0; p < pp.length; p++) { const d2 = (x - pp[p][0]) ** 2 + (y - pp[p][1]) ** 2; if (d2 < minD2) minD2 = d2; }
+              if (minD2 <= 4.0) { fSum += rho; fCnt++; }
+              else if (r2 >= 16 && r2 <= r2Blk && minD2 >= 25.0) { bSum += rho; bCnt++; }
+            }
+          }
+          const rhoF = fCnt ? fSum / fCnt : 0, rhoB = bCnt ? bSum / bCnt : 1;
+          const dimple = rhoB > 1e-12 ? Math.max(-1, Math.min(1, 1 - rhoF / rhoB)) : 0;
+          const tVorts = _pipFindVortices(tB, 0.85 * R).length;
+          drv = { kind: "holoFan", beamSlot: hBeamSlot, slot: hFanSlot, mFold, cm: nT > 1e-18 ? Math.hypot(cmR, cmI) / nT : 0, lz: nT > 1e-18 ? lzNum / nT : 0, dimple, nV: tVorts };
+        } else if (abTwinSlot >= 0 && bufs[abTwinSlot] && hsteer) {
+          const tB = bufs[abTwinSlot], pp = _holoPos(hsteer, B, G), tVorts = _pipFindVortices(tB, 0.85 * R);
+          let twinLag = 0;
+          for (let p = 0; p < pp.length; p++) {
+            let best = 99;
+            for (const v of tVorts) if (v.q > 0) best = Math.min(best, Math.hypot(v.x - pp[p][0], v.y - pp[p][1]));
+            if (best < 99) twinLag = Math.max(twinLag, best);
+          }
+          const _ringRough = (buf) => {
+            // Azimuthal (radial-shell-detrended) roughness in annulus r ∈ [0.48R, 0.72R]: removes the smooth radial Thomas-Fermi bowl slope so clean P5 reads < 1% while fractal disorder on P2 stands out cleanly
+            const rA = 0.48 * R, rB = 0.72 * R, r2a = rA * rA, r2b = rB * rB;
+            const b0 = Math.floor(rA), nBins = Math.max(1, Math.ceil(rB) - b0 + 1);
+            const bSum = new Float64Array(nBins), bCnt = new Int32Array(nBins);
+            let sAll = 0, cAll = 0;
+            for (let y = 0; y < G; y++) { const dy = y - c0; for (let x = 0; x < G; x++) {
+              const dx = x - c0, r2 = dx * dx + dy * dy; if (r2 < r2a || r2 > r2b) continue;
+              const c = y * G + x, rho = buf[2 * c] * buf[2 * c] + buf[2 * c + 1] * buf[2 * c + 1];
+              const bi = Math.max(0, Math.min(nBins - 1, Math.round(Math.sqrt(r2)) - b0));
+              bSum[bi] += rho; bCnt[bi]++; sAll += rho; cAll++;
+            } }
+            const mn = cAll ? sAll / cAll : 0;
+            if (mn <= 1e-12) return 0;
+            let vSum = 0;
+            for (let y = 0; y < G; y++) { const dy = y - c0; for (let x = 0; x < G; x++) {
+              const dx = x - c0, r2 = dx * dx + dy * dy; if (r2 < r2a || r2 > r2b) continue;
+              const c = y * G + x, rho = buf[2 * c] * buf[2 * c] + buf[2 * c + 1] * buf[2 * c + 1];
+              const bi = Math.max(0, Math.min(nBins - 1, Math.round(Math.sqrt(r2)) - b0));
+              const d = rho - (bCnt[bi] ? bSum[bi] / bCnt[bi] : mn);
+              vSum += d * d;
+            } }
+            return Math.sqrt(vSum / cAll) / mn;
+          };
+          let dAb2 = 0, mAb = 0, cAb = 0;
+          const r2aAb = (0.48 * R) ** 2, r2bAb = (0.72 * R) ** 2;
+          for (let y = 0; y < G; y++) { const dy = y - c0; for (let x = 0; x < G; x++) {
+            const dx = x - c0, r2 = dx * dx + dy * dy; if (r2 < r2aAb || r2 > r2bAb) continue;
+            const c = y * G + x;
+            const r1 = dBuf[2 * c] * dBuf[2 * c] + dBuf[2 * c + 1] * dBuf[2 * c + 1];
+            const r2v = tB[2 * c] * tB[2 * c] + tB[2 * c + 1] * tB[2 * c + 1];
+            dAb2 += (r1 - r2v) * (r1 - r2v); mAb += r2v; cAb++;
+          } }
+          const dRhoAB = (cAb && mAb > 1e-12) ? Math.sqrt(dAb2 / cAb) / (mAb / cAb) : 0;
+          drv = { kind: "holoAB", beamSlot: hBeamSlot, slot: abTwinSlot, twinLag, twinNV: tVorts.length, roughP2: _ringRough(dBuf), roughTwin: _ringRough(tB), dRhoAB };
+        } else if (hBaEdge && bufs[hBeamSlot] && hsteer) {
+          const hB = bufs[hBeamSlot], pp = _holoPos(hsteer, B, G);
+          let coreR = 0, coreI = 0, skR = 0, skI = 0, peakI = 0;
+          for (let p = 0; p < pp.length; p++) {
+            const fx = pp[p][0], fy = pp[p][1];
+            const x0 = Math.max(0, Math.floor(fx - 5)), x1 = Math.min(G - 1, Math.ceil(fx + 5));
+            const y0 = Math.max(0, Math.floor(fy - 5)), y1 = Math.min(G - 1, Math.ceil(fy + 5));
+            for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+              const d2 = (x - fx) ** 2 + (y - fy) ** 2, c = y * G + x, re = hB[2 * c], im = hB[2 * c + 1], I = re * re + im * im;
+              if (I > peakI) peakI = I;
+              if (d2 <= 2.25) { coreR += re; coreI += im; }
+              else if (d2 >= 6.25 && d2 <= 25.0) { skR += re; skI += im; }
+            }
+          }
+          const dPhiCore = (coreR * coreR + coreI * coreI > 1e-12 && skR * skR + skI * skI > 1e-12)
+            ? Math.atan2(skR * coreI - skI * coreR, skR * coreR + skI * coreI) : 0;
+          drv = { kind: "holoBA", beamSlot: hBeamSlot, dPhiCore, peakI };
+        } else if (isFracSlm && bufs[hBeamSlot] && hsteer) {
+          const hB = bufs[hBeamSlot], pp = _holoPos(hsteer, B, G), rPrim2 = 36;
+          let peakPrim = 0, peakGhost = 0, ePrim = 0, eTot = 0;
+          for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+            const c = y * G + x, re = hB[2 * c], im = hB[2 * c + 1], I = re * re + im * im;
+            eTot += I;
+            let near = false;
+            for (let p = 0; p < pp.length; p++) if ((x - pp[p][0]) ** 2 + (y - pp[p][1]) ** 2 <= rPrim2) { near = true; break; }
+            if (near) { ePrim += I; if (I > peakPrim) peakPrim = I; }
+            else if (I > peakGhost) peakGhost = I;
+          }
+          drv = { kind: "fracSlm", beamSlot: hBeamSlot, frftA: +hsteer[9], ghostRatio: peakPrim > 1e-12 ? peakGhost / peakPrim : 0, primFrac: eTot > 1e-18 ? ePrim / eTot : 0, peakI: peakPrim };
+        }
+        _pipGate.last = { B, nV: vorts.length, nVp: vorts.filter((v) => v.q > 0).length, nVm: vorts.filter((v) => v.q < 0).length, coreMean, minCore, cores, lag, phiD: _pipGate.phiD, dTheta: _pipGate.thetaAcc, hRms: _pipGate.hRms, hRms0: _pipGate.hRms0, O, kept, qGate, dHat, keptHat, qGateHat, ang2, fuse, osc, drv };
+        return;
+      }
+      const settleB = steer && (steer[0] | 0) > 0 ? 8 : 0;
+      const fw0 = pins && (pins[0] | 0) >= 6 ? _pinsFuseWin(pins) : null;
+      const wantRef = !_pipGate.refU && kB >= pcu;
+      const wantPreFuse = !!(fw0 && !_pipGate.preFuseO && kB >= fw0.fStart - 4 && kB <= fw0.fStart + 8);
+      const wantFinal = !!steer && !_pipGate.finalGate && kB >= steer[4] + steer[5] + settleB;
+      const wantProj = !!steer && !!pcr && !!_pipGate.finalGate && !_pipGate.projGate && kB >= (pcr[1] | 0);
+      const nearCross = !steer && !!_pipGate.refU && Math.abs(Math.abs(_pipGate.thetaAcc) / (mSlots.length >= 4 ? Math.PI / 2 : Math.PI) - ((_pipGate.halfTurns | 0) + 1)) < 0.12;
+      const cadence = kB < pcu ? 12 : (nearCross ? 2 : 4), minMs = nearCross ? 70 : 140;
+      if (!wantRef && !wantPreFuse && !wantFinal && !wantProj && (now - _pipGate.lastT < minMs || kB - _pipGate.lastB < cadence)) return;
+      if (!_gpu.eyeSlotPrimed(ln) || !mSlots.every((j) => _gpu.eyeSlotPrimed(j))) return;
+      const readSlots = [ln, ...mSlots, ...extraSlots.filter((j) => _gpu.eyeSlotPrimed(j))];
+      const hs = {};
+      for (const j of readSlots) { _gpu.selectEyeSlot(j); hs[j] = _gpu.readEyePsiStart(); _gpu.selectEyeSlot(null); }
+      _pipGate.pend = { B: kB, hs }; _pipGate.lastT = now; _pipGate.lastB = kB;
+    };
+    const _mjAct = (n, q, kN) => { if (n === 22 || n >= 29) _pipGateReset(); inj(0, "act", { kind: "fer", n, slot: _BEC.slot }); if (n !== 22) { _viewSlot = (n === 38 && ((q.mjN | 0) === 0 || (q.mjN | 0) === 3)) ? 2 : 1; _cpuImg = null; }   /* (only the trigger — the register derives the births, the hold and pot.mj / op.pip from the replicated knobs) */
+      const liveTag = (q.fmC | 0) ? ((q.fmE | 0) === 0 ? "native GPU living P2 (medium Ω(k) · scale 1× · projected δκ)" : "CPU f64 living P2 (medium Ω(k) · scale 1× · projected δκ)") : "analytical ϑ₁ ansatz reference";
+      if (n === 22) return "⚛F ⑳ / ㉑ / ㉓–㊳ off — the slots keep the last picture (start them again with any act)";
+      if (n === 29) return `⚛F ㉙ MAJORANA SHEAF [living slots · op.pip chiral Andreev · 0 static matrices · 0 stopped slots]: P2 = living superfluid in medium bowl (R ${q.fmR | 0}, V₀ ${(+q.fmV || 3).toFixed(1)}) with two +1 vortices · ${NS >= 5 ? `2 live spinor sheaves (V⇄P1 & W⇄P3 on ${NS} slots)` : "1 live spinor sheaf (V⇄P1; launch with ?SLOTS=5 for W⇄P3 too)"} glued to P2 via ½κ{Δ, D(k)} · live Ω(k) scales · tune R, V₀, Δ₀, U, stirrers, wells & baths LIVE`;
+      if (n === 30) { const cl = (q.mjN | 0) === 0; return `⚛F ㉚ NATIVE MAJORANA EXCHANGE — B₁₂ [${cl ? "closed γd=0 free Magnus" : "co-rot bath γd=0.08"} · 0 pins · 0 antivortices · 0 static matrices]: P2 = living 2-vortex (+2) superfluid in medium bowl (R ${q.fmR | 0}) · V & P1 = 2 self-dual living Majorana slots (k_F 1.00, p_x−ip_y → m=0 cores) cooled via μ²-scaled H_BdG⁻ P(k) H_BdG⁺ for 26 beats (416 passes), then 100% unitary exchange (turns 0 = closed γd=0 · turns 1 = co-rot bath)`; }
+      if (n === 31) { const tr = q.mjN === undefined ? 1 : Math.max(0, Math.min(5, q.mjN | 0)), nEx = (tr <= 1 || tr === 4) ? 1 : (tr === 2 ? 2 : 3), baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700)))), TB = nEx * baseT, pcrLen = nEx * 4, gn = [`static still-twin (${TB}b)`, `S = B₁₂ (${TB}b)`, `X = B₂₃² (${TB}b)`, `X·S (${TB}b)`, `√X = B₂₃ (${TB}b)`, `H = B₁₂·B₂₃·B₁₂ (${TB}b)`][tr]; return `⚛F ㉛ NATIVE MAJORANA QUBIT — ${gn} [living slots · harmonic grin bowl · 4+ co-rot tweezers · 0 antivortices · 0 static matrices]: P2 = living 4+ superfluid (R 52 grin bowl, Ω=7.2·c_K/R², atomic 4-vortex seed) · ${NS >= 5 ? "4 self-dual living Majoranas (W, V, P1, P3)" : `3 self-dual Majoranas (launch with ?slots=5 for full 4-core qubit)`} cooled via μ²-scaled H_BdG² then braided unitarily (proj +${pcrLen}b; turns: 0=still, 1=S, 2=X, 3=X·S, 4=√X, 5=H; compare with Act ㊱ on IFS-native kern bowl)`; }
+      if (n === 32) { const cl = (q.mjN | 0) === 0; return `⚛F ㉜ NATIVE +4 MAGNUS BOWL — C₄ [${cl ? "closed γd=0 free Magnus" : "co-rot bath γd=0.08"} · dilated P2 0.15× (Majoranas 1×) · IFS-native kern bowl · 0 pins · 0 static matrices]: P2 = living 4-vortex (+4) crystal in IFS-native heat-kernel bowl K_nat = F⁻¹[exp(τ·λ_re)] (R 52, V_bowl ≤ 1.95, dilated s_P2 0.15 → v ≈ 0.044 cells/beat) · ${NS >= 5 ? "4 self-dual living Majoranas (W, V, P1, P3)" : `3 self-dual Majoranas (launch with ?slots=5 for full 4-core qubit)`} · each π/2 rotation (~730b) = cyclic C₄ = B₃₄·B₂₃·B₁₂ (turns 0 = closed γd=0 · turns ≥1 = co-rot bath · tune P2 ⧗ tempo or noise live)`; }
+      if (n === 33) { const fm = q.mjN === undefined ? 0 : Math.max(0, Math.min(6, q.mjN | 0)), ns = Math.max(0, Math.min(0.3, +q.mjNs || 0)), baseF = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700)))), TB = fm === 0 ? Math.round(1.22 * baseF) : (fm === 2 ? 3 * baseF : (fm === 4 ? Math.round(2.2 * baseF) : (fm === 6 ? 7 * baseF : 2 * baseF))), fn = [`I + top (${TB}b · exp +1)`, `S + top (${TB}b · exp +1)`, `X + top (${TB}b · exp −1)`, `√X + top (${TB}b · exp 0 mean-field)`, `√X + diag TL–BR (${TB}b · exp ±1)`, `√X + Born top (${TB}b · seeded ±1)`, `Ramsey Y = B₂₃³·B₁₂²·B₂₃ + top (${TB}b · exp −1)`][fm]; return `⚛F ㉝ MAJORANA BRIDGE PROBE — ${fn} [living slots · IFS-native kern bowl${ns > 0 ? ` · genome disorder E=${(ns * 2.4).toFixed(2)}` : ""} · cov M_01=+1, M_23=+1 · P2 back-action]: ratio vs I baseline (turns: 0=I, 1=S, 2=X, 3=√X top [0], 4=√X diag [±1], 5=√X Born [±1], 6=Ramsey Y [−1] · noise slider injects live 2:1 fractal genome disorder)`; }
+      if (n === 34) { const om = q.mjN === undefined ? 1 : Math.max(0, Math.min(5, q.mjN | 0)), ns = Math.max(0, Math.min(0.3, +q.mjNs || 0)), nm = ["closed γd=0 C₄ (P2 0.21× / M 1.4×)", "warm co-rot C₄ (P2 0.21× / M 1.4×)", "realtime homog 1.0× (P2 0.14·H_rescaled)", "Use Case A: parity pulse train (pfb → P2)", `Use Case B: 4π Rabi clock (${NS >= 7 ? "4v → slots 5,6" : "2v → W,P3"})`, `Use Case C: Floquet BEC stirrer (${NS >= 6 ? "4v → slot 5" : "2v → P3"})`][om]; return `⚛F ㉞ AUTONOMOUS TOPOLOGICAL OSCILLATOR — ${nm} [IFS-native kern bowl R 52 · 0 pins · 0 external drives${ns > 0 ? ` · genome disorder E=${(ns * 2.4).toFixed(2)}` : ""}]: turns 0=closed · 1=warm C₄ (~420b/tick) · 2=homog linkrate (exact 0.14·H) · 3=parity pulse · 4=4π Rabi clock · 5=Floquet stirrer (tune ⧗ tempo 0.02–4× & ⧗k linkrate live)`; }
+      if (n === 35) { const tm = q.mjN === undefined ? 1 : Math.max(0, Math.min(6, q.mjN | 0)), ns = Math.max(0, Math.min(0.3, +q.mjNs || 0)), is4 = tm === 4 || tm === 5 || (tm === 6 && NS >= 6), nEx = (tm === 3 || is4) ? 2 : 1, baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700)))), TB = nEx * baseT, bmTag = is4 ? (NS >= 6 ? "live beam P4" : "launch ?slots=6 for live beam P4") : "live beam W", hn = [`static 2-focus (${TB}b · ${bmTag})`, `Complex Fourier S = B₁₂ (${TB}b · 2v · ${bmTag})`, `Phase-Only SLM S = B₁₂ (${TB}b · 2v · 3rd-order ghosts · ${bmTag})`, `Complex Fourier Z = B₁₂² (${TB}b · 2v · ${bmTag})`, `Complex Fourier 4v X = B₂₃² (${TB}b · ${bmTag})`, `Phase-Only WGS-SLM 4v X = B₂₃² (${TB}b · 4-focus ghosts · ${bmTag})`, `Self-Consistent Optical Back-Action (${TB}b · ${is4 ? "4v X" : "2v S"} · P2 ⇄ ${is4 ? "P4" : "W"} via op.xk)`][tm]; return `⚛F ㉟ HOLOGRAPHIC VORTEX STEERING — ${hn} [0 Gaussian tweezers · Fourier-plane hologram Ĥ(k,t) → GPU Stockham F⁻¹ → live beam slot (${bmTag}: view in space x & space k) · IFS-native kern bowl${ns > 0 ? ` · genome disorder E=${(ns * 2.4).toFixed(2)}` : ""}]: turns 0=still · 1=Complex S · 2=SLM S · 3=Complex Z · 4=4v X · 5=4v WGS-SLM X · 6=optical back-action`; }
+      if (n === 36) { const tr = q.mjN === undefined ? 1 : Math.max(0, Math.min(5, q.mjN | 0)), ns = Math.max(0, Math.min(0.3, +q.mjNs || 0)), nEx = (tr <= 1 || tr === 4) ? 1 : (tr === 2 ? 2 : 3), baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700)))), TB = nEx * baseT, pcrLen = nEx * 4, gn = [`static still-twin (${TB}b)`, `S = B₁₂ (${TB}b)`, `X = B₂₃² (${TB}b)`, `X·S (${TB}b)`, `√X = B₂₃ (${TB}b)`, `H = B₁₂·B₂₃·B₁₂ (${TB}b)`][tr]; return `⚛F ㊱ NATIVE IFS MAJORANA QUBIT — ${gn} [living slots · IFS-native kern bowl${ns > 0 ? ` · genome disorder E=${(ns * 2.4).toFixed(2)}` : ""} · 4+ co-rot tweezers · 0 antivortices · 0 static matrices]: P2 = living 4+ superfluid in K_nat = F⁻¹[exp(τ·λ_re)] (R 52, Ω=7.2·c_K/R²) · ${NS >= 5 ? "4 self-dual living Majoranas (W, V, P1, P3)" : `3 self-dual Majoranas (launch with ?slots=5 for full 4-core qubit)`} cooled via μ²-scaled H_BdG² then braided unitarily (proj +${pcrLen}b; turns: 0=still, 1=S, 2=X, 3=X·S, 4=√X, 5=H · noise knob = live 2:1 genome disorder · compare with Act ㉛ grin)`; }
+      if (n === 37) { const bm = q.mjN === undefined ? 0 : Math.max(0, Math.min(3, q.mjN | 0)), ns = Math.max(0, Math.min(0.3, +q.mjNs || 0)), is4 = bm !== 3 && NS >= 7, nEx = (bm === 3 || is4) ? 2 : 1, baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700)))), TB = nEx * baseT, bn = [`Parallel Complex Fan-Out (${TB}b · ${is4 ? "4v X · P4 → P2 & P5 BEC" : "2v S · W → P2 & P3 BEC"} via op.xk)`, `Parallel WGS-SLM Ghost Fan-Out (${TB}b · ${is4 ? "4v WGS-SLM X · P4 → P2 & P5 BEC" : "2v SLM S · W → P2 & P3 BEC"} via op.xk)`, `Disorder A/B Twin Fan-Out (${TB}b · ${is4 ? "4v X · disordered P2 vs clean P5" : "2v S · disordered P2 vs clean P3"})`, `Phase-Multiplexed Rabi Bus (${TB}b · 2v Z · W[0,π] → P2 |E|² & ${NS >= 7 ? "P4|g⟩,P5|e⟩" : (NS >= 6 ? "P3|g⟩,P4|e⟩" : "launch ?slots=6+ for |g⟩,|e⟩")} via op.rb)`][bm]; return `⚛F ㊲ HOLOGRAPHIC OPTICAL BUS — ${bn} [native in-medium optical fan-out & phase multiplexing · 0 Gaussian tweezers · IFS-native kern bowl${(bm === 2 || ns > 0) ? ` · P2 genome disorder E=${(Math.max(bm === 2 ? 0.02 : 0, ns) * 2.4).toFixed(2)}` : ""}]: turns 0=Complex fan-out · 1=WGS-SLM ghost fan-out · 2=Disorder A/B twin · 3=Phase-multiplexed Rabi bus`; }
+      if (n === 38) { const fm = q.mjN === undefined ? 0 : Math.max(0, Math.min(3, q.mjN | 0)), baseT = Math.max(400, Math.min(6000, Math.round(900 * ((+q.mjT || 3700) / 3700)))), fn = [`Wigner Chirp Filter (W ⇀ V [F^{+0.5} + notch] ⇀ P1 [F^{-0.5}])`, `Fractional-Order Optical Bus (W [a=0.20,0.90] ⇀ V, P1 → op.xk Kerr P2${NS >= 5 ? ", P3" : ""})`, `Fractional F^{0.5} Phase-Only SLM Majorana Braid (${baseT}b · 2v S = B₁₂ · 0 WGS · beam W)`, `Cascaded Fractional D²NN (W ⇀ V [F^{+0.5}] ⇄ living 2v P2 [op.xk] → V ⇀ P1 [F^{+0.5}])`][fm]; return `⚛F ㊳ FRACTIONAL FOURIER HOLOGRAPHY — ${fn} [native lattice Hermite–Gauss F^a · 0 Gaussian tweezers · 0 WGS]: turns 0=Wigner chirp filter · 1=Dual-a optical bus · 2=F^½ SLM Majorana braid · 3=Cascaded F^½ D²NN`; }
+      if (n === 23) return `⚛F ㉓ MAJORANA EXCHANGE (${liveTag} · qubit S gate): swaps the two +1 vortices over ${q.mjT | 0} beats — γ₁ → ±γ₂, γ₂ → ∓γ₁ (V = γ₁, P1 = γ₂, W = γ₃ + iγ₄, P2 = Δ(x))`;
+      if (n === 24) return `⚛F ㉔ MAJORANA QUBIT — X GATE (${liveTag}): cross-dipole loop of v₂ around a₁ over ${q.mjT | 0} beats — γ₂ → −γ₂, γ₃ → −γ₃ (bit flip |0⟩_L ↔ |1⟩_L live on V, P1, W, P2)`;
+      if (n === 25) return `⚛F ㉕ MAJORANA QUBIT — S then X (${liveTag}): live Clifford gate sequence (same-sign exchange then cross-dipole flip) over ${q.mjT | 0} beats on V, P1, W, P2`;
+      if (n === 26) return `⚛F ㉖ MAJORANA FREE EXCHANGE (${(q.fmE | 0) === 0 ? "native GPU" : "CPU f64"} · 0 pins · scale 1× · γ = 0 · derived static-BdG stiffness): unpinned C₄ torus — two +1 vortices spontaneously orbit & swap (Δθ₁₂ → π [S] → 2π [Z] → 3π [S†] …)`;
+      if (n === 27) return `⚛F ㉗ MAJORANA BOWL EXCHANGE (${(q.fmE | 0) === 0 ? "native GPU" : "CPU f64"} · medium bowl · 0 pins · 0 flux · scale 1× · γ = 0): two +1 vortices orbit freely inside V_bowl(r) with zero antivortices and zero torus flux`;
+      if (n === 28) return `⚛F ㉘ MAJORANA FULL-SEA TDHFB (${(q.fmE | 0) === 0 ? "native GPU" : "CPU f64"} · Δ = U_p·κ from fermions · live medium wells & quench): all occupied chiral p+ip BdG sea spinors evolve self-consistently — add any medium guide/well on P2 or slide quench q live`;
       return n === 20 ? `⚛F ⑳ MAJORANA ZERO MODES: a vortex–antivortex dipole d ${q.mjD | 0} in a p+ip gap Δ₀ ${(+q.mjDr).toFixed(2)} μ (from the band's own ∇ε) on a 32-cell torus — V shows γ_a(t), P1 γ_b(t) (at t = 0 each on ONE core; then the splitting ε₀ swaps them, slower the farther apart), P2 the pair field`
         : `⚛F ㉑ BRAID: the dipole turned ${Math.max(1, q.mjN | 0)}× over ${q.mjT | 0} beats (live time-dependent BdG on every beat, a still twin beside it) — at the end the angle of R → ${Math.max(1, q.mjN | 0) % 2 ? "π (γ → −γ)" : "0"}`; };
-    const _mjTick = () => { const h = _BEC.slot, st = world.getNodeState("slot_" + h), mj = st?.pot?.mj; if (!mj) { if (_mj.key) { _mj.key = ""; _mj.L = null; } return; }
+    const _mjPipLive = (k, v) => {
+      const reg = world.getNodeState("register"), edges = _cgEdges(reg).filter((e) => +e.op?.pip > 0);
+      const q = { ..._qK(), [k]: v }, h = _BEC.slot;
+      if (edges.length) {
+        const lensSlots = [...new Set(edges.map((e) => (e.op.pip | 0) - 1))];
+        const allSlots = [...new Set([...lensSlots, ...edges.flatMap((e) => [e.a, e.b])])];
+        const selfSet = new Set(edges.filter((e) => e.a === e.b).map((e) => e.a));
+        if (k === "mjDr") {
+          for (const e of edges) {
+            const kap = (e.a === e.b || +e.op?.pfb) ? +(Math.max(0.8, 2.0 * (+v || 0.9))).toFixed(4) : Math.max(0.1, +v || 0.9);
+            inj(e.a, "coupler", { to: e.b, kappa: kap, ph: e.ph || 0, on: true, op: e.op });
+          }
+        } else if (k === "fmR" || k === "fmV") {
+          const R = Math.max(12, Math.min((G >> 1) - 4, q.fmR | 0 || 28));
+          const V_eff = +(Math.max(0.35, Math.min(1.75, 0.483 * (+q.fmV || 3)))).toFixed(4);
+          const V_spin = +(0.5 * V_eff).toFixed(4);
+          const U_p2 = +(Math.max(0.15, V_eff * (Math.max(0.05, +q.bcU || 0.25) / 0.25))).toFixed(4);
+          const k1 = 2 * Math.PI / G, fOm = _cgOmM?.f, cK = fOm ? Math.max(0.2, -0.5 * ((fOm[1] - fOm[0]) + (fOm[G] - fOm[0])) / (k1 * k1)) : 2.964;
+          const omRot = +(0.385 * Math.sqrt(cK * V_eff) / R).toFixed(4);
+          const lensSet = new Set(lensSlots);
+          const hasPins = lensSlots.some((ln) => { const pt = world.getNodeState("slot_" + ln)?.pot; return Array.isArray(pt?.pins) || Array.isArray(pt?.hsteer); });
+          if (!hasPins) {
+            for (const j of allSlots) {
+              const sj = world.getNodeState("slot_" + j);
+              if (sj?.guide && !sj.guide.off) inj(j, "setguide", { on: true, shape: sj.guide.shape || "grin", ...(sj.guide.shape === "kern" && sj.guide.ord !== undefined ? { ord: sj.guide.ord } : {}), clip: sj.guide.clip !== false, R, V0: lensSet.has(j) ? V_eff : (selfSet.has(j) ? (+sj.guide.V0 || 1.7945) : V_spin) });
+            }
+            for (const ln of lensSlots) {
+              inj(0, "setgamma", { slot: ln, gamma: -U_p2 });
+              const sln = world.getNodeState("slot_" + ln);
+              if (Array.isArray(sln?.pot?.rot)) inj(ln, "setpot", { patch: { rot: [sln.pot.rot[0] || 0, omRot, -1] } });
+            }
+          }
+        } else if (k === "bcU" || k === "fmU") {
+          const hasPins = lensSlots.some((ln) => { const pt = world.getNodeState("slot_" + ln)?.pot; return Array.isArray(pt?.pins) || Array.isArray(pt?.hsteer); });
+          if (!hasPins) {
+            const V_eff = +(Math.max(0.35, Math.min(1.75, 0.483 * (+q.fmV || 3)))).toFixed(4);
+            const U_p2 = +(Math.max(0.15, V_eff * (Math.max(0.05, +v || 0.25) / 0.25))).toFixed(4);
+            for (const ln of lensSlots) inj(0, "setgamma", { slot: ln, gamma: -U_p2 });
+          }
+        } else if (k === "mjNs") {
+          const ns = Math.max(0, Math.min(0.3, +v || 0));
+          const lensSet = new Set(lensSlots);
+          if (ns > 0) {
+            const vP2 = +(ns * FDT * 2.4).toFixed(3), vM = +(ns * FDT * 1.2).toFixed(3);
+            for (const j of allSlots) {
+              inj(j, "setfieldtilt", { on: true });
+              inj(j, "setpot", { patch: { shape: "genome", gen: 0, V: lensSet.has(j) ? vP2 : vM } });
+            }
+          } else {
+            for (const j of allSlots) {
+              inj(j, "setfieldtilt", { on: false });
+              inj(j, "setpot", { patch: { shape: "tilt", V: 0 } });
+            }
+          }
+        }
+        return;
+      }
+      //   Phase 2: when Act 28 TDHFB is active and P2 has a medium bowl/guide enabled, fmR / fmV update P2's live guide directly
+      if (_mj.tdhfb && (k === "fmR" || k === "fmV")) {
+        const sh = world.getNodeState("slot_" + h);
+        if (sh?.guide && !sh.guide.off) {
+          const R = Math.max(8, Math.min((G >> 1) - 2, q.fmR | 0 || 28)), V0 = Math.max(0.2, +q.fmV || 3);
+          inj(h, "setguide", { on: true, shape: sh.guide.shape || "grin", clip: sh.guide.clip !== false, R, V0 });
+        }
+      }
+    };
+    const _mjClk = (st) => {
+      const e = _histAtR(st, st.step | 0);
+      const cc = (e && e.length >= 12) ? { _cA: e[6], _cDA: e[7], _cS: e[8], _cG: e[9], _cF: e[10], _cK: e[11] } : st;
+      const mk = (e && e.length >= 15) ? String(e[14] || "") : String(st?._dop?.mkk || "");
+      const gtk = (e && e.length >= 18) ? String(e[17] || "") : String(st?._dop?.gtk || "");
+      const nh = _nhOfE(e, st?._dop?.nh);
+      return { cc, mk, gtk, nh };
+    };
+    const _mjTick = () => { const h = _BEC.slot, st = world.getNodeState("slot_" + h), mj = st?.pot?.mj; if (!mj) { if (_mj.key) { _mjFreeGpu(); _mj.key = ""; _mj.L = null; _mj.quad = false; _mj.tdhfb = false; } if (_mjLive.active) { _mjLive.active = false; _mjLive.quad = false; _mjLive.wroteB = -1; } return; }
       const key = mj.join(","), kN = world.getNodeState("register")?.kstep | 0; if (kN < mj[5]) return;
-      if (_mj.key !== key) { _mj.key = key; _mj.err = null; _mj.L = null; try { const S0 = _ferStepOf(st, mj[5]), dt = _dtOfBeatR(h, st, S0); _cgOmTexR(h, st, S0, dt); const E = Float64Array.from(_cgOmM.f, (v) => -v), kF0 = mj[2], mF = kF0 * G / (2 * Math.PI), m0 = Math.floor(mF), tt = mF - m0, mu = E[m0] * (1 - tt) + E[m0 + 1] * tt, D0 = mj[1] * mu, W = 3 * D0, Gs = G % 32 === 0 ? 32 : G % 16 === 0 ? 16 : null;
-          if (!Gs) { _mj.err = "the grid must divide by 16"; return; } _mj.L = _ferMajLive({ E, Gm: G, Gs, mu, D0, d: mj[0], W, Wd: W }); _mj.L.mu = mu; _mj.L.D0 = D0; _mj.B = mj[5]; _mj.at = mj[5]; _mj.wroteB = -1; } catch (e) { _mj.err = String(e?.message || e); return; } }
-      const L = _mj.L; if (!L) return; const turns = mj[3], Tb = mj[4], phiOf = (b) => { if (!turns) return 0; const u = Math.max(0, Math.min(1, (b - mj[5]) / Tb)); return 2 * Math.PI * turns * (u - Math.sin(2 * Math.PI * u) / (2 * Math.PI)); };
-      let k = 0; while (_mj.B < kN && k < 4) { const b = _mj.B, S1 = _ferStepOf(st, b + 1), tau = (_dtOfBeatR(h, st, S1) || 0) * (_tbSub() || 1); L.step(phiOf(b + 1), tau); _mj.B = b + 1; k++; }
-      if (_mj.B !== _mj.wroteB && _gpu?.setEyePsi) { _mj.wroteB = _mj.B; const sp = L.spectra(), sc = G / L.S.Gs, s0 = 1 / Math.sqrt(L.S.N);
-        const draw = (j, list) => { const re = new Float64Array(N), im = new Float64Array(N); for (const [mx, my, ur, ui] of list) { const q2 = ((my % G + G) % G) * G + ((mx % G + G) % G); re[q2] += ur * N * s0; im[q2] += ui * N * s0; }   /* (mode m of the Gs torus at index m of the G grid: e^{2πi·m·x/G} — the torus stretched ×G/Gs ONCE, not tiled) */ mixedRadix2d(re, im, G, true); const f = new Float32Array(2 * N); let mx2 = 0; for (let c = 0; c < N; c++) mx2 = Math.max(mx2, re[c] * re[c] + im[c] * im[c]); const g2 = mx2 > 0 ? 1 / Math.sqrt(mx2) : 1; for (let c = 0; c < N; c++) { f[2 * c] = re[c] * g2; f[2 * c + 1] = im[c] * g2; } _gpu.selectEyeSlot(j); _gpu.setEyePsi(f); _gpu.commitEyeSlot(j); _gpu.selectEyeSlot(null); };   /* (normalised to a peak of 1 for the picture; the numbers are in the readout) */
-        draw(1, sp[0]); draw(2, sp[1]); { const pf = L.pair(G), g2 = 1 / (L.D0 || 1); for (let c = 0; c < pf.length; c++) pf[c] *= g2; _gpu.selectEyeSlot(h); _gpu.setEyePsi(pf); _gpu.commitEyeSlot(h); _gpu.selectEyeSlot(null); }
-        _mj.last = { B: _mj.B, ...L.read(), phi: L.phi, t: L.t, w: L.weights() }; } };
-    const _mjLine = () => { const st = world.getNodeState("slot_" + _BEC.slot), mj = st?.pot?.mj; if (!mj) return null; if (_mj.err) return "⚛F ⑳ / ㉑: " + _mj.err; const L = _mj.L, r = _mj.last; if (!L || !r) return "⚛F ⑳ / ㉑: solving the BdG at beat " + mj[5] + " …";
-      const turns = mj[3], done = turns ? Math.max(0, Math.min(1, (_mj.B - mj[5]) / mj[4])) : 0, f = (x, d = 3) => (Math.abs(x) < 1e-3 && x !== 0 ? x.toExponential(2) : x.toFixed(d));
-      return `⚛F ${turns ? "㉑ BRAID" : "⑳ MAJORANA ZERO MODES"} · beat ${r.B} · μ ${f(L.mu, 4)} Δ₀ ${f(L.D0, 4)} · d ${L.d} on the ${L.S.Gs}-cell torus (×${G / L.S.Gs} on the slots) · ξ ${f(L.S.xi, 2)}\nthe pair's splitting ε₀ ${f(L.eps0)} · the cores' minigap ${f(L.minigap)} · at t = 0 γ_a on core 1 ${f(L.gammaA.core1)} / core 2 ${f(L.gammaA.core2)}, γ_b ${f(L.gammaB.core1)} / ${f(L.gammaB.core2)} (V, P1)` +
+      const quad = mj.length >= 7 && typeof mj[6] === "string", isTdhfb = quad && mj[6] === "tdhfb", clk = _mjClk(st);
+      const fluidFlag = quad && !isTdhfb && (mj[6] === "magnus" || mj[6] === "magnus-bowl" || (mj.length >= 9 && (mj[7] | 0) !== 0));
+      const noiseAmp = quad && mj.length >= 9 ? Math.max(0, +mj[8] || 0) : 0;
+      const _mjNotifyWrite = (isQuad, B) => {
+        _mjLive.active = true; _mjLive.quad = !!isQuad; _mjLive.wroteB = B | 0;
+        const slots = isQuad ? [0, 1, 2, h] : [1, 2, h], sub = _tbSub() || 1;
+        for (const j of slots) {
+          const sj = world.getNodeState("slot_" + j); if (!sj) continue;
+          _mjLive.cur[j] = (_mjLive.cur[j] > 0 ? _mjLive.cur[j] : Math.max(0, _tbStep[j] | 0)) + 1;
+          _mjLive.lastB[j] = B | 0;
+          if (_gpu?.selectEyeSlot) {
+            try { _gpu.selectEyeSlot(j); _bandProbe(j, sj, _mjLive.cur[j], B | 0); _tfStepR(j, sj, _mjLive.cur[j], (_dtOfBeatR(j, sj, sj.step | 0) || FDT) * sub); }
+            finally { _gpu.selectEyeSlot(null); }
+          }
+        }
+      };
+      const putSlot = (j, arr) => { _gpu.selectEyeSlot(j); (_gpu.setEyePsiBoth || _gpu.setEyePsi).call(_gpu, arr); _gpu.commitEyeSlot(j); if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(j); if (_gpu.dropFilm) _gpu.dropFilm(j); _gpu.selectEyeSlot(null); };
+      const upsampleScalar = (arrS, Gs) => {
+        const Ns = Gs * Gs, halfGs = Gs >> 1, fr = Float64Array.from(arrS), fi = new Float64Array(Ns);
+        mixedRadix2d(fr, fi, Gs, false);
+        const ur = new Float64Array(N), ui = new Float64Array(N), sc = N / Ns;
+        for (let my = -halfGs; my < halfGs; my++) for (let mx = -halfGs; mx < halfGs; mx++) {
+          const src = ((my + Gs) % Gs) * Gs + ((mx + Gs) % Gs);
+          const dst = ((my + G) % G) * G + ((mx + G) % G);
+          ur[dst] = fr[src] * sc; ui[dst] = fi[src] * sc;
+        }
+        mixedRadix2d(ur, ui, G, true);
+        const out = new Float32Array(N); for (let c = 0; c < N; c++) out[c] = ur[c];
+        return out;
+      };
+      const uploadDeltaKappa = (fl, Gs) => {
+        if (!_gpu?.setMajoranaDeltaKappaEye || !fl?.fbKr) return;
+        const Ns = Gs * Gs, halfGs = Gs >> 1, fr = Float64Array.from(fl.fbKr), fi = Float64Array.from(fl.fbKi);
+        mixedRadix2d(fr, fi, Gs, false);
+        const ur = new Float64Array(N), ui = new Float64Array(N), sc = N / Ns;
+        for (let my = -halfGs; my < halfGs; my++) for (let mx = -halfGs; mx < halfGs; mx++) {
+          const src = ((my + Gs) % Gs) * Gs + ((mx + Gs) % Gs);
+          const dst = ((my + G) % G) * G + ((mx + G) % G);
+          ur[dst] = fr[src] * sc; ui[dst] = fi[src] * sc;
+        }
+        mixedRadix2d(ur, ui, G, true);
+        const buf = new Float32Array(2 * N);
+        for (let c = 0; c < N; c++) { buf[2 * c] = ur[c]; buf[2 * c + 1] = ui[c]; }
+        _gpu.setMajoranaDeltaKappaEye(buf);
+      };
+      if (_mj.key !== key) { const prevKey = _mj.key; _mjFreeGpu(); _mj.key = key; _mj.err = null; _mj.L = null; _mj.quad = quad; _mj.tdhfb = isTdhfb; _mjLive.active = false; _mjLive.quad = quad; _mjLive.wroteB = -1; _mjLive.startB = mj[5] | 0; for (let j = 0; j < NS; j++) _mjLive.cur[j] = Math.max(_mjLive.cur[j] + 2, (_tbStep[j] | 0) + 2); try {
+          const dt0 = _dtAtKR(clk.cc, mj[5], clk.mk);
+          const op0 = _nhOp(_genOpOf(_genOpR, _opAtAgeR(_clkAR(clk.cc, mj[5]), clk.mk), st.fieldTilt, st.pot, clk.gtk), clk.nh, G, _nhMemoR);
+          const lam = op0.lam, li = lam.im, p0 = _modePhase(lam.re[0], li ? (+li[0] || 0) : 0, dt0), E = new Float64Array(N);
+          for (let j = 0; j < N; j++) { const d = _modePhase(lam.re[j], li ? (+li[j] || 0) : 0, dt0) - p0; E[j] = -Math.atan2(Math.sin(d), Math.cos(d)) / dt0; }
+          const kF0 = mj[2], mF = kF0 * G / (2 * Math.PI), m0 = Math.floor(mF), tt = mF - m0, mu = E[m0] * (1 - tt) + E[m0 + 1] * tt, D0 = mj[1] * mu, W = 3 * D0, Gs = G % 32 === 0 ? 32 : G % 16 === 0 ? 16 : null;
+          if (!Gs) { _mj.err = "the grid must divide by 16"; return; }
+          if (isTdhfb) {
+            const Wtd = 1.6 * D0, dTd = Math.max(6, Math.min(12, mj[0] | 0));
+            const sd = !prevKey && st.mjSeed && st.mjSeed.key === key && st.mjSeed.tdhfb && typeof st.mjSeed.seaB64 === "string" && Number.isFinite(st.mjSeed.B) && st.mjSeed.B >= mj[5] ? st.mjSeed : null;
+            let restored = false;
+            if (sd) {
+              const Lr = _ferMajTdhfb({ E, Gm: G, Gs, mu, D0, d: dTd, W: Wtd, Wd: Wtd, bowl: false, nSelfConsist: 1, hMax: 0.25, skipSolve: true });
+              const seaFlat = _b64ToF32(sd.seaB64);
+              if (Lr.restoreExternal({ seaFlat, t: sd.t, steps: sd.steps, eTot0: sd.eTot0, gapRms0: sd.gapRms0, theta: sd.theta, thetaPrev: sd.thetaPrev, halfTurns: sd.halfTurns, v1: sd.v1, v2: sd.v2 })) {
+                _mj.L = Lr; restored = true;
+              }
+            }
+            if (!restored) {
+              _mj.L = _ferMajTdhfb({ E, Gm: G, Gs, mu, D0, d: dTd, W: Wtd, Wd: Wtd, bowl: false, nSelfConsist: 1, hMax: 0.25 });
+            }
+            _mj.L.mu = mu; _mj.L.D0 = D0; _mj.B = restored ? (sd.B | 0) : mj[5]; _mj.syncB = _mj.B; _mj.at = mj[5]; _mj.wroteB = -1; _mj.K = 4; _mj.gpuTauAcc = 0; _mj.gpuStepAcc = 0; _mj.tdQ0 = +_qK().fmQ || 0; _mj.tdLiveKey = "";
+            const wantGpuTd = !!(((_qK().fmE | 0) === 0) && _gpu?.tdhfbInit && _gpu?.tdhfbStep && _gpu?.tdhfbDisplayEyeSlots && !window.AHC_FER_CPU);
+            if (wantGpuTd) {
+              const pk = _mj.L.gpuPack();
+              if (_gpu.tdhfbInit(pk)) {
+                _mj.dispGain = (restored && Number.isFinite(sd.dispGain) && sd.dispGain > 0) ? +sd.dispGain : pk.dispGain;
+                _mj.gpuTdhfb = true; _mj.wroteB = _mj.B;
+                _gpu.tdhfbDisplayEyeSlots([1, 2, 0], h, _mj.L.D0, _mj.dispGain);
+                _mjNotifyWrite(true, _mj.B);
+                _mj.last = { B: _mj.B, tdhfb: true, gpu: true, ..._mj.L.read() };
+              }
+            }
+            if (!_mj.gpuTdhfb) _mj.last = { B: _mj.B, tdhfb: true, gpu: false, ..._mj.L.read() };
+          } else {
+            _mj.L = quad
+              ? _ferMajQubit({ E, Gm: G, Gs, mu, D0, d: Math.min(mj[0], Gs >> 1), W, Wd: W, mode: mj[6], nEx: Math.max(1, mj[3] | 0), fluid: fluidFlag, disorder: noiseAmp, noise: noiseAmp * 0.12, seed: (mj[5] | 0) || 1 })
+              : _ferMajLive({ E, Gm: G, Gs, mu, D0, d: mj[0], W, Wd: W });
+            _mj.L.mu = mu; _mj.L.D0 = D0; _mj.B = mj[5]; _mj.syncB = mj[5]; _mj.at = mj[5]; _mj.wroteB = -1; _mj.gpuTauAcc = 0; _mj.K = _mj.L.K || 4;
+            const sd = !prevKey && st.mjSeed && st.mjSeed.key === key ? st.mjSeed : null;
+            if (sd && Number.isFinite(sd.B) && sd.B >= mj[5] && Array.isArray(sd.V) && sd.V.length === _mj.L.V.length && Array.isArray(sd.Wv) && sd.Wv.length === _mj.L.Wv.length && sd.V[0]?.[0]?.length === _mj.L.V[0][0].length) {
+              _mj.L.V = sd.V.map(([a, b]) => [Float64Array.from(a), Float64Array.from(b)]);
+              _mj.L.Wv = sd.Wv.map(([a, b]) => [Float64Array.from(a), Float64Array.from(b)]);
+              _mj.L.t = +sd.t || 0; _mj.L.steps = sd.steps | 0;
+              if (quad) {
+                _mj.L.u = +sd.u || 0;
+                if (Array.isArray(sd.Gframe) && sd.Gframe.length === _mj.K && sd.Gframe[0]?.[0]?.length === _mj.L.V[0][0].length) {
+                  _mj.L.Gframe = sd.Gframe.map(([a, b]) => [Float64Array.from(a), Float64Array.from(b)]);
+                  if (Array.isArray(sd.Aframe) && sd.Aframe.length === _mj.K) _mj.L.Aframe = sd.Aframe.map((r) => r.slice());
+                  if (Array.isArray(sd.Udyn) && sd.Udyn.length === _mj.K) _mj.L.Udyn = sd.Udyn.map((r) => r.slice());
+                  _mj.L.uFrame = +sd.uFrame || 0; _mj.L.holNext = sd.holNext | 0;
+                  _mj.L.dynInt0 = +sd.dynInt0 || 0; _mj.L.dynInt1 = +sd.dynInt1 || 0;
+                  _mj.L.eps0Cur = +sd.eps0Cur || _mj.L.eps0; _mj.L.eps1Cur = +sd.eps1Cur || _mj.L.eps1; _mj.L.maxEps1 = +sd.maxEps1 || _mj.L.eps1;
+                }
+                if (_mj.L.fluid && Array.isArray(sd.flPr) && sd.flPr.length === _mj.L.fluid.N && Array.isArray(sd.flPi) && sd.flPi.length === _mj.L.fluid.N) {
+                  _mj.L.restoreFluid({ pr: sd.flPr, pi: sd.flPi, phi: +sd.flPhi || 0, rng: sd.flRng, u: _mj.L.u, mV1: sd.mV1, mV2: sd.mV2, mTh: sd.mTh, mThP: sd.mThP, mDone: sd.mDone, mTurns: sd.mTurns });
+                }
+              } else _mj.L.phi = +sd.phi || 0;
+              _mj.B = sd.B | 0; _mj.syncB = _mj.B; _mj.wroteB = -1;
+            }
+            //   Level 2 Native GPU (default when fmE === 0 and living fluid enabled): upload medium Ω(k), P2, V_bowl/V_trap & mj0..mj{K-1} ONCE to GPU; GPU owns evolution from here on
+            const wantGpu = !!(quad && fluidFlag && ((_qK().fmE | 0) === 0) && _gpu?.cgpeFluidStepEye && _gpu?.majoranaBdgStepEye && _gpu?.majoranaDisplayEyeSlots && _gpu?.makeRG32FTex && _gpu?.setMajoranaDeltaKappaEye && !window.AHC_FER_CPU);
+            if (wantGpu) {
+              const L0 = _mj.L, S0 = L0.S, K = _mj.K, xiArr = new Float32Array(2 * N), dArr = new Float32Array(2 * N), omArr = new Float32Array(N);
+              const e0m = E[0];
+              for (let c = 0; c < N; c++) omArr[c] = Math.max(0, E[c] - e0m);
+              for (let a = 0; a < S0.M; a++) {
+                const mx = S0.B[a].mx, my = S0.B[a].my;
+                const q2 = ((my % G + G) % G) * G + ((mx % G + G) % G);
+                xiArr[2 * q2] = S0.B[a].xi; xiArr[2 * q2 + 1] = 1.0;
+                dArr[2 * q2] = S0.B[a].d[0]; dArr[2 * q2 + 1] = S0.B[a].d[1];
+              }
+              _mj.xiTex = _gpu.makeRG32FTex(xiArr);
+              _mj.dTex = _gpu.makeRG32FTex(dArr);
+              _mj.omTex = _gpu.makePhaseTex(omArr);
+              if (L0.fluid && (L0.fluid.disorder > 0 || L0.fluid.vBowl || L0.vBowl || L0.isBowl)) {
+                _mj.vDisTex = _gpu.makePhaseTex(upsampleScalar(L0.fluid.vDis, S0.Gs));
+              }
+              if (L0.Vtrap) {
+                _mj.vTrapTex = _gpu.makePhaseTex(upsampleScalar(L0.Vtrap, S0.Gs));
+              }
+              const pf = L0.pair(G), gP2 = 1 / (S0.D0 || 1);
+              for (let c = 0; c < pf.length; c++) pf[c] *= gP2;
+              putSlot(h, pf);
+              const sp0 = L0.spectra(), mjIds = [];
+              let peak2 = 0;
+              for (let m = 0; m < K; m++) {
+                mjIds.push("mj" + m);
+                const re = new Float64Array(N), im = new Float64Array(N);
+                for (const [mx, my, ur, ui] of sp0[m]) { const q2 = ((my % G + G) % G) * G + ((mx % G + G) % G); re[q2] += ur * N; im[q2] += ui * N; }
+                mixedRadix2d(re, im, G, true);
+                const f32 = new Float32Array(2 * N);
+                for (let c = 0; c < N; c++) { const a2 = re[c] * re[c] + im[c] * im[c]; if (a2 > peak2) peak2 = a2; f32[2 * c] = re[c]; f32[2 * c + 1] = im[c]; }
+                putSlot("mj" + m, f32);
+              }
+              uploadDeltaKappa(L0.fluid, S0.Gs);
+              _mj.dispGain = (sd && Number.isFinite(sd.dispGain) && sd.dispGain > 0) ? +sd.dispGain : (peak2 > 0 ? 1 / Math.sqrt(peak2) : 1.0);
+              _gpu.majoranaDisplayEyeSlots(mjIds, [1, 2, 0], _mj.dispGain);
+              _mj.gpuMode = true; _mj.wroteB = _mj.B;
+              _mjNotifyWrite(true, _mj.B);
+              _mj.last = { B: _mj.B, quad: true, gpu: true, ...L0.read(), u: L0.u, t: L0.t, w: L0.weights() };
+            }
+          }
+        } catch (e) { _mj.err = String(e?.message || e); return; } }
+      const L = _mj.L; if (!L) return; const turns = mj[3], Tb = mj[4];
+      if (_mj.tdhfb) {
+        //   Phase 2: Live medium coupling into Act 28 TDHFB — medium external wells V_ext(x) from P2's st.guide,
+        //   live pairing quench U_p = U_p0 * (1 + (fmQ - tdQ0)), and live medium dispersion Ω(k) when medium genome changes.
+        {
+          const qNow = _qK(), gd = st?.guide, gdOn = !!(gd && !gd.off && gd.shape !== "live");
+          if (gdOn) _gdUpR(h, st);
+          const gdKey = gdOn ? ((_gdKeyR.get(h) || "") + "|" + (+gd.V0 || 0).toFixed(4) + "|" + (gd.seq | 0)) : "off";
+          const dq = (+qNow.fmQ || 0) - (_mj.tdQ0 || 0);
+          const upLive = L.Up0 * Math.max(0.2, 1 + dq);
+          const medKey = clk.mk + "|" + clk.gtk + "|" + (clk.nh || "");
+          const liveKey = gdKey + "#" + upLive.toFixed(6) + "#" + medKey;
+          if (_mj.tdLiveKey !== liveKey) {
+            const prevMed = _mj.tdLiveKey ? _mj.tdLiveKey.split("#")[2] : medKey;
+            const prevGd = _mj.tdLiveKey ? _mj.tdLiveKey.split("#")[0] : "off";
+            _mj.tdLiveKey = liveKey;
+            const patchGpu = { Up: upLive }, patchCpu = { Up: upLive };
+            if (gdKey !== prevGd) {
+              if (gdOn && _gdArrR[h]) {
+                const S0 = L.S, Gs = S0.Gs, Ns = Gs * Gs, stride = Math.max(1, (G / Gs) | 0), invB = 1 / (stride * stride);
+                const vExt = new Float32Array(Ns), V0 = +gd.V0 || 0, gArr = _gdArrR[h];
+                for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) {
+                  let acc = 0;
+                  for (let dy = 0; dy < stride; dy++) for (let dx = 0; dx < stride; dx++) acc += gArr[(y * stride + dy) * G + (x * stride + dx)];
+                  vExt[y * Gs + x] = V0 * (1 - acc * invB);
+                }
+                patchGpu.vExtArr = vExt; patchCpu.Vtrap = vExt;
+              } else {
+                patchGpu.vExtArr = null; patchCpu.Vtrap = null;
+              }
+            }
+            if (medKey !== prevMed) {
+              const dtL = _dtAtKR(clk.cc, Math.max(mj[5], _mj.B), clk.mk) || FDT;
+              const opL = _nhOp(_genOpOf(_genOpR, _opAtAgeR(_clkAR(clk.cc, Math.max(mj[5], _mj.B)), clk.mk), st.fieldTilt, st.pot, clk.gtk), clk.nh, G, _nhMemoR);
+              const lamL = opL.lam, liL = lamL.im, p0L = _modePhase(lamL.re[0], liL ? (+liL[0] || 0) : 0, dtL), El = new Float64Array(N);
+              for (let j = 0; j < N; j++) { const dj = _modePhase(lamL.re[j], liL ? (+liL[j] || 0) : 0, dtL) - p0L; El[j] = -Math.atan2(Math.sin(dj), Math.cos(dj)) / dtL; }
+              const S0 = L.S, Ns = S0.N, xiArr = new Float32Array(2 * Ns), dArr = new Float32Array(2 * Ns);
+              const sgnG = (m) => ((m % G) + G) % G, Eof = (mx, my) => El[sgnG(my) * G + sgnG(mx)];
+              const mF = (mj[2] || 0.8) * G / (2 * Math.PI), m0 = Math.floor(mF), tt = mF - m0;
+              const muL = El[m0] * (1 - tt) + El[m0 + 1] * tt;
+              const vFL = Math.max(1e-6, Math.abs((Eof(m0 + 1, 0) - Eof(m0 - 1, 0)) * (1 - tt) + (Eof(m0 + 2, 0) - Eof(m0, 0)) * tt) * G / (4 * Math.PI));
+              for (let a = 0; a < S0.M; a++) {
+                const qk = S0.kIdx[a], mx = S0.B[a].mx * S0.sMul, my = S0.B[a].my * S0.sMul;
+                xiArr[2 * qk] = Eof(mx, my) - muL; xiArr[2 * qk + 1] = 1.0;
+                dArr[2 * qk] = (Eof(mx + 1, my) - Eof(mx - 1, my)) * G / (4 * Math.PI * vFL);
+                dArr[2 * qk + 1] = (Eof(mx, my + 1) - Eof(mx, my - 1)) * G / (4 * Math.PI * vFL);
+              }
+              patchGpu.xiArr = xiArr; patchGpu.dArr = dArr;
+              patchCpu.xiArr = xiArr; patchCpu.dArr = dArr;
+            }
+            if (_mj.gpuTdhfb && _gpu.tdhfbUpdateParams) _gpu.tdhfbUpdateParams(patchGpu);
+            if (L.updateLiveParams) L.updateLiveParams(patchCpu);
+            if (_mj.last) _mj.last = { ..._mj.last, ...L.read() };
+          }
+        }
+        if (_mj.gpuTdhfb) {
+          let k = 0; const maxK = (kN - _mj.B > 16) ? 6 : 3;
+          while (_mj.B < kN && k < maxK) {
+            const b = _mj.B, tau = (_dtAtKR(clk.cc, b + 1, clk.mk) || 0) * (_tbSub() || 1);
+            if (tau > 0) { const ns = _gpu.tdhfbStep(tau, 0.25); _mj.gpuTauAcc += tau; _mj.gpuStepAcc += ns; }
+            _mj.B = b + 1; k++;
+          }
+          if (_mj.B !== _mj.wroteB) {
+            _mj.wroteB = _mj.B;
+            _gpu.tdhfbDisplayEyeSlots([1, 2, 0], h, L.D0, _mj.dispGain || 1.0);
+            _mjNotifyWrite(true, _mj.B);
+            if (_mj.B - _mj.syncB >= 4) {
+              const dg = _gpu.tdhfbReadDiag();
+              if (dg) L.syncExternal({ ...dg, dTau: _mj.gpuTauAcc, dSteps: _mj.gpuStepAcc });
+              _mj.syncB = _mj.B; _mj.gpuTauAcc = 0; _mj.gpuStepAcc = 0;
+              _mj.last = { B: _mj.B, tdhfb: true, gpu: true, ...L.read() };
+            } else if (_mj.last) {
+              _mj.last = { ..._mj.last, B: _mj.B };
+            }
+          }
+          return;
+        }
+        let k = 0; const maxK = 2;
+        while (_mj.B < kN && k < maxK) { const b = _mj.B, tau = (_dtAtKR(clk.cc, b + 1, clk.mk) || 0) * (_tbSub() || 1); L.step(tau); _mj.B = b + 1; k++; }
+        if (_mj.B !== _mj.wroteB && _gpu?.setEyePsi) {
+          _mj.wroteB = _mj.B; _mj.syncB = _mj.B;
+          const sp = L.spectra(), s0 = 1 / Math.sqrt(L.S.N);
+          const draw = (j, list, listI = null) => { const re = new Float64Array(N), im = new Float64Array(N);
+            for (const [mx, my, ur, ui] of list) { const q2 = ((my % G + G) % G) * G + ((mx % G + G) % G); re[q2] += ur * N * s0; im[q2] += ui * N * s0; }
+            if (listI) for (const [mx, my, ur, ui] of listI) { const q2 = ((my % G + G) % G) * G + ((mx % G + G) % G); re[q2] += -ui * N * s0; im[q2] += ur * N * s0; }
+            mixedRadix2d(re, im, G, true); const f = new Float32Array(2 * N); let mx2 = 0; for (let c = 0; c < N; c++) mx2 = Math.max(mx2, re[c] * re[c] + im[c] * im[c]); const g2 = mx2 > 0 ? 1 / Math.sqrt(mx2) : 1; for (let c = 0; c < N; c++) { f[2 * c] = re[c] * g2; f[2 * c + 1] = im[c] * g2; } putSlot(j, f); };
+          draw(1, sp[0]); draw(2, sp[1]); draw(0, sp[2], sp[3]);
+          { const pf = L.pair(G), g2 = 1 / (L.D0 || 1); for (let c = 0; c < pf.length; c++) pf[c] *= g2; putSlot(h, pf); }
+          _mjNotifyWrite(true, _mj.B);
+          _mj.last = { B: _mj.B, tdhfb: true, gpu: false, ...L.read() };
+        }
+        return;
+      }
+      if (_mj.gpuMode) {
+        //   Level 2 Native GPU path: P2 (shared medium Ω(k), derived g_nl, scale 1×, manifold-projected δκ_M) and mj0..mj{K-1} evolve 100% natively on GPU
+        const K = _mj.K, mjIds = Array.from({ length: K }, (_, m) => "mj" + m);
+        const readBackGpu = (uNow, dTau, doHolonomy) => {
+          const S0 = L.S, Gs = S0.Gs, Ns = S0.N, stride = (G / Gs) | 0, M0 = S0.M, n0 = S0.n, invNs = 1 / Ns;
+          _gpu.selectEyeSlot(h); const rawP2 = _gpu.readEyePsi(); _gpu.selectEyeSlot(null);
+          const Dr = new Float64Array(Ns), Di = new Float64Array(Ns);
+          for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) {
+            const c = y * Gs + x, q2 = (y * stride) * G + (x * stride);
+            Dr[c] = S0.D0 * rawP2[2 * q2]; Di[c] = S0.D0 * rawP2[2 * q2 + 1];
+          }
+          const Vgpu = [];
+          for (let m = 0; m < K; m++) {
+            _gpu.selectEyeSlot("mj" + m); const rawU = _gpu.readEyePsi(); _gpu.selectEyeSlot(null);
+            const re = new Float64Array(Ns), im = new Float64Array(Ns);
+            for (let y = 0; y < Gs; y++) for (let x = 0; x < Gs; x++) {
+              const c = y * Gs + x, q2 = (y * stride) * G + (x * stride);
+              re[c] = rawU[2 * q2]; im[c] = rawU[2 * q2 + 1];
+            }
+            mixedRadix2d(re, im, Gs, false);
+            const gr = new Float64Array(n0), gi = new Float64Array(n0);
+            for (let a = 0; a < M0; a++) {
+              const qk = S0.kIdx[a], ur = re[qk] * invNs, ui = im[qk] * invNs;
+              gr[a] = ur; gi[a] = ui; gr[M0 + a] = ur; gi[M0 + a] = -ui;
+            }
+            Vgpu.push([gr, gi]);
+          }
+          L.syncExternal({ Dr, Di, V: Vgpu, u1: uNow, dTau, doHolonomy });
+          if (L.fluid?.backReact) uploadDeltaKappa(L.fluid, Gs);
+          _mj.syncB = _mj.B; _mj.gpuTauAcc = 0;
+          _mj.last = { B: _mj.B, quad: true, gpu: true, ...L.read(), u: L.u, t: L.t, w: L.weights() };
+        };
+        _mj.flushSync = () => { if (_mj.gpuMode && _mj.B > _mj.syncB) readBackGpu(L.isFree ? L.u : Math.max(0, Math.min(1, (_mj.B - mj[5]) / Tb)), _mj.gpuTauAcc, false); };
+        const mjNoiseSeed = (b0, qs0, half0) => (((mj[5] | 0) * 2654435761) ^ (((b0 + 1) | 0) * 2246822519) ^ (((qs0 << 1) | half0) * 3266489917)) >>> 0;
+        const fl = L.fluid, maxK = (kN - _mj.B > 16) ? 6 : 3;
+        let k = 0;
+        while (_mj.B < kN && k < maxK) {
+          const b = _mj.B, tau = (_dtAtKR(clk.cc, b + 1, clk.mk) || 0) * (_tbSub() || 1);
+          const u0 = Math.max(0, Math.min(1, (b - mj[5]) / Tb)), u1 = Math.max(0, Math.min(1, (b + 1 - mj[5]) / Tb));
+          if (tau > 0) {
+            const ns = Math.max(1, Math.ceil(tau / 0.8)), hStep = tau / ns, dtF = hStep * L.fluidScale;
+            for (let qs = 0; qs < ns; qs++) {
+              const um = u0 + (u1 - u0) * (qs + 0.5) / ns, ue = u0 + (u1 - u0) * (qs + 1) / ns;
+              const pinsM = L.isFree ? L.staticPins : L.coresAt(um), [axM, ayM] = L.fluxAt(um);
+              const pinsE = L.isFree ? L.staticPins : L.coresAt(ue), [axE, ayE] = L.fluxAt(ue);
+              _gpu.cgpeFluidStepEye(h, pinsM, axM, ayM, fl.sPair, fl.cr, fl.ci, fl.V0, fl.inv2w2, 0.5 * dtF, _mj.omTex, _mj.vDisTex, fl.noise, mjNoiseSeed(b, qs, 0), L.S.Gs, fl.gFb, fl.gGap, fl.gNL);
+              for (let m = 0; m < K; m++) _gpu.majoranaBdgStepEye("mj" + m, h, _mj.xiTex, _mj.dTex, L.S.D0, hStep, _mj.vTrapTex);
+              _gpu.cgpeFluidStepEye(h, pinsE, axE, ayE, fl.sPair, fl.cr, fl.ci, fl.V0, fl.inv2w2, 0.5 * dtF, _mj.omTex, _mj.vDisTex, fl.noise, mjNoiseSeed(b, qs, 1), L.S.Gs, fl.gFb, fl.gGap, fl.gNL);
+            }
+          }
+          _mj.B = b + 1; _mj.gpuTauAcc += tau; k++;
+          if (L.isFree) {
+            if (_mj.B - _mj.syncB >= 2) readBackGpu(L.u, _mj.gpuTauAcc, false);
+          } else {
+            const hitHol = L.nHol > 0 && L.holNext <= L.nHol && u1 >= L.holNext / L.nHol - 1e-12;
+            const hitEnd = _mj.B === mj[5] + Tb;
+            if (hitHol || hitEnd) readBackGpu(u1, _mj.gpuTauAcc, hitHol || (hitEnd && L.uFrame < 0.999));
+          }
+        }
+        if (_mj.B !== _mj.wroteB) {
+          _mj.wroteB = _mj.B;
+          _gpu.majoranaDisplayEyeSlots(mjIds, [1, 2, 0], _mj.dispGain || 1.0);
+          _mjNotifyWrite(true, _mj.B);
+          if (!L.isFree && _mj.B - _mj.syncB >= 8) readBackGpu(Math.max(0, Math.min(1, (_mj.B - mj[5]) / Tb)), _mj.gpuTauAcc, false);
+          if (L.isFree && _mj.last) _mj.last = { ..._mj.last, B: _mj.B };
+        }
+        return;
+      }
+      const phiOf = (b) => { if (!turns) return 0; const u = Math.max(0, Math.min(1, (b - mj[5]) / Tb)); return 2 * Math.PI * turns * (u - Math.sin(2 * Math.PI * u) / (2 * Math.PI)); };
+      let k = 0; const maxK = (kN - _mj.B > 16) ? (quad ? 4 : 8) : (quad ? 2 : 4); while (_mj.B < kN && k < maxK) { const b = _mj.B, tau = (_dtAtKR(clk.cc, b + 1, clk.mk) || 0) * (_tbSub() || 1);
+        if (quad) L.step(Math.max(0, Math.min(1, (b + 1 - mj[5]) / Tb)), tau); else L.step(phiOf(b + 1), tau); _mj.B = b + 1; k++; }
+      if (_mj.B !== _mj.wroteB && _gpu?.setEyePsi) { _mj.wroteB = _mj.B; _mj.syncB = _mj.B; const sp = L.spectra(), s0 = 1 / Math.sqrt(L.S.N);
+        const draw = (j, list, listI = null) => { const re = new Float64Array(N), im = new Float64Array(N);
+          for (const [mx, my, ur, ui] of list) { const q2 = ((my % G + G) % G) * G + ((mx % G + G) % G); re[q2] += ur * N * s0; im[q2] += ui * N * s0; }
+          if (listI) for (const [mx, my, ur, ui] of listI) { const q2 = ((my % G + G) % G) * G + ((mx % G + G) % G); re[q2] += -ui * N * s0; im[q2] += ur * N * s0; }   /* (+i·γ₄: Dirac partner c₃₄ = γ₃ + iγ₄ on W) */
+          mixedRadix2d(re, im, G, true); const f = new Float32Array(2 * N); let mx2 = 0; for (let c = 0; c < N; c++) mx2 = Math.max(mx2, re[c] * re[c] + im[c] * im[c]); const g2 = mx2 > 0 ? 1 / Math.sqrt(mx2) : 1; for (let c = 0; c < N; c++) { f[2 * c] = re[c] * g2; f[2 * c + 1] = im[c] * g2; } putSlot(j, f); };
+        draw(1, sp[0]); draw(2, sp[1]); if (quad) draw(0, sp.length >= 4 ? sp[2] : sp[0], sp.length >= 4 ? sp[3] : sp[1]);
+        { const pf = L.pair(G), g2 = 1 / (L.D0 || 1); for (let c = 0; c < pf.length; c++) pf[c] *= g2; putSlot(h, pf); }
+        _mjNotifyWrite(quad, _mj.B);
+        _mj.last = quad ? { B: _mj.B, quad: true, gpu: false, ...L.read(), u: L.u, t: L.t, w: L.weights() } : { B: _mj.B, ...L.read(), phi: L.phi, t: L.t, w: L.weights() }; } };
+    const _mjLine = () => { const st = world.getNodeState("slot_" + _BEC.slot), mj = st?.pot?.mj;
+      if (!mj) {
+        const reg = world.getNodeState("register"), pe = _cgEdges(reg).filter((e) => +e.op?.pip > 0);
+        if (!pe.length) {
+          const s0 = world.getNodeState("slot_0"), hb0 = Array.isArray(s0?.pot?.hbeam) && s0.pot.hbeam.length === 11 ? s0.pot.hbeam : null;
+          const ph0 = hb0 ? (hb0[9] | 0) : -1, dirF = _cgDir(reg).filter((d) => Math.abs(+d.op?.frft || 0) > 1e-4);
+          if (hb0 && ph0 >= 2 && ph0 <= 4 && dirF.length) {
+            const fs = _frftStat.last, f = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d) : "—"), fmtS = (v) => (Number.isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(2)}` : "—");
+            if (ph0 === 2) {
+              const aF = fs ? fs.aFwd : +dirF[0].op.frft, aI = fs ? fs.aInv : +(dirF[1]?.op?.frft ?? -aF);
+              return `⚛F ㊳ FRACTIONAL FOURIER HOLOGRAPHY — Wigner Chirp Filter [W ⇀ V (F^{${fmtS(aF)}} + pot.ob notch) ⇀ P1 (F^{${fmtS(aI)}}) · native Hermite–Gauss F^a]\n` +
+                (fs?.kind === "chirp"
+                  ? `signal purity: raw W ${(100 * fs.fRaw).toFixed(1)}% → cleaned P1 ${(100 * fs.fClean).toFixed(1)}% · chirp rejection ${f(fs.rejDb, 1)} dB · notch in V ${(100 * fs.notchFrac).toFixed(1)}% · beat ${fs.B}\n`
+                  : `warming up fractional optical pipeline (W ⇀ V ⇀ P1)…\n`) +
+                `▸ WIGNER PHASE-SPACE ROTATION: diagonal chirp in W collapses to a compact point in V (F^{+0.5}), stripped by pot.ob, inverted cleanly to P1 · ${_metaStat.hbeam | 0} beam`;
+            }
+            if (ph0 === 3) {
+              const aA = fs?.kind === "mux" ? fs.aA : Math.abs(+dirF[0].op.frft || 0.20), aB = fs?.kind === "mux" ? fs.aB : Math.abs(+(dirF[1]?.op?.frft) || 0.90);
+              return `⚛F ㊳ FRACTIONAL FOURIER HOLOGRAPHY — Fractional-Order Optical Bus [W = F^{+${aA.toFixed(2)}}[A] + F^{+${aB.toFixed(2)}}[B] ⇀ V, P1 → op.xk Kerr P2${NS >= 5 ? ", P3" : ""}]\n` +
+                (fs?.kind === "mux"
+                  ? `channel isolation: V (a=−${aA.toFixed(2)}) ${f(fs.isoA, 1)} dB · P1 (a=−${aB.toFixed(2)}) ${f(fs.isoB, 1)} dB · Kerr dimple P2 ${fs.dimA != null ? `${(100 * fs.dimA).toFixed(1)}%` : "—"}${fs.hasP3 ? ` · P3 ${(100 * fs.dimB).toFixed(1)}%` : ""} · beat ${fs.B}\n`
+                  : `warming up dual-order fractional demultiplexer (W ⇀ V, P1 → P2${NS >= 5 ? ", P3" : ""})…\n`) +
+                `▸ FRACTIONAL-ORDER MULTIPLEXING: one slot W carries two orthogonal fractional orders; sheaf arrows demux without crosstalk · ${_metaStat.xk | 0} xk / ${_metaStat.hbeam | 0} beam`;
+            }
+            const a1 = fs?.kind === "d2nn" ? fs.a1 : +dirF[0].op.frft, a2 = fs?.kind === "d2nn" ? fs.a2 : +(dirF[1]?.op?.frft ?? a1), sumA = fs?.kind === "d2nn" ? fs.sumA : (a1 + a2);
+            return `⚛F ㊳ FRACTIONAL FOURIER HOLOGRAPHY — Cascaded Fractional D²NN [W ⇀ V (F^{${fmtS(a1)}}) ⇄ living 2v P2 (op.xk) ⇀ P1 (F^{${fmtS(a2)}}) · Σa = ${sumA.toFixed(2)}]\n` +
+              (fs?.kind === "d2nn"
+                ? `diffraction output P1: Center Port ${(100 * fs.ctrFrac).toFixed(1)}% · Side Ports ${(100 * fs.sideFrac).toFixed(1)}% (L/R asym ${fmtS(100 * fs.lrAsym)}%) · living P2 ${fs.nV}v (+${fs.nVp} −${fs.nVm}) · beat ${fs.B}\n`
+                : `warming up cascaded fractional diffractive network (W ⇀ V ⇄ P2 ⇀ P1)…\n`) +
+              `▸ SELF-ADAPTIVE PHASE SCREEN: broad beam W focuses via F^½ onto living rotating superfluid P2 (op.xk κ=10), steering diffracted ports in P1 · ${_metaStat.xk | 0} xk / ${_metaStat.hbeam | 0} beam`;
+          }
+          return null;
+        }
+        const ln = (pe[0].op.pip | 0) - 1, sl = world.getNodeState("slot_" + ln), gd = sl?.guide, kN = reg?.kstep | 0;
+        const selfPe = pe.filter((e) => e.a === e.b && !+e.op?.pfb);
+        const bowl = gd && !gd.off ? `${gd.shape === "kern" && gd.ord === 0 ? "kern(nat)" : (gd.shape || "well")} R ${(+gd.R || 0).toFixed(0)} V_bowl ${(+gd.V0 || 0).toFixed(2)}` : "free torus";
+        const disE = (sl?.fieldTilt && sl?.pot?.shape === "genome" && +sl?.pot?.V > 0) ? (+sl.pot.V / FDT) : 0;
+        const disStr = disE > 0 ? ` · disorder genome E=${disE.toFixed(2)}` : "";
+        if (selfPe.length >= 2) {
+          const pins = Array.isArray(sl?.pot?.pins) && sl.pot.pins.length === 7 ? sl.pot.pins : null;
+          const hsteer = Array.isArray(sl?.pot?.hsteer) && (sl.pot.hsteer.length === 9 || sl.pot.hsteer.length === 10) ? sl.pot.hsteer : null;
+          const posc = !!selfPe[0].op?.posc;
+          const pcr = Array.isArray(selfPe[0].op?.pcr) && selfPe[0].op.pcr.length >= 2 ? selfPe[0].op.pcr : null;
+          const pcu = selfPe[0].op.pcu | 0, cooling = pcu > 0 && kN < pcu, g = _pipGate.last;
+          const mNames = selfPe.slice().sort((a, b) => a.a - b.a).map((e) => SLOTS[e.a]).join(", "), f = (x, d = 3) => (Number.isFinite(x) ? x.toFixed(d) : "—");
+          const hrStr = g?.hRms != null ? (_pipGate.hRms0 != null ? ` · ε_rms ${f(_pipGate.hRms0, 3)}→${f(g.hRms, 3)} μ` : ` · ε_rms ${f(g.hRms, 3)} μ`) : "";
+          const coreStr = g ? `core ${(100 * g.coreMean).toFixed(1)}% (min ${(100 * (g.minCore ?? g.coreMean)).toFixed(1)}%)` : "";
+          if (pins && (pins[0] | 0) >= 6) {
+            const fIdx = Math.max(0, Math.min(6, (pins[0] | 0) - 6));
+            const fName = ["I + top probe (|0⟩_L)", "S + top probe (|0⟩_L inv)", "X + top probe (|1⟩_L flip)", "√X + top probe (mean-field 0)", "√X + diag probe (TL–BR · X/Y)", "√X + Born top (seeded collapse)", "Ramsey Y = √X†·Z·√X + top (|1⟩_L)"][fIdx];
+            const expStr = ["+1", "+1", "−1", "0", "±1", "±1", "−1"][fIdx];
+            const prog = Math.max(0, Math.min(1, (kN - pins[4]) / Math.max(1, pins[5])));
+            const phaseStr = cooling ? `H_BdG² cooling (${Math.max(0, pcu - kN)}b left)` : (kN < pins[4] ? `unitary settle (${pins[4] - kN}b to probe)` : (prog < 1 ? `${fName} ${(100 * prog).toFixed(0)}%` : `${fName} COMPLETE`));
+            const fbNow = pe.filter((e) => +e.op?.pfb && e.a !== e.b);
+            const covTag = fbNow.map((e) => `${SLOTS[e.a]}–${SLOTS[e.b]}:${+e.op.pfb > 0 ? "+" : ""}${(+e.op.pfb).toFixed(0)}`).join(", ");
+            const fs = g?.fuse, fh = _pipGate.fuseHold, pfo = _pipGate.preFuseO;
+            const dTag = fs?.isDiag ? "d_diag" : "d_top";
+            const fmtR = (r) => (r != null && Number.isFinite(r) ? `${r >= 0 ? "+" : ""}${r.toFixed(2)}` : "—");
+            const pfoStr = pfo ? ` · pre-fuse O: ${pfo.gate} (fid ${f(pfo.fid, 3)}, P_01 ${fmtR(pfo.p01)}, diag [${fmtR(pfo.d0)}, ${fmtR(pfo.d1)}, ${fmtR(pfo.d2)}, ${fmtR(pfo.d3)}])` : "";
+            const liveStr = fs
+              ? `live ${dTag} ${f(fs.dProbe, 1)} · |Δ|_br ${f(fs.bridgeD, 3)} · ‖J_cov‖ ${f(fs.cov.jNorm, 4)} · E_cov ${f(fs.cov.eCov, 4)}${fs.baseOk ? ` · ratio/I ${fmtR(fs.liveRatio)}` : ""}`
+              : `awaiting post-cool reference @ b${pcu} …`;
+            const holdStr = fh
+              ? ` · hold b${fh.b0}–${fh.b1} (n=${fh.n}, d ${f(fh.sumD / fh.n, 1)}, lag ${f(fh.sumLag / fh.n, 2)}, |Δ|_br ${f(fh.sumBr / fh.n, 3)}): ‖J_cov‖ ${f(fh.sumJ / fh.n, 4)} E_cov ${f(fh.sumE / fh.n, 4)} · ratio/I ${fs?.baseOk ? `${fmtR(fs.holdRatio)} (exp ${expStr})` : `(run 0 turns=I first; exp ${expStr})`}`
+              : (fs && !fs.baseOk && fIdx > 0 ? ` · baseline: run 0 turns (I) first (exp ${expStr})` : "");
+            return `⚛F ㉝ MAJORANA BRIDGE PROBE — ${fName} [living slots · cov ${covTag || "none"} · P2 back-action · 0 static matrices] · ${selfPe.length} Majoranas (${mNames}) → ${SLOTS[ln]}\n` +
+              `${phaseStr} · ${g ? `${g.nV}v (+${g.nVp} −${g.nVm}) · ${coreStr}${hrStr} · lag ${f(g.lag, 2)} · Δφ_Δ ${f(g.phiD, 2)} rad` : `warming up…`} · medium ${bowl}${disStr} · ${_metaStat.pipFb | 0} ba steps\n` +
+              `${liveStr}${holdStr}${pfoStr}`;
+          }
+          if (pins) {
+            const gName = ["static", "S", "X", "X·S", "√X", "H"][pins[0] | 0] || "braid";
+            const prog = Math.max(0, Math.min(1, (kN - pins[4]) / Math.max(1, pins[5])));
+            const settleB = (pins[0] | 0) > 0 ? 8 : 0, endSettle = pins[4] + pins[5] + settleB;
+            const inProj = pcr && kN >= (pcr[0] | 0) && kN < (pcr[1] | 0);
+            const pcrB = pcr ? ((pcr[1] | 0) - (pcr[0] | 0)) : 4;
+            const phaseStr = cooling ? `H_BdG² cooling (${Math.max(0, pcu - kN)}b left)` : (kN < pins[4] ? `unitary settle (${pins[4] - kN}b to braid)` : (prog < 1 ? `unitary ${gName} braid ${(100 * prog).toFixed(0)}%` : (kN < endSettle ? `unitary settle (${endSettle - kN}b)` : (inProj ? `readout projection (${(pcr[1] | 0) - kN}b left)` : `${gName} braid COMPLETE`))));
+            const fg = _pipGate.finalGate, pg = _pipGate.projGate, qg = g?.qGate;
+            const projStr = pg ? ` · proj(+${pcrB}b) ${pg.ok ? "CERT" : "UNCERT"}: kept ${f(pg.kept, 3)} unit ${f(pg.unitarity, 3)} det ${f(pg.det, 3)} δ̂ ${f(pg.dHat, 2)} (u_δ̂ ${f(pg.unitHat, 3)}) ε_rms ${f(pg.hRms, 3)} μ` : "";
+            const gateLine = fg
+              ? `${fg.ok ? `CERTIFIED GATE @ b${fg.B}` : `UNCERTIFIED @ b${fg.B} (${fg.reason || "failed"})`}: ${fg.gate} (fid ${f(fg.fid, 4)}, θ ${f(fg.angle / Math.PI, 3)}π about [${f(fg.axis[0], 2)}, ${f(fg.axis[1], 2)}, ${f(fg.axis[2], 2)}]) · kept ${f(fg.kept, 3)} · unit ${f(fg.unitarity, 3)} · det ${f(fg.det, 3)} · δ̂ ${f(fg.dHat, 2)} (u_δ̂ ${f(fg.unitHat, 3)}) · ${fg.nV}v · lag ${f(fg.lag, 2)}${projStr}`
+              : (qg ? `live O: nearest ${qg.gate} (fid ${f(qg.fidelity, 3)}, θ ${f(qg.angle / Math.PI, 3)}π) · kept ${f(g.kept, 3)} · unit ${f(qg.unitarity, 3)} · det ${f(qg.detR, 3)} · δ̂ ${f(g.dHat, 2)} · lag ${f(g.lag, 2)}` : `awaiting post-cool reference @ b${pcu} …`);
+            const isNat = gd?.shape === "kern" && gd?.ord === 0;
+            return `⚛F ${isNat ? "㊱ NATIVE IFS MAJORANA QUBIT" : "㉛ NATIVE MAJORANA QUBIT"} — ${gName} [living slots · ${isNat ? "IFS-native kern bowl · " : ""}4+ co-rot tweezers · 0 antivortices · 0 static matrices] · ${selfPe.length} Majoranas (${mNames}) → ${SLOTS[ln]}\n` +
+              `${phaseStr} · ${g ? `${g.nV}v (+${g.nVp} −${g.nVm}) · ${coreStr}${hrStr} · Δφ_Δ ${f(g.phiD, 2)} rad` : `warming up…`} · medium ${bowl}${disStr}${selfPe.length < 4 ? " · ⚠ launch with ?slots=5 for full 4-core qubit" : ""}\n` +
+              `${gateLine}`;
+          }
+          if (hsteer) {
+            const hMode = Math.max(0, Math.min(7, hsteer[0] | 0)), isSlm = !!+hsteer[8], kNA = +hsteer[7] || 1.25;
+            const isFracSlm = hsteer.length >= 10 && +hsteer[9] > 0 && +hsteer[9] < 0.999, frftA = isFracSlm ? +hsteer[9] : 1;
+            const hName = ["static 2-focus", "Complex S = B₁₂", "Phase-Only SLM S = B₁₂", "Complex Z = B₁₂²", "Complex 4v X = B₂₃²", "Phase-Only SLM 4v X = B₂₃²", "Optical Back-Action 2v S", "Optical Back-Action 4v X"][hMode];
+            let hBeamSlot = -1, hBeamPh = 0;
+            for (let j = 0; j < NS; j++) {
+              const hb = world.getNodeState("slot_" + j)?.pot?.hbeam;
+              if (Array.isArray(hb) && (hb.length === 10 || hb.length === 11)) { hBeamSlot = j; hBeamPh = hb[9] | 0; break; }
+            }
+            const drv = g?.drv, isBus = drv?.kind === "holoFan" || drv?.kind === "holoAB" || drv?.kind === "holoRabi" || hBeamPh === 1;
+            const prog = Math.max(0, Math.min(1, (kN - hsteer[4]) / Math.max(1, hsteer[5])));
+            const settleB = hMode > 0 ? 8 : 0, endSettle = hsteer[4] + hsteer[5] + settleB;
+            const inProj = pcr && kN >= (pcr[0] | 0) && kN < (pcr[1] | 0), pcrB = pcr ? ((pcr[1] | 0) - (pcr[0] | 0)) : 4;
+            const phaseStr = cooling ? `H_BdG² cooling (${Math.max(0, pcu - kN)}b left)` : (kN < hsteer[4] ? `unitary settle (${hsteer[4] - kN}b to holo)` : (prog < 1 ? `holographic ${hName} ${(100 * prog).toFixed(0)}%` : (kN < endSettle ? `unitary settle (${endSettle - kN}b)` : (inProj ? `readout projection (${(pcr[1] | 0) - kN}b left)` : `${hName} COMPLETE`))));
+            const fg = _pipGate.finalGate, pg = _pipGate.projGate, qg = g?.qGate;
+            const projStr = pg ? ` · proj(+${pcrB}b) ${pg.ok ? "CERT" : "UNCERT"}: kept ${f(pg.kept, 3)} unit ${f(pg.unitarity, 3)} det ${f(pg.det, 3)} δ̂ ${f(pg.dHat, 2)} (u_δ̂ ${f(pg.unitHat, 3)}) ε_rms ${f(pg.hRms, 3)} μ` : "";
+            const gateLine = fg
+              ? `${fg.ok ? `CERTIFIED GATE @ b${fg.B}` : `UNCERTIFIED @ b${fg.B} (${fg.reason || "failed"})`}: ${fg.gate} (fid ${f(fg.fid, 4)}, θ ${f(fg.angle / Math.PI, 3)}π) · kept ${f(fg.kept, 3)} · unit ${f(fg.unitarity, 3)} · det ${f(fg.det, 3)} · δ̂ ${f(fg.dHat, 2)} (u_δ̂ ${f(fg.unitHat, 3)}) · ${fg.nV}v · lag ${f(fg.lag, 2)}${projStr}`
+              : (qg ? (selfPe.length === 2 ? `live O₁₂ [[${f(g.O[0][0])}, ${f(g.O[0][1])}], [${f(g.O[1][0])}, ${f(g.O[1][1])}]] · θ_ex ${f(g.ang2 / Math.PI, 3)}π · kept ${f(g.kept, 3)} · unit ${f(qg.unitarity, 3)} · δ̂ ${f(g.dHat, 2)} · lag ${f(g.lag, 2)}` : `live O: nearest ${qg.gate} (fid ${f(qg.fidelity, 3)}, θ ${f(qg.angle / Math.PI, 3)}π) · kept ${f(g.kept, 3)} · unit ${f(qg.unitarity, 3)} · δ̂ ${f(g.dHat, 2)} · lag ${f(g.lag, 2)}`) : `awaiting post-cool reference @ b${pcu} …`);
+            const fmtS = (v) => (Number.isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(2)}` : "—");
+            let drvLine = "";
+            if (drv?.kind === "fracSlm") {
+              drvLine = `\n  ▸ FRACTIONAL-PLANE SLM (F^{${drv.frftA.toFixed(2)}} · 0 WGS · beam ${SLOTS[drv.beamSlot]}): peak ghost ${(100 * drv.ghostRatio).toFixed(2)}% · primary energy ${(100 * drv.primFrac).toFixed(1)}% · peak |E|² ${f(drv.peakI, 2)}`;
+            } else if (drv?.kind === "holoBA") {
+              drvLine = `\n  ▸ OPTICAL BACK-ACTION (${SLOTS[ln]} ⇄ ${SLOTS[drv.beamSlot]} cavity α=0.08 via op.xk): Δφ_core ${fmtS(drv.dPhiCore)} rad · peak |E|² ${f(drv.peakI, 2)} · ${_metaStat.xk | 0} xk steps`;
+            } else if (drv?.kind === "holoFan") {
+              drvLine = `\n  ▸ PARALLEL FAN-OUT (${SLOTS[drv.beamSlot]} → ${SLOTS[drv.slot]} BEC via op.xk): dimple ${(100 * drv.dimple).toFixed(1)}% · |c_${drv.mFold}|/N ${(100 * drv.cm).toFixed(2)}% · ⟨L_z⟩ ${fmtS(drv.lz)} ħ · ${drv.nV}v · ${_metaStat.xk | 0} xk steps`;
+            } else if (drv?.kind === "holoAB") {
+              drvLine = `\n  ▸ DISORDER A/B TWIN (${SLOTS[ln]} disordered vs ${SLOTS[drv.slot]} clean · beam ${SLOTS[drv.beamSlot]}): lag ${f(g.lag, 2)} vs ${f(drv.twinLag, 2)} · az-rough ${(100 * drv.roughP2).toFixed(2)}% vs ${(100 * drv.roughTwin).toFixed(2)}% · Δρ_AB ${(100 * drv.dRhoAB).toFixed(2)}% · twin ${drv.twinNV}v`;
+            } else if (drv?.kind === "holoRabi") {
+              drvLine = `\n  ▸ PHASE-MULTIPLEXED BUS (${SLOTS[drv.beamSlot]}[0,π] → ${SLOTS[drv.gSlot]}|g⟩, ${SLOTS[drv.eSlot]}|e⟩ via op.rb): P_e ${(100 * drv.pE).toFixed(1)}% (peak ${(100 * drv.peakPe).toFixed(1)}%) · coh_Im ${fmtS(drv.cohIm)} · ${_metaStat.rb | 0} rb steps`;
+            } else if (hBeamPh === 1 && NS < 6) {
+              drvLine = `\n  ▸ PHASE-MULTIPLEXED BUS (${SLOTS[hBeamSlot]} carries [0,π] focus phases — launch with ?slots=6+ for live |g⟩,|e⟩ Rabi receiver)`;
+            }
+            const beamTag = hBeamSlot >= 0 ? ` · beam ${SLOTS[hBeamSlot]} (space x / space k)` : "";
+            const title = isFracSlm
+              ? `⚛F ㊳ FRACTIONAL FOURIER HOLOGRAPHY — F^{${frftA.toFixed(2)}} ${hName}`
+              : (isBus ? `⚛F ㊲ HOLOGRAPHIC OPTICAL BUS — ${hName}` : `⚛F ㉟ HOLOGRAPHIC VORTEX STEERING — ${hName}`);
+            const slmTag = isFracSlm
+              ? `Fractional F^{${frftA.toFixed(2)}} Phase-Only SLM · 0 WGS · r_slm ${Math.round(20 * G / 128)}`
+              : `${isSlm ? (hMode === 5 ? "Phase-Only WGS-SLM" : "Phase-Only SLM") : "Complex Fourier"} · k_NA ${kNA.toFixed(2)}`;
+            return `${title} [${slmTag}${beamTag} · 0 Gaussian tweezers] · ${selfPe.length} Majoranas (${mNames}) → ${SLOTS[ln]}\n` +
+              `${phaseStr} · ${g ? `${g.nV}v (+${g.nVp} −${g.nVm}) · ${coreStr}${hrStr} · Δφ_Δ ${f(g.phiD, 2)} rad` : `warming up…`} · medium ${bowl}${disStr} · ${_metaStat.hsteer | 0} holo / ${_metaStat.hbeam | 0} beam\n` +
+              `${gateLine}${drvLine}`;
+          }
+          const isClosed = !sl?.pot?.rot && !(reg?.bath?.gd > 0);
+          const sP2Live = +((reg?.tempos || TEMPO0)[ln]) || 1, sMLive = +((reg?.tempos || TEMPO0)[selfPe[0].a]) || 1;
+          const lkP2Live = sl?.linkRate === 0 ? 0 : (+sl?.linkRate > 0 ? +sl.linkRate : 1);
+          const clkTag = reg?.homog === false ? ` · dilated P2 ${sP2Live.toFixed(2)}× / M ${sMLive.toFixed(2)}×` : (Math.abs(lkP2Live - 1) > 1e-3 ? ` · homog 1.0× · P2 ⧗k ${lkP2Live.toFixed(2)}` : "");
+          const bathTag = (isClosed ? "closed γd=0 free Magnus" : `co-rot bath γd=${f(reg?.bath?.gd || 0.08, 2)}`) + clkTag;
+          const poscMode = selfPe[0].op?.posc | 0;
+          const phaseStr = cooling ? `H_BdG² cooling (${Math.max(0, pcu - kN)}b left)` : (poscMode ? `autonomous self-clocked ${selfPe.length >= 4 ? "C₄" : "C₂"} (${bathTag})` : `100% unitary exchange (${bathTag})`);
+          const lg = _pipGate.lastGate, qg = g?.qGate;
+          if (poscMode && selfPe.length >= 2) {
+            const osc = g?.osc, fmtS = (v) => (Number.isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(2)}` : "—"), is4v = selfPe.length >= 4;
+            const modeLabel = ["", "C₄ CLOSED", "C₄ WARM", "C₄ HOMOG LINKRATE", "C₄ PARITY PULSE", "4π RABI CLOCK DRIVER", "FLOQUET BEC STIRRER"][poscMode] || "C₄";
+            const turnDen = is4v ? (Math.PI / 2) : Math.PI, turnSym = is4v ? "×(π/2)" : "π";
+            const ticks = _pipGate.oscTicks.slice(-5).map((tk) => is4v
+              ? `k${tk.k}(Z${fmtS(tk.z)},X${fmtS(tk.x)}${tk.k % 4 === 0 ? `,tr/4=${fmtS(tk.spinor)}` : ""})`
+              : `k${tk.k}(tr/2=${fmtS(tk.spinor)})`).join(" ");
+            const inTransit = osc && g.kept < 0.05 && g.coreMean > 0.6;
+            let oscLine = osc
+              ? (inTransit
+                ? `in transit → tick k${(_pipGate.halfTurns | 0) + 1} (cores ${f(100 * g.coreMean, 1)}% locked · O samples at integer k·${is4v ? "π/2" : "π"})${ticks ? ` · ticks: ${ticks}` : ""}`
+                : (is4v
+                  ? `live ⟨Z⟩ ${fmtS(osc.z)} · ⟨X⟩ ${fmtS(osc.x)} · ⟨Y⟩ ${fmtS(osc.y)} · spinor tr(O)/4 ${fmtS(osc.spinor)} · kept ${f(g.kept, 3)} · unit ${f(qg?.unitarity, 3)}${ticks ? ` · ticks: ${ticks}` : ""}`
+                  : `live spinor tr(O)/2 ${fmtS(osc.spinor)} · θ_ex ${f(g.ang2 / Math.PI, 3)}π · kept ${f(g.kept, 3)} · unit ${f(qg?.unitarity, 3)}${ticks ? ` · ticks: ${ticks}` : ""}`))
+              : `awaiting post-cool reference @ b${pcu} …`;
+            if (poscMode === 4 && g?.fuse?.cov) {
+              oscLine += `\n  ▸ PARITY PULSE (pfb → ${SLOTS[ln]}): ‖J_cov‖ ${f(g.fuse.cov.jNorm, 4)} · E_cov ${fmtS(g.fuse.cov.eCov)} · ${_metaStat.pipFb | 0} ba steps`;
+            } else if (poscMode === 5 && g?.drv?.kind === "rabi") {
+              oscLine += `\n  ▸ 4π RABI CLOCK (${SLOTS[selfPe[0].a]} lens → ${SLOTS[g.drv.gSlot]}|g⟩, ${SLOTS[g.drv.eSlot]}|e⟩): P_e ${(100 * g.drv.pE).toFixed(1)}% · coh_Im ${fmtS(g.drv.cohIm)} · ${_metaStat.rb | 0} rb steps`;
+            } else if (poscMode === 6 && g?.drv?.kind === "floq") {
+              oscLine += `\n  ▸ FLOQUET STIRRER (${SLOTS[ln]} → ${SLOTS[g.drv.slot]} BEC via op.xk): |c_${g.drv.mFold}|/N ${(100 * g.drv.cm).toFixed(2)}% · ⟨L_z⟩ ${fmtS(g.drv.lz)} ħ · ${g.drv.nV}v · ${_metaStat.xk | 0} xk steps`;
+            }
+            return `⚛F ㉞ AUTONOMOUS TOPOLOGICAL OSCILLATOR — ${modeLabel} [living slots · 0 pins · 0 external drives · self-clocked] · ${selfPe.length} Majoranas (${mNames}) → ${SLOTS[ln]}\n` +
+              `${phaseStr} · ${g ? `${g.nV}v (+${g.nVp} −${g.nVm}) · Δθ ${f(g.dTheta / turnDen, 2)}${turnSym} · ${coreStr}${hrStr} · Δφ_Δ ${f(g.phiD, 2)} rad` : `warming up…`} · medium ${bowl}${disStr} · ${_metaStat.pip | 0} steps\n` +
+              `${oscLine}`;
+          }
+          if (selfPe.length >= 4) {
+            const gateLine = qg
+              ? `live O₄: nearest ${qg.gate} (fid ${f(qg.fidelity, 3)}, θ ${f(qg.angle / Math.PI, 3)}π) · kept ${f(g.kept, 3)} · unit ${f(qg.unitarity, 3)} · det ${f(qg.detR, 3)} · δ̂ ${f(g.dHat, 2)}${lg ? ` · last ${lg.nPi}×(π/2) ${lg.ok ? "CERTIFIED" : `UNCERTIFIED (${lg.reason})`}: ${lg.gate} (fid ${f(lg.fid, 3)}, kept ${f(lg.kept, 3)}, unit ${f(lg.unitarity, 3)}, det ${f(lg.det, 3)})` : ""}`
+              : `awaiting post-cool reference @ b${pcu} …`;
+            return `⚛F ㉜ NATIVE +4 MAGNUS BOWL — C₄ [living slots · 0 pins · 0 antivortices · 0 static matrices] · ${selfPe.length} Majoranas (${mNames}) → ${SLOTS[ln]}\n` +
+              `${phaseStr} · ${g ? `${g.nV}v (+${g.nVp} −${g.nVm}) · Δθ₄ ${f(g.dTheta / (Math.PI / 2), 2)}×(π/2) · ${coreStr}${hrStr} · Δφ_Δ ${f(g.phiD, 2)} rad · orth₀ ${f(_pipGate.orth0, 3)}` : `warming up…`} · medium ${bowl}${disStr} · ${_metaStat.pip | 0} steps\n` +
+              `${gateLine}`;
+          }
+          const gateLine = qg
+            ? `live O₁₂ [[${f(g.O[0][0])}, ${f(g.O[0][1])}], [${f(g.O[1][0])}, ${f(g.O[1][1])}]] · kept ${f(g.kept, 3)} · unit ${f(qg.unitarity, 3)} · det ${f(qg.detR, 3)} · θ_ex ${f(g.ang2 / Math.PI, 3)}π${lg ? ` · last ${lg.nPi}π ${lg.ok ? "CERTIFIED" : `UNCERTIFIED (${lg.reason})`}: ${lg.gate} (fid ${f(lg.fid, 3)}, kept ${f(lg.kept, 3)}, unit ${f(lg.unitarity, 3)})` : ""}`
+            : `awaiting post-cool reference @ b${pcu} …`;
+          return `⚛F ㉚ NATIVE MAJORANA EXCHANGE — B₁₂ [living slots · 0 pins · 0 antivortices · 0 static matrices] · 2 Majoranas (${mNames}) → ${SLOTS[ln]}\n` +
+            `${phaseStr} · ${g ? `${g.nV}v (+${g.nVp}) · Δθ₁₂ ${f(g.dTheta / Math.PI, 2)}π · ${coreStr}${hrStr} · orth₀ ${f(_pipGate.orth0, 3)}` : `warming up…`} · medium ${bowl}${disStr} · ${_metaStat.pip | 0} steps\n` +
+            `${gateLine}`;
+        }
+        const pairs = pe.map((e) => `${SLOTS[e.a]}⇄${SLOTS[e.b]}`).join(" · ");
+        return `⚛F ㉙ MAJORANA SHEAF [living slots · op.pip chiral Andreev · 0 static matrices · 0 stopped slots] · ${pe.length} spinor${pe.length > 1 ? "s" : ""} (${pairs}) → lens ${SLOTS[ln]}\n` +
+          `Δ₀ ${(+pe[0].k || 0).toFixed(2)} μ · k_F ${(+pe[0].op.pkf || 0.8).toFixed(2)} · back-action ${(+pe[0].op.pba || 0).toFixed(2)} · medium ${bowl}${disStr} · ${_metaStat.pip | 0} sheaf steps\n` +
+          `live medium controls: bowl R/V₀ · Δ₀ · U · stirrers · emitters · baths · ${NS < 5 ? "launch with ?SLOTS=5 for 2nd spinor (W⇄P3)" : `full ${NS}-slot sheaf active`}`;
+      }
+      if (_mj.err) return "⚛F ⑳–㉘: " + _mj.err; const L = _mj.L, r = _mj.last; if (!L || !r) return "⚛F ⑳–㉘: solving the BdG at beat " + mj[5] + " …";
+      const kN = world.getNodeState("register")?.kstep | 0, lag = kN - r.B > 4 ? ` (sync → ${kN})` : "";
+      const f = (x, d = 3) => (Math.abs(x) < 1e-3 && x !== 0 ? x.toExponential(2) : x.toFixed(d));
+      if (r.tdhfb) {
+        const qRel = (r.Up0 > 0) ? (r.Up / r.Up0 - 1) : 0;
+        const liveMods = (r.hasVext ? " · +V_guide" : "") + (Math.abs(qRel) > 1e-3 ? ` · quench ${qRel >= 0 ? "+" : ""}${(100 * qRel).toFixed(0)}%` : "");
+        return `⚛F ㉘ MAJORANA FULL-SEA TDHFB [${r.gpu ? "GPU native" : "CPU f64"} · Δ = U_p·κ from fermions · 0 cGPE · 0 pins · scale 1×${liveMods}] · beat ${r.B}${lag} (τ ${f(r.t, 1)}, ${r.steps} steps) · ${L.S.Gs}×${L.S.Gs} · ${r.nSea} sea spinors\n` +
+          `U_p ${f(r.Up, 3)} · |Δ|_max ${f(r.dMax, 4)} (target Δ₀ ${f(L.D0, 4)}) · E_tot ${f(r.eTot, 4)} · E_drift ${f(r.eDrift, 2)} · normErr ${f(r.normErr, 2)}\n` +
+          `fermionic Magnus flow: ${r.vortices}v · Δθ ${f(r.theta / Math.PI, 3)}π · V=γ₁ P1=γ₂ W=γ₃+iγ₄ P2=Δ(x,τ)=U_p·κ[sea]`;
+      }
+      if (r.quad) {
+        const md = mj[6], done = L.isFree ? L.u : Math.max(0, Math.min(1, (_mj.B - mj[5]) / mj[4])), q = r.qubit, qg = r.qubitGeo, R = r.R;
+        const lbl = md === "exchange" ? "㉓ MAJORANA EXCHANGE (S gate)" : md === "x-gate" ? "㉔ MAJORANA QUBIT — X GATE" : md === "magnus" ? "㉖ MAJORANA FREE EXCHANGE (0 pins · scale 1×)" : md === "magnus-bowl" ? "㉗ MAJORANA BOWL EXCHANGE (medium bowl · 0 pins · 0 flux)" : "㉕ MAJORANA QUBIT — S then X";
+        const engTag = r.gpu ? "GPU native · Ω(k) · scale 1× · δκ" : (r.fluid ? "f64 living · Ω(k) · scale 1× · δκ" : "ansatz ref");
+        const parLbl = L.gsParity > 0 ? "even" : L.gsParity < 0 ? "odd" : "deg";
+        const magnusPi = L.isFree ? Math.abs(r.magnusTheta) / Math.PI : 0;
+        const magnusNearK = L.isFree ? Math.round(magnusPi) : 0;
+        const closed = L.isFree ? (magnusNearK >= 1 && Math.abs(magnusPi - magnusNearK) < 0.08) : (md === "rest" || done >= 0.999 || (md === "seq" && Math.abs(done - 0.5) < 0.005));
+        const leaked = L.isFree ? (r.keptInst < 0.65 || r.kept < 0.45 || q.detOrth <= 0) : (r.kept < 0.70 || q.unitarity < 0.50 || q.detR <= 0.5 || q.detOrth <= 0);
+        const gateOk = closed && !leaked && q.fidelity >= 0.92;
+        const lg = L.isFree ? r.magnusLastGate : null;
+        const lgStr = lg ? ` · last ${lg.halfTurns}π: ${lg.qubit.gate} (fid ${f(lg.qubit.fidelity, 4)}, geo ${lg.qubitGeo.gate} ${f(lg.qubitGeo.fidelity, 4)})` : "";
+        const gateStr = !closed
+          ? `in flight (open path — no gate yet) · frame θ ${f(q.angle / Math.PI, 3)}π about [${f(q.axis[0], 2)}, ${f(q.axis[1], 2)}, ${f(q.axis[2], 2)}]${lgStr}`
+          : gateOk
+            ? `${q.gate} (fid ${f(q.fidelity, 4)}, θ ${f(q.angle / Math.PI, 3)}π about [${f(q.axis[0], 2)}, ${f(q.axis[1], 2)}, ${f(q.axis[2], 2)}])`
+            : `${leaked ? "leaked" : "non-Clifford (finite d/ξ)"} (nearest ${q.gate}, fid ${f(q.fidelity, 4)}, θ ${f(q.angle / Math.PI, 3)}π about [${f(q.axis[0], 2)}, ${f(q.axis[1], 2)}, ${f(q.axis[2], 2)}])`;
+        const geoStr = closed
+          ? `geo holonomy: ${qg.fidelity >= 0.92 ? qg.gate : "non-Clifford (" + qg.gate + ")"} (fid ${f(qg.fidelity, 4)}, θ ${f(qg.angle / Math.PI, 3)}π about [${f(qg.axis[0], 2)}, ${f(qg.axis[1], 2)}, ${f(qg.axis[2], 2)}])`
+          : `ε(u) ${f(r.eps0Cur)}${L.K === 4 ? ", " + f(r.eps1Cur) : ""} (max ${f(r.maxEps1)})${lg ? ` · ${r.magnusHalfTurns} half-turns` : ""}`;
+        const magStr = L.isFree
+          ? ` · Δθ ${f(r.magnusTheta / Math.PI, 2)}π · ${r.nPins} pins · γ ${f(r.gamma, 2)}${L.isMagnus ? ` · avDrift ${f(r.antivortexDrift, 2)} (max ${f(r.antivortexDriftMax, 2)})` : " · bowl · 0 flux"}`
+          : ` · lag ${f(r.fluidLag, 2)} (max ${f(r.fluidLagMax, 2)})`;
+        const flStr = r.fluid ? ` · ${r.fluidVortices}v${magStr} · c_p ${f(r.cPair, 3)} · ξ_h ${f(r.xiHeal, 2)} · g_nl ${f(r.gNL, 3)} · δκ ${f(r.fbGapNorm, 3)} · Φ ${f(r.fluidPhi * 180 / Math.PI, 1)}°${r.disorder > 0 ? " · noise " + f(r.disorder, 2) : ""}` : "";
+        const slotLbl = L.K === 2 ? "V=γ₁ P1=γ₂ W=γ₁+iγ₂ P2=Δ" : "V=γ₁ P1=γ₂ W=γ₃+iγ₄ P2=Δ";
+        const r34Str = L.K === 2 ? "" : ` · R₃₄ [[${f(R[2][2])}, ${f(R[2][3])}], [${f(R[3][2])}, ${f(R[3][3])}]]`;
+        return `⚛F ${lbl} [${engTag}] · beat ${r.B}${lag} (${(100 * done).toFixed(0)} %, τ ${f(r.t, 1)}) · d ${L.d} on ${L.S.Gs}-cell ${L.isBowl ? "bowl" : "torus"} · ξ ${f(L.S.xi, 2)} · GS parity ${parLbl}${flStr}\nsplittings ε₀ ${f(L.eps0)}${L.K === 4 ? " ε₁ " + f(L.eps1) : ""} · minigap ${f(L.minigap)} · kept ${f(r.kept, 4)} (adiab ${f(r.keptInst, 4)}) · unitarity ${f(q.unitarity, 3)} · det ${f(q.detR, 3)} · ${slotLbl}\nR₁₂ [[${f(R[0][0])}, ${f(R[0][1])}], [${f(R[1][0])}, ${f(R[1][1])}]]${r34Str} · ∫ε dt (${f(r.dynInt0, 2)}${L.K === 4 ? ", " + f(r.dynInt1, 2) : ""})\nqubit gate: ${gateStr} · |0⟩→pFlip ${f(q.pFlip, 3)} · |+⟩→[${f(q.fromPlus[0], 2)}, ${f(q.fromPlus[1], 2)}, ${f(q.fromPlus[2], 2)}]\n${geoStr}`;
+      }
+      const turns = mj[3], done = turns ? Math.max(0, Math.min(1, (_mj.B - mj[5]) / mj[4])) : 0;
+      return `⚛F ${turns ? "㉑ BRAID" : "⑳ MAJORANA ZERO MODES"} · beat ${r.B}${lag} · μ ${f(L.mu, 4)} Δ₀ ${f(L.D0, 4)} · d ${L.d} on the ${L.S.Gs}-cell torus (×${G / L.S.Gs} on the slots) · ξ ${f(L.S.xi, 2)}\nthe pair's splitting ε₀ ${f(L.eps0)} · the cores' minigap ${f(L.minigap)} · at t = 0 γ_a on core 1 ${f(L.gammaA.core1)} / core 2 ${f(L.gammaA.core2)}, γ_b ${f(L.gammaB.core1)} / ${f(L.gammaB.core2)} (V, P1)` +
         (turns ? `\nturned ${f(r.phi / (2 * Math.PI), 3)} of ${turns} (${(100 * done).toFixed(0)} %, τ ${f(r.t, 1)}) · back in the start's pair ${f(r.kept, 4)} (mid-braid the Majoranas ride their moved cores — this reads 1 again at the end if the turn was adiabatic) · R = O_turn·O_stillᵀ [[${f(r.R[0][0])}, ${f(r.R[0][1])}], [${f(r.R[1][0])}, ${f(r.R[1][1])}]] · its angle ${f(r.angle / Math.PI, 3)} π${done >= 1 ? ` — DONE: expect ${turns % 2 ? "π" : "0"}` : ""}` : `\nat rest: γ_a(t) = cos ε₀t·γ_a + sin ε₀t·γ_b — the pair's splitting turns one Majorana into the other (ε₀·t ${f(L.eps0 * r.t, 3)} rad; the period π/ε₀ = ${f(Math.PI / Math.max(1e-12, L.eps0), 0)} τ grows ~e^{d/ξ}: separate them more, they stay longer) · now γ_a(t) on core 1 / 2 ${f(r.w[0][0])} / ${f(r.w[0][1])}, γ_b(t) ${f(r.w[1][0])} / ${f(r.w[1][1])} · ㉑ braids it`); };
-    const _ferAct = (n) => { const q = _qK(), kN = world.getNodeState("register")?.kstep | 0; if (n === 6 || n === 7 || (n >= 16 && n <= 19)) return _ferPair(n, q); if (n >= 20 && n <= 22) return _mjAct(n, q, kN);
+    const _ferAct = (n) => { const q = _qK(), kN = world.getNodeState("register")?.kstep | 0; if (n === 6 || n === 7 || (n >= 16 && n <= 19)) return _ferPair(n, q); if (n >= 20 && n <= 38) return _mjAct(n, q, kN);
       //   ⑪ ⑫ THE PAIR IN THE MEDIUM (2026-11-09, user: "can be native not only the bound pair but also the fermion itself?"): the two fermions' RELATIVE field on P2 — the
       //   medium's own kinetic twice (2ε(q), the pair at rest), a contact U on one lattice site (the relative origin), no trap; ↑↓ even (the singlet carries the
       //   antisymmetry) — it feels the contact; ↑↑ ODD — Pauli as a node exactly on the site: the contact cannot reach it. Relaxed by the medium's own damping at T = 0
@@ -21582,7 +24244,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       let mx = 0, mn = Infinity; for (let y = Math.ceil(H2 - 1.2 * per); y <= Math.floor(H2 + 1.2 * per); y++) { const v = P[((y % G) + G) % G]; mx = Math.max(mx, v); mn = Math.min(mn, v); }
       let Ea = 0, Eb = 0; for (let c = 0; c < N; c++) { Ea += Fa.re[c] ** 2 + Fa.im[c] ** 2; Eb += Fb.re[c] ** 2 + Fb.im[c] ** 2; }
       return { V: +Math.min(1, 2 * Math.sqrt(ed / Math.max(1e-300, e0))).toFixed(3), Ea: +Ea.toExponential(2), Eb: +Eb.toExponential(2), Vmm: +((mx - mn) / Math.max(1e-30, mx + mn)).toFixed(3), analyser: al == null ? "off (S0)" : pol + "°", period: +per.toFixed(1), d, I: Array.from(P, (v) => +v.toPrecision(3)) }; };
-    const _qK = () => ({ eB: 6, en: 0, eQ: 6, eD: 0, eF: 2, eT: 1, eK: 0, eE: 0, eR: 1, eY: 0, eG: 0, eV: 1, eN: 0, eS: 0, eL: 0, eA: -0.05, d: 12, m: 8, ph: Math.PI / 2, eps: 1, seed: 1, K: 50, T: 584, nq: 32, dU: 0.012, M: 24, sx: 16, kp: 0.6, sw: 2.5, st2: 1, U: 0, uw: 0.75, sep: 1, qq: 0, gt: 1234, qct: "init 0; h 0; cx 0 6", eFk: 0, eBk: 0, dqT: 0, dqD: 2, dqL: 8, dqC: 0, dqCs: 0, dqSo: 0, dqSa: 45, dqOn: 0, dqN: 0, pdOn: 0, pdN: 0, pdQ: 3, pdW: 3, hmOn: 0, hmN: 0, hmD: 8, hmQ: 0.32, pcC: 0, pcCs: 0, bcOn: 0, bcN: 0, bcU: 0.15, bcV: 6, bcR: 16, bcH: 1.3, bcC: -2, bcQ: 2000, bcF: 60, bcS: 40, bcGd: 0.05, bcSd: 1, bcTr: 0, bcNq: 6, bcL: 1, bcOff: 0, bcLz: 0, bcLk: 0.03, bcBf: 0.3, bcFk: 4, bcFw: 0.8, bcFa: 0.3, bcNl: 0.6, bcNs: 8, mjD: 12, mjDr: 0.6, mjN: 1, mjT: 3700, lbL: 0, lbP: 0.6, lbQ: 0.8, bcMx: 0, bcLm: 0, bcLd: 0, bcLg: 0.02, bcLt: 0, bcMu: 1, bcGc: 0, bcIp: 0, bcIk: 0, bcIf: 0, bcIb: 0, bcCw: 2, bcCd: 0, bcCt: 32, bcCk: 0, bcCn: 0, bcCg: 1, bcCa: 0.4, bcCb: 0, bcCz: 1.5, bcCs: 0, bcTm: 0, bcRp: 0, frAuto: 0, bcCc: 0, bcCv: 0, bcCx: 0, bcSv: 1, bcSb: 0, bcW1: 1, bcW2: 0, bcMg: 0, bcSr: 0.5, bcSs: 0.4, bcRo: 0.05, bcRe: 0, fmOn: 0, fmA: 0, fmN: 30, fmEb: -1, fmT: 0, fmR: 30, fmV: 3, fmB: 0, fmS: 0, fmH: 0, fmHB: 0, fmQ: 0.15, fmX: 1, fmU: 2, fmP: 0, fmI: 0, fmTh: 0, fmC: 1, fmE: 0, fmK: 0, fmPk: 1, fmPw: 6, fmPx: 0, fmVX: "", ..._ACT_QDEF, ...(world.getNodeState("register")?.quant || {}) });
+    const _qK = () => ({ eB: 6, en: 0, eQ: 6, eD: 0, eF: 2, eT: 1, eK: 0, eE: 0, eR: 1, eY: 0, eG: 0, eV: 1, eN: 0, eS: 0, eL: 0, eA: -0.05, d: 12, m: 8, ph: Math.PI / 2, eps: 1, seed: 1, K: 50, T: 584, nq: 32, dU: 0.012, M: 24, sx: 16, kp: 0.6, sw: 2.5, st2: 1, U: 0, uw: 0.75, sep: 1, qq: 0, gt: 1234, qct: "init 0; h 0; cx 0 6", eFk: 0, eBk: 0, dqT: 0, dqD: 2, dqL: 8, dqC: 0, dqCs: 0, dqSo: 0, dqSa: 45, dqOn: 0, dqN: 0, pdOn: 0, pdN: 0, pdQ: 3, pdW: 3, hmOn: 0, hmN: 0, hmD: 8, hmQ: 0.32, pcC: 0, pcCs: 0, bcOn: 0, bcN: 0, bcU: 0.15, bcV: 6, bcR: 16, bcH: 1.3, bcC: -2, bcQ: 2000, bcF: 60, bcS: 40, bcGd: 0.05, bcSd: 1, bcTr: 0, bcNq: 6, bcL: 1, bcOff: 0, bcLz: 0, bcLk: 0.03, bcBf: 0.3, bcFk: 4, bcFw: 0.8, bcFa: 0.3, bcNl: 0.6, bcNs: 8, mjD: 12, mjDr: 0.9, mjN: 1, mjT: 3700, mjNs: 0, lbL: 0, lbP: 0.6, lbQ: 0.8, bcMx: 0, bcLm: 0, bcLd: 0, bcLg: 0.02, bcLt: 0, bcMu: 1, bcGc: 0, bcIp: 0, bcIk: 0, bcIf: 0, bcIb: 0, bcCw: 2, bcCd: 0, bcCt: 32, bcCk: 0, bcCn: 0, bcCg: 1, bcCa: 0.4, bcCb: 0, bcCz: 1.5, bcCs: 0, bcTm: 0, bcRp: 0, frAuto: 0, bcCc: 0, bcCv: 0, bcCx: 0, bcSv: 1, bcSb: 0, bcW1: 1, bcW2: 0, bcMg: 0, bcSr: 0.5, bcSs: 0.4, bcRo: 0.05, bcRe: 0, fmOn: 0, fmA: 0, fmN: 30, fmEb: -1, fmT: 0, fmR: 30, fmV: 3, fmB: 0, fmS: 0, fmH: 0, fmHB: 0, fmQ: 0.15, fmX: 1, fmU: 2, fmP: 0, fmI: 0, fmTh: 0, fmC: 1, fmE: 0, fmK: 0, fmPk: 1, fmPw: 6, fmPx: 0, fmVX: "", ..._ACT_QDEF, ...(world.getNodeState("register")?.quant || {}) });
     //   ⚇ LIVE two-body terms (2026-10-29): on a slot already in ⚇ mode (its pot carries sep2 or u2), U / its width / ⚇sep act at once — a replicated setpot,
     //   stamped into the slot's beat-named history (_tb2Key), so every peer applies the change at the same beat (the β pattern). Off ⚇ mode: knobs only.
     //   ⫴ LIVE (replicated knob eL): a released landscape knob re-designs the escape's landscape under the light on the slot that runs it (escRetune)
@@ -21592,7 +24254,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       send(() => inj(_viewSlot, "setpot", { patch })); };   /* (send: the drag throttle from the handler, else at once) */
     const _qWalkP = (W, tb, m, t, band = null) => { const tp = W / 4, Eq = (k) => band && band.length === (m >> 1) + 1 ? band[Math.min(k, m - k)] : -2 * tp * Math.cos(2 * Math.PI * k / m), P = []; for (let d = 0; d < m; d++) { let r = 0, i = 0; for (let k = 0; k < m; k++) { const q = 2 * Math.PI * k / m, a = q * d + Eq(k) * t * tb; r += Math.cos(a); i += Math.sin(a); } P.push((r * r + i * i) / (m * m)); } return P; };   /* band: the NATIVE top band from ∿twist (E(q) − E(0)); else the cosine (nearest-minimum hops only) */
     const _qZenoP = (W, tb, m, K, T, band = null) => { let v = new Array(m).fill(0); v[0] = 1; for (let t = 0; t < T; t += K) { const P = _qWalkP(W, tb, m, Math.min(K, T - t), band), u = new Array(m).fill(0); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) u[j] += v[i] * P[(j - i + m) % m]; v = u; } return v[0]; };
-    const _qLab = { mjD: (v) => "d " + (v | 0), mjDr: (v) => "Δ₀ " + (+v).toFixed(2) + " μ", mjN: (v) => (v | 0) + " turn" + ((v | 0) === 1 ? "" : "s"), mjT: (v) => (v | 0) + " beats", bcFk: (v) => "k₀ " + (v | 0) + " steps", bcFw: (v) => "Ω_d " + (+v).toFixed(3) + "/τ", bcFa: (v) => "a " + (+v).toFixed(2), bcNl: (v) => "U_nl " + (+v).toFixed(3), bcNs: (v) => "σ " + (+v).toFixed(1), bcNt: (v) => (+v > 0 ? "τ_r " + (+v).toFixed(0) : "τ_r 0 (instant)"), lbP: (v) => (_labDef()?.p[0] || "p") + " " + v, lbQ: (v) => (_labDef()?.q[0] || "q") + " " + v, bcBf: (v) => "g_BF " + (+v).toFixed(2), eB: (v) => (+v).toFixed(1), en: (v) => String(v | 0), eQ: (v) => String(v | 0), eD: (v) => ["1-D", "radial", "open", "channel", "fractal"][v | 0] || "1-D", eF: (v) => GEN_NAMES[v | 0] || "gen " + (v | 0), eFk: (v) => (+v) > 0 ? (+v).toFixed(2) : "off", dqT: (v) => Math.round(+v) + "°", dqD: (v) => (v | 0) * (G / STREAM_T) + " cells", dqL: (v) => (+v) + " cells", dqSa: (v) => (+v > 0 ? "+" : "") + Math.round(+v) + "°", pdQ: (v) => (+v) > 0 ? String(+v) : "free", pdW: (v) => (+v) + " cells", hmD: (v) => (+v) + " cells", hmQ: (v) => (+v).toFixed(2), bcU: (v) => (+v).toFixed(2), bcV: (v) => (+v).toFixed(1), bcR: (v) => (v | 0) + " cells", bcH: (v) => "T " + _becTs(Math.pow(10, +v)), bcC: (v) => "T " + _becTs(Math.pow(10, +v)), bcQ: (v) => (v | 0) + " beats", bcF: (v) => (v | 0) + " beats", bcS: (v) => (v | 0) ? (v | 0) + " cells" : "one well", bcGd: (v) => (+v).toFixed(3), bcSd: (v) => String(v | 0), bcTr: (v) => ["▭ box", "◠ bowl", "◈ native"][v | 0] || "▭ box", bcNq: (v) => "10^" + (+v).toFixed(1), bcL: (v) => "ℓ " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcOff: (v) => (+v) > 0 ? (+v).toFixed(2) + " R" : "centred", bcLk: (v) => "κ " + (+v).toFixed(3), bcLm: (v) => "kick " + (v | 0), bcLd: (v) => "δ " + (+v).toFixed(2), bcLg: (v) => "g " + (+v).toFixed(3), bcLt: (v) => "eye T " + (v | 0), bcMu: (v) => "μ " + ((+v) >= 0 ? "+" : "") + (+v).toFixed(2), bcIp: (v) => "φ " + (+v / Math.PI).toFixed(2) + "π", bcSb: (v) => ((v | 0) === 1 ? "closed" : "bath rest"), bcMg: (v) => ["the field in vacuum", "in a condensate", "a packet at a slab", "a packet, no slab"][v | 0] || "the field in vacuum", bcW1: (v) => "edge₁ w " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcW2: (v) => "edge₂ w " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcCw: (v) => "ω₀ " + (+v).toFixed(2), bcCd: (v) => "δ " + (+v >= 0 ? "+" : "") + (+v).toFixed(4), bcCt: (v) => "dwell " + (v | 0), bcCg: (v) => "loop " + (+v).toFixed(2), bcCa: (v) => "g " + (+v).toFixed(2), bcCz: (v) => "zone " + (+v).toFixed(1), bcCs: (v) => ["two zones", "zone 1 only", "zone 2 only"][v | 0] || "two zones", bcTm: (v) => (v | 0) === 2 ? "36 live" : (v | 0) ? "21 live" : "off", bcRp: (v) => ["φ₀ + φ₁", "φ₀ + φ₃", "vortex +1", "4 shells", "as it is"][v | 0] || "φ₀ + φ₁", frAuto: (v) => (v | 0) ? "auto" : "by act", bcIk: (v) => ["arm: level", "arm: FORCE (gravimeter)", "arm: ROTATION (gyroscope)"][v | 0] || "arm: level", bcSv: (v) => (+v).toFixed(2) + " μ", bcSr: (v) => (+v).toFixed(2) + " R", bcSs: (v) => (+v).toFixed(2) + " c_s", bcRo: (v) => "Ω " + (+v).toFixed(3) + " rad/beat", bcRe: (v) => (+v) > 0 ? "ε " + (+v).toFixed(2) : "round", fmN: (v) => (v | 0) + " / spin", fmEb: (v) => "E_b " + Math.pow(10, +v).toPrecision(2) + " E_F", fmT: (v) => "T " + (+v).toFixed(3) + " E_F", fmR: (v) => "R " + (v | 0), fmV: (v) => "V₀ " + (+v).toFixed(2), fmQ: (v) => "q " + ((+v) >= 0 ? "+" : "") + (+v).toFixed(2), fmX: (v) => "×" + (+v).toFixed(1), fmU: (v) => "U " + (+v).toFixed(2), fmP: (v) => (v | 0) ? "↑↑ odd" : "↑↓ even", fmI: (v) => (v | 0) ? "P1: one pair's inside" : "P1: off", fmE: (v) => (v | 0) ? "engine: MATRICES (reference)" : "engine: native", fmPk: (v) => "k " + (+v).toFixed(2) + " k_F", fmPw: (v) => "σ " + (+v).toFixed(1), fmPx: (v) => "from x −" + (v | 0), fmTh: (v) => (+v) > 0 ? "edge T " + (+v).toFixed(4) + " E_F" : "edge T 0", fmC: (v) => (v | 0) ? "⇄ loop: P2 → fermions" : "⇄ loop: open", eBk: (v) => (+v) > 0 ? (+v).toFixed(2) : "off", eT: (v) => (v | 0) ? "on" : "off", eK: (v) => (v | 0) ? String(v | 0) : "off", eE: (v) => (+v).toFixed(2), eR: (v) => (+v).toFixed(2), eY: (v) => (v | 0) ? "on" : "off", eG: (v) => (+v).toFixed(2), eV: (v) => (+v).toFixed(2), eN: (v) => String(v | 0), eS: (v) => (v | 0) ? "on" : "off", eL: (v) => (v | 0) ? "on" : "off", eA: (v) => +v < 0 ? "auto" : +v === 0 ? "off" : (+v).toFixed(2), d: (v) => String(v | 0), m: (v) => String(v | 0), ph: (v) => (+v).toFixed(3), eps: (v) => (+v).toFixed(2), seed: (v) => String(v | 0), T: (v) => String(v | 0), K: (v) => String(v | 0), nq: (v) => String(Math.round(v)), dU: (v) => (+v).toFixed(4), M: (v) => String(v | 0), sx: (v) => String(v | 0), kp: (v) => (+v).toFixed(3), sw: (v) => (+v).toFixed(2), st2: (v) => (+v > 0 ? "bosons" : +v < 0 ? "fermions" : "distinct"), U: (v) => (+v).toFixed(2), uw: (v) => (+v).toFixed(2), qq: (v) => String(v | 0), gt: (v) => String(v | 0) };
+    const _qLab = { mjD: (v) => "d " + (v | 0), mjDr: (v) => "Δ₀ " + (+v).toFixed(2) + " μ", mjN: (v) => (v | 0) + " turn" + ((v | 0) === 1 ? "" : "s"), mjT: (v) => (v | 0) + " beats", mjNs: (v) => (+v > 0 ? "noise " + (+v).toFixed(2) : "noise 0"), bcFk: (v) => "k₀ " + (v | 0) + " steps", bcFw: (v) => "Ω_d " + (+v).toFixed(3) + "/τ", bcFa: (v) => "a " + (+v).toFixed(2), bcNl: (v) => "U_nl " + (+v).toFixed(3), bcNs: (v) => "σ " + (+v).toFixed(1), bcNt: (v) => (+v > 0 ? "τ_r " + (+v).toFixed(0) : "τ_r 0 (instant)"), lbP: (v) => (_labDef()?.p[0] || "p") + " " + v, lbQ: (v) => (_labDef()?.q[0] || "q") + " " + v, bcBf: (v) => "g_BF " + (+v).toFixed(2), eB: (v) => (+v).toFixed(1), en: (v) => String(v | 0), eQ: (v) => String(v | 0), eD: (v) => ["1-D", "radial", "open", "channel", "fractal"][v | 0] || "1-D", eF: (v) => GEN_NAMES[v | 0] || "gen " + (v | 0), eFk: (v) => (+v) > 0 ? (+v).toFixed(2) : "off", dqT: (v) => Math.round(+v) + "°", dqD: (v) => (v | 0) * (G / STREAM_T) + " cells", dqL: (v) => (+v) + " cells", dqSa: (v) => (+v > 0 ? "+" : "") + Math.round(+v) + "°", pdQ: (v) => (+v) > 0 ? String(+v) : "free", pdW: (v) => (+v) + " cells", hmD: (v) => (+v) + " cells", hmQ: (v) => (+v).toFixed(2), bcU: (v) => (+v).toFixed(2), bcV: (v) => (+v).toFixed(1), bcR: (v) => (v | 0) + " cells", bcH: (v) => "T " + _becTs(Math.pow(10, +v)), bcC: (v) => "T " + _becTs(Math.pow(10, +v)), bcQ: (v) => (v | 0) + " beats", bcF: (v) => (v | 0) + " beats", bcS: (v) => (v | 0) ? (v | 0) + " cells" : "one well", bcGd: (v) => (+v).toFixed(3), bcSd: (v) => String(v | 0), bcTr: (v) => ["▭ box", "◠ bowl", "◈ native"][v | 0] || "▭ box", bcNq: (v) => "10^" + (+v).toFixed(1), bcL: (v) => "ℓ " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcOff: (v) => (+v) > 0 ? (+v).toFixed(2) + " R" : "centred", bcLk: (v) => "κ " + (+v).toFixed(3), bcLm: (v) => "kick " + (v | 0), bcLd: (v) => "δ " + (+v).toFixed(2), bcLg: (v) => "g " + (+v).toFixed(3), bcLt: (v) => "eye T " + (v | 0), bcMu: (v) => "μ " + ((+v) >= 0 ? "+" : "") + (+v).toFixed(2), bcIp: (v) => "φ " + (+v / Math.PI).toFixed(2) + "π", bcSb: (v) => ((v | 0) === 1 ? "closed" : "bath rest"), bcMg: (v) => ["the field in vacuum", "in a condensate", "a packet at a slab", "a packet, no slab"][v | 0] || "the field in vacuum", bcW1: (v) => "edge₁ w " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcW2: (v) => "edge₂ w " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcCw: (v) => "ω₀ " + (+v).toFixed(2), bcCd: (v) => "δ " + (+v >= 0 ? "+" : "") + (+v).toFixed(4), bcCt: (v) => "dwell " + (v | 0), bcCg: (v) => "loop " + (+v).toFixed(2), bcCa: (v) => "g " + (+v).toFixed(2), bcCz: (v) => "zone " + (+v).toFixed(1), bcCs: (v) => ["two zones", "zone 1 only", "zone 2 only"][v | 0] || "two zones", bcTm: (v) => (v | 0) === 2 ? "36 live" : (v | 0) ? "21 live" : "off", bcRp: (v) => ["φ₀ + φ₁", "φ₀ + φ₃", "vortex +1", "4 shells", "as it is"][v | 0] || "φ₀ + φ₁", frAuto: (v) => (v | 0) ? "auto" : "by act", bcIk: (v) => ["arm: level", "arm: FORCE (gravimeter)", "arm: ROTATION (gyroscope)"][v | 0] || "arm: level", bcSv: (v) => (+v).toFixed(2) + " μ", bcSr: (v) => (+v).toFixed(2) + " R", bcSs: (v) => (+v).toFixed(2) + " c_s", bcRo: (v) => "Ω " + (+v).toFixed(3) + " rad/beat", bcRe: (v) => (+v) > 0 ? "ε " + (+v).toFixed(2) : "round", fmN: (v) => (v | 0) + " / spin", fmEb: (v) => "E_b " + Math.pow(10, +v).toPrecision(2) + " E_F", fmT: (v) => "T " + (+v).toFixed(3) + " E_F", fmR: (v) => "R " + (v | 0), fmV: (v) => "V₀ " + (+v).toFixed(2), fmQ: (v) => "q " + ((+v) >= 0 ? "+" : "") + (+v).toFixed(2), fmX: (v) => "×" + (+v).toFixed(1), fmU: (v) => "U " + (+v).toFixed(2), fmP: (v) => (v | 0) ? "↑↑ odd" : "↑↓ even", fmI: (v) => (v | 0) ? "P1: one pair's inside" : "P1: off", fmE: (v) => (v | 0) ? "engine: MATRICES (reference)" : "engine: native", fmPk: (v) => "k " + (+v).toFixed(2) + " k_F", fmPw: (v) => "σ " + (+v).toFixed(1), fmPx: (v) => "from x −" + (v | 0), fmTh: (v) => (+v) > 0 ? "edge T " + (+v).toFixed(4) + " E_F" : "edge T 0", fmC: (v) => (v | 0) ? "⇄ loop: P2 → fermions" : "⇄ loop: open", eBk: (v) => (+v) > 0 ? (+v).toFixed(2) : "off", eT: (v) => (v | 0) ? "on" : "off", eK: (v) => (v | 0) ? String(v | 0) : "off", eE: (v) => (+v).toFixed(2), eR: (v) => (+v).toFixed(2), eY: (v) => (v | 0) ? "on" : "off", eG: (v) => (+v).toFixed(2), eV: (v) => (+v).toFixed(2), eN: (v) => String(v | 0), eS: (v) => (v | 0) ? "on" : "off", eL: (v) => (v | 0) ? "on" : "off", eA: (v) => +v < 0 ? "auto" : +v === 0 ? "off" : (+v).toFixed(2), d: (v) => String(v | 0), m: (v) => String(v | 0), ph: (v) => (+v).toFixed(3), eps: (v) => (+v).toFixed(2), seed: (v) => String(v | 0), T: (v) => String(v | 0), K: (v) => String(v | 0), nq: (v) => String(Math.round(v)), dU: (v) => (+v).toFixed(4), M: (v) => String(v | 0), sx: (v) => String(v | 0), kp: (v) => (+v).toFixed(3), sw: (v) => (+v).toFixed(2), st2: (v) => (+v > 0 ? "bosons" : +v < 0 ? "fermions" : "distinct"), U: (v) => (+v).toFixed(2), uw: (v) => (+v).toFixed(2), qq: (v) => String(v | 0), gt: (v) => String(v | 0) };
     const _qIn = (el) => { const s = el.dataset.qn, x = +el.value, k = s === "lgK" ? "K" : s === "lgN" ? "nq" : s, v = s === "lgK" ? Math.round(Math.pow(10, x)) : s === "lgN" ? Math.round(Math.pow(10, x) * 10) / 10 : x; return [k, v, _qLab[k](v)]; };   // slider → [knob, value, label]
     const _qSl = (k, v) => k === "K" ? ["lgK", Math.log10(Math.max(1, v))] : k === "nq" ? ["lgN", Math.log10(Math.max(1, v))] : [k, v];   // knob → [slider, its position]
 
@@ -22560,9 +25222,10 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
           { const pr = e.target.closest("input[data-prbr]"); if (pr) { const l = root.querySelector("[data-prbrv]"); if (l) l.textContent = pr.value; return true; } }
           { const pf = e.target.closest("input[data-prbf]"); if (pf) { const l = root.querySelector('[data-prbfv="' + pf.dataset.prbf + '"]'); if (l) l.textContent = pf.value; return true; } }   // ◇ d_s: the target while dragging (sent on release)
           { const mk = e.target.closest("input[data-mk]"); if (mk) { const l = root.querySelector('[data-mkv="' + mk.dataset.mk + '"]'); if (l) l.textContent = mk.dataset.mk === "alpha" ? (+mk.value).toFixed(4) : mk.dataset.mk === "bands" ? String(mk.value | 0) : (+mk.value).toFixed(2); _dragSend("medium", () => inj(0, "medium", { [mk.dataset.mk]: +mk.value })); return true; } }   // ◇ the live medium (replicated)
-          { const qn = e.target.closest("input[data-qn]"); if (qn) { const [k, v, t] = _qIn(qn); const l = root.querySelector('[data-qnv="' + qn.dataset.qn + '"]'); if (l) l.textContent = t; _dragSend("quant", () => inj(0, "quant", { [k]: v, ...(/^fm(N|Eb|T|R|V)$/.test(k) ? _ferKnobStamp(k, v) : {}) })); if (k === "dqT" && _dualIsOn()) _dragSend("dqT", () => _dualTheta(v)); if (k === "U" || k === "uw") _qTwoLive(k, v, (f) => _dragSend("tb2", f)); if (/^bc/.test(k)) _dragSend("bec", () => _becLive(k, v)); return true; } }   // ∿ the quantum panel's knobs (replicated) · ⚇ U / width LIVE on a two-particle slot
+          { const qn = e.target.closest("input[data-qn]"); if (qn) { const [k, v, t] = _qIn(qn); const l = root.querySelector('[data-qnv="' + qn.dataset.qn + '"]'); if (l) l.textContent = t; _dragSend("quant", () => inj(0, "quant", { [k]: v, ...(/^fm(N|Eb|T|R|V)$/.test(k) ? _ferKnobStamp(k, v) : {}) })); if (k === "dqT" && _dualIsOn()) _dragSend("dqT", () => _dualTheta(v)); if (k === "U" || k === "uw") _qTwoLive(k, v, (f) => _dragSend("tb2", f)); if (/^bc/.test(k)) _dragSend("bec", () => _becLive(k, v)); if (["mjDr", "fmR", "fmV", "fmU", "bcU"].includes(k)) _dragSend("mjpip", () => _mjPipLive(k, v)); return true; } }   // ∿ the quantum panel's knobs (replicated) · ⚇ U / width LIVE on a two-particle slot
           { const bt = e.target.closest("input[data-bth]"); if (bt) { const l = root.querySelector('[data-bthv="' + bt.dataset.bth + '"]'), lg = bt.dataset.bth === "lgD"; if (l) l.textContent = lg ? Math.pow(10, +bt.value).toExponential(1) : bt.dataset.bth === "gd" ? (+bt.value).toFixed(3) : String(bt.value | 0); _dragSend("bath", () => inj(0, "bath", lg ? { D: Math.pow(10, +bt.value) } : bt.dataset.bth === "gd" ? { gd: +bt.value } : { seed: +bt.value | 0 })); return true; } }   // ◌ the bath (replicated)
           const tp = e.target.closest("input[data-tempo]"); if (tp) { const tv = document.getElementById(containerId + "-tv"); if (tv) tv.textContent = (+tp.value).toFixed(2); _dragSend("tempo", () => inj(_viewSlot, "slottempo", { slot: _viewSlot, s: +tp.value })); return true; }
+          const lkr = e.target.closest("input[data-linkrate]"); if (lkr) { const lrv = document.getElementById(containerId + "-lrv"); if (lrv) lrv.textContent = (+lkr.value).toFixed(2); _dragSend("linkrate", () => inj(_viewSlot, "linkrate", { s: +lkr.value })); return true; }
           { const em = e.target.closest("input[data-em]"); if (em) { const l = root.querySelector('[data-emv="' + em.dataset.em + '"]'); if (l) l.textContent = _emFmt(em.dataset.em, +em.value); _dragSend("emit", () => { if (em.dataset.em === "k" || em.dataset.em === "θ") _emKick(_viewSlot, false); _emitSend(_viewSlot); }); return true; } }   // ✦ emitter — LIVE on drag, like β (+ the kick when on)
           { const rf = e.target.closest("input[data-r3f]"); if (rf) { const l = root.querySelector("[data-r3fv]"); if (l) l.textContent = String(+rf.value); _dragSend("r3f", () => inj(0, "hololive", { on: true, patch: { view: "field", lensT: +rf.value | 0 } })); return true; } }   // ◎ the eye's focus on the 3D scene (replicated, live)
           { const r3 = e.target.closest("input[data-r3]"); if (r3) { const l = root.querySelector('[data-r3v="' + r3.dataset.r3 + '"]'); if (l) l.textContent = r3.dataset.r3 === "d" ? (+r3.value ? String(+r3.value) : "0 (eye.js)") : (+r3.value) + "°"; _dragSend("obj3d", () => _obj3dSend(_viewSlot)); return true; } }   // ■ ▲ ⌂ ◎ LIVE: a steer (the pin re-targets, the field follows by the lock — no re-seed)
@@ -22978,10 +25641,11 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
           { const pr = e.target.closest("input[data-prbr]"); if (pr) { if (world.getNodeState("slot_" + _viewSlot)?.prb) window.ahc.probe(_viewSlot, null, { r: +pr.value }); return; } }   // ⌖ the region (replicated; keeps the arm)   // ◇ the live medium (release = exact)
           { const md = e.target.closest("input[data-mkds]"); if (md) { const lb = root.querySelector("[data-mkdsv]"), tv = +md.value; if (lb) lb.textContent = "…"; setTimeout(() => { const r = window.ahc.mediumForDs(tv);   /* (the target read at once: the mirror may reset the slider before the inversion runs) */ if (r) { inj(0, "medium", { alpha: r.alpha }); _mdsK = null; if (lb) lb.textContent = r.ds != null ? r.ds.toFixed(2) : "—"; } }, 10); return; } }   // ◇ d_s → α (the issuing peer inverts; the α is the replicated verb)
           { const bt = e.target.closest("input[data-bth]"); if (bt) { inj(0, "bath", bt.dataset.bth === "lgD" ? { D: Math.pow(10, +bt.value) } : bt.dataset.bth === "gd" ? { gd: +bt.value } : { seed: +bt.value | 0 }); return; } }   // ◌ the bath (release = exact)
-          { const qn = e.target.closest("input[data-qn]"); if (qn) { const [k, v] = _qIn(qn); inj(0, "quant", { [k]: v, ...(/^fm(N|Eb|T|R|V)$/.test(k) ? _ferKnobStamp(k, v) : {}) });   /* (⚛F a knob restarts the run AT THIS BEAT — its stamp, replicated: every peer counts the work from it) */ if (k === "U" || k === "uw") _qTwoLive(k, v); if (/^bc/.test(k)) _becLive(k, v); if (["eB", "eQ", "eK", "eE", "eR", "eA"].includes(k)) _qEscLive(k, v); if (k === "dqT" && _dualIsOn()) _dualTheta(v); if ((k === "dqD" || k === "dqL") && _dualIsOn()) setTimeout(() => _dualAct(5, { [k]: v }), 50); return; } }   /* (🎨 θ live; d / λ re-light, the analyser kept) */   // (⫴ live: the landscape re-designed under the light)   // ∿ the quantum panel (release = exact)
+          { const qn = e.target.closest("input[data-qn]"); if (qn) { const [k, v] = _qIn(qn); inj(0, "quant", { [k]: v, ...(/^fm(N|Eb|T|R|V)$/.test(k) ? _ferKnobStamp(k, v) : {}) });   /* (⚛F a knob restarts the run AT THIS BEAT — its stamp, replicated: every peer counts the work from it) */ if (k === "U" || k === "uw") _qTwoLive(k, v); if (/^bc/.test(k)) _becLive(k, v); if (["mjDr", "fmR", "fmV", "fmU", "bcU"].includes(k)) _mjPipLive(k, v); if (["eB", "eQ", "eK", "eE", "eR", "eA"].includes(k)) _qEscLive(k, v); if (k === "dqT" && _dualIsOn()) _dualTheta(v); if ((k === "dqD" || k === "dqL") && _dualIsOn()) setTimeout(() => _dualAct(5, { [k]: v }), 50); return; } }   /* (🎨 θ live; d / λ re-light, the analyser kept) */   // (⫴ live: the landscape re-designed under the light)   // ∿ the quantum panel (release = exact)
           { const qf = e.target.closest("select[data-qfm]"); if (qf) { const v = qf.value; if (v === "held") { inj(_viewSlot, "qlive", { b: null }); inj(_viewSlot, "stop", {}); } else { inj(_viewSlot, "qlive", { b: v }); inj(_viewSlot, "start", {}); } return; } }   // ⊞ the frame (replicated: the slot's qlive)
           { const qs = e.target.closest("input[data-qsep]"); if (qs) { inj(0, "quant", { sep: qs.checked ? 1 : 0 }); _qTwoLive("sep", qs.checked ? 1 : 0); return; } const qt = e.target.closest("input[data-qct]"); if (qt) { inj(0, "quant", { qct: String(qt.value) }); return; } }   // ⚇sep · ⊞ the circuit text (replicated)
-          const tp = e.target.closest("input[data-tempo]"); if (tp) { inj(s, "slottempo", { slot: s, s: +tp.value }); return; }   // ⧗ this slot's clock tempo → register (replicated, on 'change')   // ω precession rate → register (viewed slot)
+          const tp = e.target.closest("input[data-tempo]"); if (tp) { inj(s, "slottempo", { slot: s, s: +tp.value }); return; }   // ⧗ this slot's clock tempo → register (replicated, on 'change')
+          const lkr = e.target.closest("input[data-linkrate]"); if (lkr) { inj(s, "linkrate", { s: +lkr.value }); return; }   // ⧗k this slot's kinetic linkrate → slot (replicated, on 'change')
           const qs = e.target.closest("input[data-qspin]");   if (qs)  { inj(0, "qspin",   { qspin:   +qs.value  }); return; }   // GLOBAL (via slot 0 → register)
           const qr = e.target.closest("input[data-qrate]");   if (qr)  { inj(0, "qrate",   { qrate:   +qr.value  }); if (_qSheafIs()) window.ahc.qsheaf(0, 1, +qr.value, true, [1, 0, 0]); return; }
           { const _qp = e.target.closest("input[data-qpose]");
@@ -23642,6 +26306,9 @@ CALIBRATION vs mu1 (measured): mu1 injects ψ += (_pinBeta · lensβ)·att with 
         { const _rg = world.getNodeState("register"), _tEl = root.querySelector("input[data-tempo]"), _tDrag = document.activeElement === _tEl;
           const _tv = document.getElementById(containerId + "-tv"), _t = +((_rg?.tempos || TEMPO0)[i]) || 1;
           if (!_tDrag) { if (_tv) _tv.textContent = _t.toFixed(2); if (_tEl && +_tEl.value !== _t) _tEl.value = "" + _t; }
+          const _lrEl = root.querySelector("input[data-linkrate]"), _lrDrag = document.activeElement === _lrEl, _lrv = document.getElementById(containerId + "-lrv");
+          const _lr = sst?.linkRate === 0 ? 0 : (+sst?.linkRate > 0 ? +sst.linkRate : 1);
+          if (!_lrDrag) { if (_lrv) _lrv.textContent = _lr === 0 ? "held" : _lr.toFixed(2); if (_lrEl && Math.abs(+_lrEl.value - Math.max(0.05, _lr)) > 1e-6) _lrEl.value = "" + Math.max(0.05, _lr); }
           const _j = (_rg?.homog !== false && !(_rg?.ownClk || []).includes(i)) ? SOURCE : i, _c = _rg?.clk, _ck = document.getElementById(containerId + "-clk");
           if (_ck && _c) _ck.textContent = `τ ${(+_c.P[_j] || 0).toFixed(1)} · s ${(+_c.s[_j] || 0).toFixed(2)}${_j !== i ? " (W's)" : ""} · cyc ${FRESNEL.cycleOf(+_c.A[_j] || 0)}`;
           const _gb = root.querySelector("button[data-clkgrain]"); if (_gb) _gb.textContent = (_rg?.clockGrain ?? "mean") === "mean" ? "⧗mean" : "⧗cyc";
@@ -23742,7 +26409,7 @@ CALIBRATION vs mu1 (measured): mu1 injects ψ += (_pinBeta · lensβ)·att with 
                 _pclkDraw(root.querySelector("canvas[data-qpclk]"), root.querySelector("[data-qpclkv]"));   // ⚛ the ⚇ pair screen
                 _labTick(root, _q);   // 🧪 the labs: the menu's mirror, the legend, a pending run
                 { const bv = root.querySelector("[data-qbecv]"); if (bv) { const t = _becIsOn() ? _becLine() : (bv.textContent && !/^⚛ condensate: off/.test(bv.textContent) ? "⚛ condensate: off (choose an act to run it)" : bv.textContent); if (t != null && bv.textContent !== t) bv.textContent = t; _becDraw(root.querySelector("canvas[data-qbeccv]")); _becDrawW(root.querySelector("canvas[data-qbecw]")); if (performance.now() - (_becWvT || 0) > 1000) { _becWvT = performance.now(); _becDrawWV(root.querySelector("canvas[data-qbecwv]"), root.querySelector("[data-qbecwvv]")); } } }   // ⚛ the condensate (· its Wigner–Ville ≤ 1 Hz)
-                { const fv = root.querySelector("[data-qferv]"); if (fv) { const t = _mjLine() || _ferLine(); if (t != null && fv.textContent !== t) fv.textContent = t; _ferDraw(root.querySelector("canvas[data-qfercv]")); } }   // ⚛F the fermions
+                { const fv = root.querySelector("[data-qferv]"); if (fv) { _pipGateTick(); const t = _mjLine() || _ferLine(); if (t != null && fv.textContent !== t) fv.textContent = t; _ferDraw(root.querySelector("canvas[data-qfercv]")); } }   // ⚛F the fermions
                 { const hv = root.querySelector("[data-qhomv]"); if (hv) { const t = _hmIsOn() ? _homLine() : (hv.textContent && !/^⚇ splitter: off/.test(hv.textContent) ? "⚇ splitter: off (choose an act to run it)" : hv.textContent); if (t != null && hv.textContent !== t) hv.textContent = t; } }   /* (off: no stale numbers) */   // ⚇ HOM: the live coincidences
                 { const pv = root.querySelector("[data-qpduv]"); if (pv && _pdIsOn() && performance.now() - (_pdLineT || 0) > 1000) { _pdLineT = performance.now(); const t = _pdLine(); if (t && pv.textContent !== t) pv.textContent = t; } else if (pv && !_pdIsOn() && pv.textContent && !/^⚇ which-path: off/.test(pv.textContent)) pv.textContent = "⚇ which-path: off (choose an act to run it)"; }   /* (off: no stale numbers) */   /* (≤ 1 Hz: the trace distance's eigen-solve) */   // ⚇ which-path by a particle: the live V / D
                 { const dv = root.querySelector("[data-qdualv]"); if (dv) { const t = _dualLine() || ""; if (dv.textContent !== t) dv.textContent = t; _dualDraw(root.querySelector("canvas[data-qdualplot]")); _dualClickDraw(root.querySelector("canvas[data-qdclk]"), root.querySelector("[data-qdclkv]")); }
@@ -23903,7 +26570,7 @@ CALIBRATION vs mu1 (measured): mu1 injects ψ += (_pinBeta · lensβ)·att with 
         const dpsel = root.querySelector("input[data-dqpitch]"), dpv = root.querySelector("[data-dqpitchv]");
         if (dpsel && document.activeElement !== dpsel) { const v = reg?.dqpitch ?? 0.3; dpsel.value = "" + v; if (dpv) dpv.textContent = (+v).toFixed(1); }
         if (dpsel) dpsel.style.opacity = reg?.dqpair ? "1" : "0.4";   // dim when no ℍ⊗𝔻 pair active
-        const dqlk = root.querySelector("button[data-dqlock]"); if (dqlk) { const on = !!reg?.dqlock; dqlk.textContent = on ? "screw-lock◉" : "screw-lock"; dqlk.style.background = on ? "#2a2013" : "#1b1b1b"; dqlk.style.color = on ? "#ffb37f" : (reg?.dqpair ? "#a07850" : "#444"); }
+        const dqlk = root.querySelector("button[data-dqlock]"); if (dqlk) { const on = !!reg?.dqlock, dqActive = !!(reg?.dqpair || _qSheafP(reg)?.length === 4); dqlk.textContent = on ? "screw-lock◉" : "screw-lock"; dqlk.style.background = on ? "#2a2013" : "#1b1b1b"; dqlk.style.color = on ? "#ffb37f" : (dqActive ? "#a07850" : "#444"); }
         const dtsel = root.querySelector("input[data-dqtrans]"), dtv = root.querySelector("[data-dqtransv]");
         if (dtsel && document.activeElement !== dtsel) { const v = reg?.dqtrans ?? 1; dtsel.value = "" + v; if (dtv) dtv.textContent = (+v).toFixed(1); }
         if (dtsel) dtsel.style.opacity = reg?.dqpair ? "1" : "0.4";   // dim when no ℍ⊗𝔻 pair active

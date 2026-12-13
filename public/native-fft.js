@@ -191,3 +191,54 @@ export function nativeFftFast1d(re, im, n, inv = false) { const P = _planOf(n), 
 export function nativeFftFast2d(re, im, G, inv = false) { const P = _planOf(G), sc = inv ? 1 / G : 1;
   for (let y = 0; y < G; y++) { const o = y * G; for (let x = 0; x < G; x++) { P.ar[x] = re[o + x]; P.ai[x] = im[o + x]; } const [xr, xi] = _fastLine(P, inv); for (let x = 0; x < G; x++) { re[o + x] = xr[x] * sc; im[o + x] = xi[x] * sc; } }
   for (let x = 0; x < G; x++) { for (let y = 0; y < G; y++) { P.ar[y] = re[y * G + x]; P.ai[y] = im[y * G + x]; } const [xr, xi] = _fastLine(P, inv); for (let y = 0; y < G; y++) { re[y * G + x] = xr[y] * sc; im[y * G + x] = xi[y] * sc; } } }
+
+//   fracSlmPeak1D — exact separable 1D peak amplitude of GLSL_HOLO_K + F^{+a} + GLSL_HOLO_FRAC_SLM + F^{-a} for symmetric 2-spot
+//   (c0 ± h0, c0) fractional-plane SLM synthesis. Because E_0(x, y) = f_x(x)·f_y(y), H/|H|, Gaussian aperture e^{-r²/(2 r_slm²)},
+//   and separable F^{±a} all factor exactly along x and y, the 2D peak amplitude equals peak_x · peak_y in O(G²) (~2 ms, cached once).
+export function fracSlmPeak1D(G, h0, tau, rslm, mFwd, mInv, om1d, phaseOnly = true) {
+  const c0 = (G - 1) / 2, hG = G >> 1, k1 = 2 * Math.PI / G;
+  const sgn = om1d && om1d.length >= G && om1d[1] < 0 ? -1 : 1;
+  const mv = (re, im, M) => {
+    const oR = new Float64Array(G), oI = new Float64Array(G);
+    for (let x = 0; x < G; x++) {
+      let sr = 0, si = 0, row = x * G;
+      for (let k = 0; k < G; k++) {
+        const mr = M.re[row + k], mi = M.im[row + k];
+        sr += mr * re[k] - mi * im[k]; si += mr * im[k] + mi * re[k];
+      }
+      oR[x] = sr; oI[x] = si;
+    }
+    return [oR, oI];
+  };
+  const runAxis = (cs) => {
+    const re = new Float64Array(G), im = new Float64Array(G);
+    for (let k = 0; k < G; k++) {
+      if (k === hG) continue;
+      const m = k > hG ? k - G : k, kw = k1 * m;
+      const om = om1d && om1d.length >= G ? Math.max(0, sgn * om1d[k]) : (2 * (1 - Math.cos(kw)));
+      const A = Math.exp(-Math.min(40, (+tau || 0) * om));
+      let sr = 0, si = 0;
+      for (let j = 0; j < cs.length; j++) { const ph = -kw * cs[j]; sr += Math.cos(ph); si += Math.sin(ph); }
+      re[k] = A * sr; im[k] = A * si;
+    }
+    nativeFftFast1d(re, im, G, true);
+    const [uR, uI] = mv(re, im, mFwd);
+    const invR2 = +rslm > 0 ? 0.5 / (+rslm * +rslm) : 0;
+    for (let u = 0; u < G; u++) {
+      const d = u - hG, env = invR2 > 0 ? Math.exp(-Math.min(40, d * d * invR2)) : 1;
+      if (phaseOnly) {
+        const mag = Math.hypot(uR[u], uI[u]);
+        if (mag > 1e-12) { uR[u] = env * uR[u] / mag; uI[u] = env * uI[u] / mag; } else { uR[u] = 0; uI[u] = 0; }
+      } else { uR[u] *= env; uI[u] *= env; }
+    }
+    const [eR, eI] = mv(uR, uI, mInv);
+    let pk = 0;
+    for (let x = 0; x < G; x++) { const I = eR[x] * eR[x] + eI[x] * eI[x]; if (I > pk) pk = I; }
+    return Math.sqrt(pk);
+  };
+  const sep = Math.max(0, +h0 || 0);
+  const pkX = sep > 0 ? runAxis([c0 - sep, c0 + sep]) : runAxis([c0]);
+  const pkY = runAxis([c0]);
+  return Math.max(1e-6, pkX * pkY);
+}
+
