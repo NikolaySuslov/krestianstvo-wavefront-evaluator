@@ -18,6 +18,10 @@ It replaces the Krestianstvo VM with a fundamentally different approach to time,
 
 > Live demo: https://wavefront.krestianstvo.org 
 
+### UPDATE 12/2026 II
+
+*The recent update includes*: Topological Self-Replication, Wave-Optical Von Neumann Quine and Homoiconicity, Physical Lambda Calculus and Coherent Sheaves. [**Read details**](/doc/topological-self-replication.md). Blog post on [Dev.to](https://dev.to/nikolaysuslov/topological-self-replication-in-krestianstvo-wave-optical-von-neumann-quine-and-homoiconicity-hao)
+
 ### UPDATE 12/2026
 
 *The recent update includes*: Majoranas, Fractional Fourier Optics, Autonomous Topological Oscillators. [**Read details**](/doc/holographic-wave-computer-majoranas-overview.md)

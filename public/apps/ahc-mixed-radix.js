@@ -59,6 +59,7 @@ import { su2 as _su2, su2Precess as _su2Precess, su2ApplyField as _su2ApplyField
 import { dqScrew as _dqScrew, dqApplyField as _dqApplyField, dqLock as _dqLock, dqcorrScore as _dqcorrScore, dqPoseFit as _dqPoseFit, dqFromRotTrans as _dqFromRT } from "../dual-quaternion.js";   // ℍ⊗𝔻 = ℍ⊕ℍ·ε: FOUR slots = one dual-quaternion torus (doc/dual-quaternion-torus.md). dqedge = SE(3) SCREW register (rotation+translation); dqLock = the SE(3) screw-lock (pose pin); dqcorrScore = the ℍ⊗𝔻 content-address (recall by rotation+spin+translation).
 import { SYNC_KL, CG_OP_KEYS as _OPK, cgRaw as _cgRaw, cgDir as _cgDir, cgForm as _cgForm, cgStep as _cgStep, cgOpDom as _opDom, cgPartitionEdges as _cgPartitionEdges, cgPairingKind as _cgPairingKind, cgFlat as _cgFlat, cgBodyOf as _cgBodyOf, cgAllBodies as _cgAllBodies, cgBodiesIn as _cgBodiesIn, cgOpKey as _cgOpKey, cgOpInv as _cgOpInv, cgEdges as _cgEdges, cgLensSlots as _cgLensSlots, cgComp as _cgComp, cgDiag as _cgDiag, cgLeapSub as _cgLeapSub, symEigVals as _symEigVals, hermEigFast as _hermEigFast, hermEig as _hermEig, triEig as _triEig, cgLapAt as _cgLapAt, cgExpOps as _cgExpOps, cgPlan as _cgPlan, cgGauge as _cgGauge, cgHol as _cgHol, qsheafParams as _qsheafParams, dqsheafParams as _dqsheafParams } from "../sheaf-core.js";   // ⇄ pure cellular sheaf algebra on pairing slots (headless — verified by test/sheaf-core.test.mjs)
 import { qfPartnerTable as _qfPartnerTable, qfStep as _qfStepPure, qfId as _qfIdPure, qfComp as _qfCompPure, qfPow as _qfPowPure, qfInv as _qfInvPure, qfFwd as _qfFwdPure, qfCommuteErr as _qfCommuteErr } from "../bogoliubov-frame.js";   // ⊞ pure f64 symplectic Bogoliubov register frame (verified by test/bogoliubov-frame.test.mjs)
+import { analyzeClouds as _topoAnalyzeClouds, dualityViability as _topoViability, repDivideMeta as _topoRepDivide, modeDispersion as _topoModeDisp, screenedKernelK as _topoScreenK, spectralDimStats as _topoSpecDim, matchedStiffnessScale as _topoStiffScale, scalePresetForGrid as _topoScalePreset, buildIfsTerrain as _topoIfsTerrain, cavityMapsForPreset as _topoCavPreset, rescalePotForStiffness as _topoRescalePot, VN_GENOME_PRESETS as _VN_PRESETS, buildGenomePlate as _topoBuildPlate, readGenomePlate as _topoReadPlate, ablateFieldRegion as _topoAblateRegion, ALG_PRESETS as _ALG_PRESETS, algSpotSigma as _topoAlgSigma, algRelayPsfCoeff as _topoAlgPsf, buildBdgKernel as _topoBuildBdg, composeBdgKernels as _topoComposeBdg, measureBdgCommutator as _topoBdgComm, measureBdgSpectralFlatness as _topoBdgFlat, extractKernelSpots as _topoKernelSpots, analyzeDivisor as _topoAnalyzeDivisor, COH_PRESETS as _COH_PRESETS, buildJacobiTheta as _topoJacobiTheta, buildSkyscraperField as _topoSkyscraper, buildCohNoiseField as _topoCohNoise, mukaiChernStep as _topoMukaiChern, analyzeMagneticBundle as _topoAnalyzeMagBundle, measureWeilInvariants as _topoMeasureWeil, buildRankTheta as _topoRankTheta, applyRankMagLaplacian as _topoRankMagLap, applyRankTensorO1 as _topoRankTensor, applyRankMukaiS as _topoRankMukaiS, analyzeRankBundle as _topoAnalyzeRankBundle, chi2TensorProduct as _topoChi2Prod, analyzeChi2Product as _topoAnalyzeChi2 } from "../topo-rep.js";   // ⚛ ㊺ ㊺′ ㊺″ ㊺‴ ㊻ pure f64 Meta-Circular replication, IFS terrain, continuous cavity coupling, matched spectral stiffness, Fourier–Mukai duality, Wave-Optical Von Neumann Quine, Algebraic-Geometric λ-Calculus & Native Coherent Sheaves / Rank-r Vector Bundles / χ⁽²⁾ Tensor Product (verified by test/topo-rep.test.mjs)
 
 // DIAGNOSTIC FLAGS — ALL OFF by default. Each of these does per-beat/per-frame GPU→CPU readPixels (measured 584ms /
 //   58% of a join profile when on) — turbo is otherwise RESIDENT with ZERO readback. Set one in the console to
@@ -664,7 +665,7 @@ const _beamBins = (it, G, rI = null) => { const q = G / (2 * Math.PI), mx = Math
 //                at fractal DEPTHS, the eye focuses a generation).
 const GEN_N = 13;
 //   ⚛ THE ACTS' KNOB DEFAULTS (2026-11-22): ONE table — the client's _qK and the world's runAct both read it (the register holds only the knobs someone moved), so a trigger-only act derives the same declarations on every peer
-const _ACT_QDEF = { bcU: 0.15, bcH: 1.3, bcC: -2, bcQ: 2000, bcGd: 0.05, bcSd: 1, bcL: 1, bcFk: 4, bcFw: 0.8, bcFa: 0.3, bcNl: 0.6, bcNs: 16, bcSv: 1, bcSs: 0.4, mjD: 12, mjDr: 0.6, mjN: 1, mjT: 3700, lbP: 0.6, lbQ: 0.8, bcNt: 0, bcRt: 400, bcPv: 3, bcNm: 512, bcRw: 0.02, bcRg: 0.02, bcGg: 0, bcGb: 0.4, bcGk: 0.002, bcDn: 0, bcDp: 40, bcDf: 3 };   /* (㊸ the defaults MEASURED to hold the vortex ring live ≥ 3 min: σ 16 — a ring at r ≈ 16, Ω_c 0.016/τ inside the speed limit; a co-rotating reservoir at 0.02 rad/beat — the driven-dissipative balance) */
+const _ACT_QDEF = { bcU: 0.15, bcH: 1.3, bcC: -2, bcQ: 2000, bcGd: 0.05, bcSd: 1, bcL: 1, bcFk: 4, bcFw: 0.8, bcFa: 0.3, bcNl: 0.6, bcNs: 16, bcSv: 1, bcSs: 0.4, mjD: 12, mjDr: 0.6, mjN: 1, mjT: 3700, lbP: 0.6, lbQ: 0.8, bcNt: 0, bcRt: 400, bcPv: 3, bcNm: 512, bcRw: 0.02, bcRg: 0.02, bcGg: 0, bcGb: 0.4, bcGk: 0.002, bcGn: 0, bcDn: 0, bcDp: 40, bcDf: 3, bcDm: 1, bcDg: 12, bcDb: 0, bcDs: 0, bcVt: 0, bcKc: 0, bcMv: 0, bcVn: 2, bcVtg: 1, bcAg: 1, bcAgB: 1, bcAgK: 0, bcAgA: 0, bcAgQ: 0, bcAgS: 0, bcSh: 0, bcShD: 3, bcShR: 2 };   /* (㊸ the defaults MEASURED to hold the vortex ring live ≥ 3 min: σ 16 — a ring at r ≈ 16, Ω_c 0.016/τ inside the speed limit; a co-rotating reservoir at 0.02 rad/beat — the driven-dissipative balance; ㊺ bcDm: 0 genome / 1 meta-part clone / 2 meta-part dipole / 3 meta-genome / 4..8 continuous GPU cavity Z2..Z3, bcDg: genome index 0..12 default 12 parting ⇆, bcDb: n_bind, bcDs: sep_min 0=auto G/2, bcGn: carrying capacity n_cap, bcVt: IFS terrain depth V_ifs, bcKc: continuous cavity coupling κ_cav, bcMv: 0 off / 1 3-universe speciation / 2 multiverse dream + ◐eye, ㊺″ bcVn: Von Neumann initial P1 plate preset 0..5, bcVtg: P1 OAM watermark tag −2..+2, ㊺‴ bcAg: Algebraic-Geometric λ-Calculus preset 0..11, bcAgB: Fusion Gate port B winding ±1, bcAgK: kernel mode 0=Gaussian 1=Fourier phase-ramp, bcAgA: metaplectic FRFT angle a ∈ [0,2], bcAgQ: autonomous GPU wave-quine self-application 0|1, bcAgS: crystallographic group 0=Z₂ 1=C₄(p4) 2=p4g(D₄), ㊻ bcSh: Coherent Sheaf / Vector Bundle preset 0..7, bcShD: Chern degree d −4..+4, bcShR: bundle rank r 1..3) */
 const GEN_NAMES = ["carpet", "spiral", "Sierpinski", "diagonal", "clock", "fern", "McMullen ⌗", "Sierpinski ⌗", "box ⌗4", "Julia", "Möbius", "tiles ⇄", "parting ⇆"];
 const _genOpts = (pre) => GEN_NAMES.map((n, g) => '<option value="' + g + '">' + pre + n + '</option>').join("");   // the genome menus (every place that takes any map kind)
 const GEN_X = { 5: { t: "aff", k: 0.088, ox: 0.25, oy: 5, m: [{ A: [0, 0, 0, 0.16], t: [0, 0], p: 0.01 }, { A: [0.85, 0.04, -0.04, 0.85], t: [0, 1.6], p: 0.85 }, { A: [0.2, -0.26, 0.23, 0.22], t: [0, 1.6], p: 0.07 }, { A: [-0.15, 0.28, 0.26, 0.24], t: [0, 0.44], p: 0.07 }] },
@@ -2027,7 +2028,7 @@ const _fopMk = (k, base, mkCas, mkOp) => { const cas = mkCas({ ...base, ..._mkPa
 //   references to the immutable objects, nothing copied — only when one changed, at the slot's beat (a later dop at the same beat never rewrites it),
 //   kept DOP_HIST beats (+ the newest before). _stAtBeat(st, S) — the slot state with those fields as stamped at the latest entry ≤ S (before the
 //   window: the state now, the old rule); identical fields → the state itself. The GPU's own evolving state (the self-written well) is not versioned.
-const _SNAP_F = ["guide", "pot", "fieldTilt", "pinTau", "pinSelf", "pinDly", "pinProp", "pinFrame", "tileItems", "linkRate", "linMode", "pcm", "couplAtt", "shiftX", "shiftY", "emitPhi", "emPh", "qlive"];
+const _SNAP_F = ["guide", "pot", "fieldTilt", "pinTau", "pinSelf", "pinDly", "pinProp", "pinFrame", "tileItems", "linkRate", "linMode", "pcm", "couplAtt", "shiftX", "shiftY", "emitPhi", "emPh", "qlive", "vnCmd", "algCmd"];
 const _shPush = (st, p, F, H) => { const h0 = Array.isArray(st._sh) ? st._sh : [], beat = st.step ?? 0, snap = { d4: [p.kx ?? null, p.ky ?? null, p.gain ?? null, +p.sigma || 0] }; for (const f of F) snap[f] = st[f];
   const last = h0.length ? h0[h0.length - 1] : null; let same = !!last; if (same) { for (const f of F) if (last[1][f] !== snap[f]) { same = false; break; } if (same) for (let k = 0; k < 4; k++) if (last[1].d4[k] !== snap.d4[k]) { same = false; break; } }
   if (same || (last && last[0] === beat)) return h0; const h = [...h0, [beat, snap]]; let cut = 0; while (cut + 1 < h.length && h[cut + 1][0] <= beat - H) cut++; return cut ? h.slice(cut) : h; };
@@ -2294,7 +2295,7 @@ const _kOfBeatH = (st, S) => { const e = _histAtR(st, S); return (e && e.length 
 const _clkOfBeatR = (st, S) => { const e = _histAtR(st, S); return (e && e.length >= 12) ? { _cA: e[6], _cDA: e[7], _cS: e[8], _cG: e[9], _cF: e[10], _cK: e[11] } : st; };
 const _gtOfBeatR = (st, S) => { const e = _histAtR(st, S); return (e && e.length >= 18) ? String(e[17] || "") : String(st?._dop?.gtk || ""); };   /* ◇ the genome table in force at beat S (module note at _gtKey) */
 const _cvOfBeatR = (st, S) => { const e = _histAtR(st, S); return (e && e.length >= 19) ? String(e[18] || "") : String(st?._dop?.cvk || ""); };   /* ⟲ the cavity in force at beat S (module note at _cvKey) */
-const _mkOfBeatR = (st, S) => { const e = _histAtR(st, S); return (e && e.length >= 15) ? String(e[14] || "") : String(st?._dop?.mkk || ""); };   /* ◇ the medium in force at beat S */
+const _mkOfBeatR = (st, S) => { const sp = _stAtBeat(st, S)?.pot?.mko; if (typeof sp === "string" && sp) return sp; const e = _histAtR(st, S); return (e && e.length >= 15) ? String(e[14] || "") : String(st?._dop?.mkk || ""); };   /* ◇ the medium in force at beat S (per-slot pot.mko override → beat-named register medium) */
 const _opOfBeatR = (i, st, S) => _opAtAgeR(_clkAR(_clkOfBeatR(st, S), _kOfBeatR(st, S)), _mkOfBeatR(st, S));
 const _dtOfBeatR = (i, st, S) => _dtAtKR(_clkOfBeatR(st, S), _kOfBeatR(st, S), _mkOfBeatR(st, S));
 //   RENDERER TWIN of the native emitter's phase: emitPhi BEFORE beat S = the world's st.emitPhi (lived through st.step) minus each later
@@ -2918,6 +2919,7 @@ function makeWorldProgram() {
   const CASC_GEN = ${JSON.stringify(CASC_GEN)};   // ◇ the cascade's genome ratios (module note at CASC_GEN)
   const _mkKey = ${_mkKey.toString()};   // ◇ the live medium (module note)
   const _mkParse = ${_mkParse.toString()};
+  const _rescalePotCk = ${_topoRescalePot.toString()};   // ◇ live per-slot stiffness-matched coupling rescaling (topo-rep.js)
   const _fopMk = ${_fopMk.toString()};
   const _bthKey = ${_bthKey.toString()};
   const _bthKeyAt = ${_bthKeyAt.toString()};
@@ -2928,6 +2930,7 @@ function makeWorldProgram() {
   const _shPush = ${_shPush.toString()};   // ◌ the bath (module note)
   const _fopsW = new Map();
   const _fopForW = (k) => { if (!k) return _fop; let F = _fopsW.get(k); if (!F) { F = _fopMk(k, { G, base: ${FRESNEL_BASE}, ...${JSON.stringify(MEDIUM_K)} }, makeFresnelCascade, (c) => makeFresnelOperator(c, G)); _fopsW.set(k, F); if (_fopsW.size > 8) _fopsW.delete(_fopsW.keys().next().value); } return F; };
+  const _cKOfMkW = (mk) => { const op = _fopForW(mk).at(0), L = op.lam, li = L.im, dt0 = DT_BEAT * BEAT_UNIT, k1 = 2 * Math.PI / G, p0 = _modePhase(L.re[0], li ? (+li[0] || 0) : 0, dt0), d1 = _modePhase(L.re[1], li ? (+li[1] || 0) : 0, dt0) - p0, dG = _modePhase(L.re[G], li ? (+li[G] || 0) : 0, dt0) - p0; return Math.max(1e-6, -0.5 * (Math.atan2(Math.sin(d1), Math.cos(d1)) / dt0 + Math.atan2(Math.sin(dG), Math.cos(dG)) / dt0) / (k1 * k1)); };
   const _pkOf = ${_pkOf.toString()};   // ◐ a plate's operator coordinate (module note)
   const _pkSplit = ${_pkSplit.toString()};
   const _pipBornOutcome = ${_pipBornOutcome.toString()};   // ⚛F ㉝ KWE-replicated Born-rule trajectory draw (module note at _pinsPos)
@@ -2935,9 +2938,11 @@ function makeWorldProgram() {
   const _clkA = (st, k) => (st && Number.isFinite(st._cA)) ? Math.max(0, st._cA + (st._cDA || 0) * ((k | 0) - (st._cK | 0))) : _kNow.t;
   const _clkCasW = (mk) => (mk && /(^|,)g[0-9]/.test(mk)) ? (_fopForW(mk).cas || _fcas) : _fcas;
   const _casRateW = (C) => { if (C === _fcas) return FRESNEL_RATE; let r = _casRateWM.get(C); if (r === undefined) { r = _cascadeRate(C); _casRateWM.set(C, r); if (_casRateWM.size > 8) _casRateWM.delete(_casRateWM.keys().next().value); } return r; };   // ◇ the clock follows a cascade genome (module note at _clkCasR)
+  const _mkW = (st) => (st?.pot?.mko ? String(st.pot.mko) : String(st?._dop?.mkk || ""));   // ◇ per-slot spectral medium override (pot.mko) or global medium
   const _dtAtK = (st, k) => { if (!st || !Number.isFinite(st._cA)) return DT_BEAT * BEAT_UNIT;   // before the first dop: W's mean step
-    if (st._cG) return DT_BEAT * CLK_C * (st._cS || 0) * _casRateW(_clkCasW(st._dop?.mkk));   // ⧗mean grain: the clock cascade's smooth mean step
-    const a = _clkA(st, k), da = st._cDA || 0, C = _clkCasW(st._dop?.mkk);
+    const mk = _mkW(st);
+    if (st._cG) return DT_BEAT * CLK_C * (st._cS || 0) * _casRateW(_clkCasW(mk));   // ⧗mean grain: the clock cascade's smooth mean step
+    const a = _clkA(st, k), da = st._cDA || 0, C = _clkCasW(mk);
     return DT_BEAT * CLK_C * (da > 0 ? C.integrate(Math.max(0, a - da), a) / (st._cF || 1) : (st._cS || 0) * C.rateAt(a)); };   // ÷f: the pulse's proper time is spread over its f·SUB_REF steps
   //   the register side: a slot's EFFECTIVE clock (homog → W's), and the operator coordinate a plate cut from it records
   //   (floored age — every leg of that plate then runs on the operator its field lived in: the exact round trip).
@@ -3035,8 +3040,14 @@ function makeWorldProgram() {
     ...(Array.isArray(q.pins) && q.pins.length === 7 && q.pins.every((v) => Number.isFinite(+v)) ? { pins: [Math.max(0, Math.min(12, Math.round(+q.pins[0]))), Math.round(Math.max(0, Math.min(20, +q.pins[1])) * 1e3) / 1e3, Math.round(Math.max(1, Math.min(12, +q.pins[2])) * 100) / 100, Math.round(Math.max(4, Math.min(G / 3, +q.pins[3])) * 100) / 100, Math.max(0, Math.round(+q.pins[4])), Math.max(20, Math.min(20000, Math.round(+q.pins[5]))), Math.round(Math.max(2, Math.min(G / 4, +q.pins[6])) * 100) / 100] } : {}),   /* ⚛F OPTICAL TWEEZERS [mode, V, w, h, atBeat, TB, rx] — beat-named (_tb2Key |P) */
     ...(Array.isArray(q.hsteer) && (q.hsteer.length === 9 || q.hsteer.length === 10) && q.hsteer.every((v) => Number.isFinite(+v)) ? { hsteer: [Math.max(0, Math.min(7, Math.round(+q.hsteer[0]))), Math.round(Math.max(0, Math.min(20, +q.hsteer[1])) * 1e3) / 1e3, Math.round(Math.max(1, Math.min(12, +q.hsteer[2])) * 100) / 100, Math.round(Math.max(4, Math.min(G / 3, +q.hsteer[3])) * 100) / 100, Math.max(0, Math.round(+q.hsteer[4])), Math.max(20, Math.min(20000, Math.round(+q.hsteer[5]))), Math.round(Math.max(2, Math.min(G / 4, +q.hsteer[6])) * 100) / 100, Math.round(Math.max(0, Math.min(4, +q.hsteer[7])) * 1000) / 1000, +q.hsteer[8] ? 1 : 0, ...(q.hsteer.length === 10 ? [Math.round(Math.max(0.05, Math.min(1, +q.hsteer[9])) * 1000) / 1000] : [])] } : {}),   /* ⚛F HOLOGRAPHIC VORTEX STEERING [mode, V, w, h, atBeat, TB, rx, kNA, phaseOnly(, frftA)] — beat-named (_tb2Key |Q) */
     ...(Array.isArray(q.hbeam) && (q.hbeam.length === 10 || q.hbeam.length === 11) && q.hbeam.every((v) => Number.isFinite(+v)) ? { hbeam: [Math.max(0, Math.min(7, Math.round(+q.hbeam[0]))), Math.round(Math.max(1, Math.min(24, +q.hbeam[1])) * 100) / 100, Math.round(Math.max(4, Math.min(G / 3, +q.hbeam[2])) * 100) / 100, Math.max(0, Math.round(+q.hbeam[3])), Math.max(20, Math.min(20000, Math.round(+q.hbeam[4]))), Math.round(Math.max(2, Math.min(G / 4, +q.hbeam[5])) * 100) / 100, Math.round(Math.max(0, Math.min(4, +q.hbeam[6])) * 1000) / 1000, +q.hbeam[7] ? 1 : 0, Math.round(Math.max(0.001, Math.min(1, +q.hbeam[8])) * 1000) / 1000, Math.max(0, Math.min(4, Math.round(+q.hbeam[9]))), ...(q.hbeam.length === 11 ? [Math.round(Math.max(0.05, Math.min(1, +q.hbeam[10])) * 1000) / 1000] : [])] } : {}),   /* ⚛F LIVE HOLOGRAM BEAM SLOT [mode, w, h, atBeat, TB, rx, kNA, phaseOnly, alpha, phMode(, frftA)] — beat-named (_tb2Key |B) */
-    ...(Array.isArray(q.rep) && q.rep.length === 6 && q.rep.every((v) => Number.isFinite(+v)) ? { rep: [Math.max(0, Math.min(GEN_N - 1, Math.round(+q.rep[0]))), Math.max(-1, Math.min(15, Math.round(+q.rep[1]))), Math.round(Math.max(1, Math.min(1e6, +q.rep[2]))), Math.max(1, Math.min(10000, Math.round(+q.rep[3]))), Math.max(-1, Math.round(+q.rep[4])), Math.round(Math.max(0.5, Math.min(20, +q.rep[5])) * 100) / 100] } : {}),   /* ⚛ ㊺ REPLICATION BY FEEDBACK [genome, mirror, n_div atoms, every P beats, start, frame F] (module note at _repDivide) */
-    ...(Array.isArray(q.sg) && q.sg.length === 3 && q.sg.every((v) => Number.isFinite(+v)) ? { sg: [Math.round(Math.max(0, Math.min(10, +q.sg[0])) * 1e4) / 1e4, Math.round(Math.max(1e-3, Math.min(100, +q.sg[1])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(1, +q.sg[2])) * 1e5) / 1e5] } : {}),   /* ⚛ ㊸ THE RESERVOIR's GAIN [g, n_b, κ] per unit time — stimulated, saturating (ifs-gpu applyEyeStimGain); the energy cap steps aside: the gain's balance sets the norm */
+    ...(Array.isArray(q.rep) && (q.rep.length === 6 || q.rep.length === 9) && q.rep.every((v) => Number.isFinite(+v)) ? { rep: [Math.max(0, Math.min(GEN_N - 1, Math.round(+q.rep[0]))), Math.max(-1, Math.min(15, Math.round(+q.rep[1]))), Math.round(Math.max(1, Math.min(1e6, +q.rep[2]))), Math.max(1, Math.min(10000, Math.round(+q.rep[3]))), Math.max(-1, Math.round(+q.rep[4])), Math.round(Math.max(0.5, Math.min(20, +q.rep[5])) * 100) / 100, ...(q.rep.length === 9 ? [Math.max(0, Math.min(3, Math.round(+q.rep[6]))), Math.round(Math.max(0, Math.min(1e6, +q.rep[7]))), Math.round(Math.max(0, Math.min(256, +q.rep[8])))] : [])] } : {}),   /* ⚛ ㊺ REPLICATION BY FEEDBACK [genome, mirror, n_div atoms, every P beats, start, frame F(, metaMode, nBind, sepMin)] (module note at _repDivide / topo-rep.js) */
+    ...(Array.isArray(q.terr) && q.terr.length === 3 && q.terr.every((v) => Number.isFinite(+v)) && +q.terr[1] > 0 ? { terr: [Math.max(0, Math.min(8, Math.round(+q.terr[0]))), Math.round(Math.max(0, Math.min(1, +q.terr[1])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(64, +q.terr[2])) * 100) / 100] } : {}),   /* ⚛ ㊺ NATIVE FRACTAL IFS TERRAIN [modeId 0..8, V_ifs, sigma (0=auto 0.08·G)] — unitary phase e^{+i V_ifs·μ_IFS·dt} */
+    ...(Array.isArray(q.cavc) && q.cavc.length === 5 && q.cavc.every((v) => Number.isFinite(+v)) && +q.cavc[1] > 0 ? { cavc: [Math.max(4, Math.min(8, Math.round(+q.cavc[0]))), Math.round(Math.max(0, Math.min(10, +q.cavc[1])) * 1e4) / 1e4, Math.round(Math.max(1e-3, Math.min(100, +q.cavc[2])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(1e7, +q.cavc[3]))), +q.cavc[4] ? 1 : 0] } : {}),   /* ⚛ ㊺ CONTINUOUS GPU CAVITY-CONDENSATE COUPLING [modeId 4..8, κ_cav, n_b, n_cap, torus] — zero CPU readback (ifs-gpu applyEyeCavityCouple) */
+    ...(Array.isArray(q.vn) && q.vn.length === 6 && q.vn.every((v) => Number.isFinite(+v)) && +q.vn[1] > 0 ? { vn: [Math.max(0, Math.min(NS - 1, Math.round(+q.vn[0]))), Math.round(Math.max(0, Math.min(10, +q.vn[1])) * 1e4) / 1e4, Math.round(Math.max(1e-3, Math.min(100, +q.vn[2])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(1e7, +q.vn[3]))), Math.round(Math.max(0, Math.min(1, +q.vn[4])) * 1e4) / 1e4, Math.max(1, Math.min(256, Math.round(+q.vn[5])))] } : {}),   /* ⚛ ㊺″ WAVE-OPTICAL VON NEUMANN QUINE [genomeSlot, κ_body, n_b, n_cap, vDip, checkPeriod] — ZERO hardcoded maps or presets: soma decodes Bragg peaks, closure-phase chirality & optical dipole trap directly from genomeSlot's live field */
+    ...(Array.isArray(q.alg) && q.alg.length >= 6 && q.alg.length <= 11 && q.alg.every((v) => Number.isFinite(+v)) && +q.alg[2] > 0 ? { alg: [Math.max(-2, Math.min(NS - 1, Math.round(+q.alg[0]))), Math.max(-1, Math.min(NS - 1, Math.round(+q.alg[1]))), Math.round(Math.max(0, Math.min(10, +q.alg[2])) * 1e4) / 1e4, Math.round(Math.max(1e-3, Math.min(100, +q.alg[3])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(1e7, +q.alg[4]))), Math.max(0, Math.min(11, Math.round(+q.alg[5]))), ...(q.alg.length >= 7 ? [Math.round(Math.max(0, Math.min(2, +q.alg[6])) * 100) / 100] : []), ...(q.alg.length >= 8 ? [(+q.alg[7] | 0) ? 1 : 0] : []), ...(q.alg.length >= 9 ? [Math.max(0, Math.min(NS - 1, Math.round(+q.alg[8])))] : []), ...(q.alg.length >= 10 ? [Math.max(0, Math.min(2, Math.round(+q.alg[9])))] : []), ...(q.alg.length >= 11 ? [Math.max(-1, Math.min(1, Math.round(+q.alg[10])))] : [])] } : {}),   /* ⚛ ㊺‴ ALGEBRAIC-GEOMETRIC PHYSICAL λ-CALCULUS [p1Slot (φ₊; −2=IF mux), vSlot (φ₋; −1=none), κ, n_b, n_cap, preset 0..11(, metaA, autoQuine, gateOrSheafSlot, sym 0..2, fmSign -1..1)] — 100% zero-CPU GPU crossed-product FFT Eval_a(f, ψ) for Z₂ / C₄(p4) / p4g(D₄) + GPU wave quine f ⊛ f + Homoiconic Quote, Optical IF & Act 68↔67 FM-Sheaf Circuit */
+    ...(Array.isArray(q.coh) && (q.coh.length === 5 || q.coh.length === 7) && q.coh.every((v) => Number.isFinite(+v)) && (+q.coh[0] | 0) >= 1 ? { coh: [Math.max(1, Math.min(8, Math.round(+q.coh[0]))), Math.max(-4, Math.min(4, Math.round(+q.coh[1]))), Math.max(0, Math.min(Math.max(4, NS - 1), Math.round(+q.coh[2]))), Math.max(0, Math.min(32, Math.round(+q.coh[3]))), Math.max(0, Math.min(4, Math.round(+q.coh[4]))), ...(q.coh.length === 7 ? [Math.round(Math.max(-12.5664, Math.min(12.5664, +q.coh[5])) * 1e4) / 1e4, Math.round(Math.max(-12.5664, Math.min(12.5664, +q.coh[6])) * 1e4) / 1e4] : [])] } : {}),   /* ⚛ ㊻ NATIVE ALGEBRAIC COHERENT SHEAVES, RANK-r BUNDLES & χ⁽²⁾ TENSOR PRODUCT [role (1=H⁰, 2=H¹, 3=Mukai S, 4=Coker O_D, 5=U(r) Dolbeault, 6=Rank Coker, 7=χ⁽²⁾ holo ψ₁·ψ₂, 8=χ⁽²⁾ conj ψ₁·ψ̄₂), d (-4..+4), srcSlot/rank, stages/slotB, rounds(, tx, ty)] */
+    ...(typeof q.mko === "string" && /^[a-z0-9.,/-]{1,48}$/.test(q.mko) ? { mko: q.mko } : {}),   /* ◇ PER-SLOT SPECTRAL MEDIUM OVERRIDE (e.g. "a0", "a0.03", "a0.06") — each slot lives in its own spectral dimension d_s on one shared clock */
+    ...(Array.isArray(q.sg) && (q.sg.length === 3 || q.sg.length === 4) && q.sg.every((v) => Number.isFinite(+v)) ? { sg: [Math.round(Math.max(0, Math.min(10, +q.sg[0])) * 1e4) / 1e4, Math.round(Math.max(1e-3, Math.min(100, +q.sg[1])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(1, +q.sg[2])) * 1e5) / 1e5, ...(q.sg.length === 4 && +q.sg[3] > 0 ? [Math.round(Math.max(0, Math.min(1e7, +q.sg[3])))] : [])] } : {}),   /* ⚛ ㊸ THE RESERVOIR's GAIN [g, n_b, κ(, n_cap)] per unit time — stimulated, saturating, optional global carrying capacity (ifs-gpu applyEyeStimGain); the energy cap steps aside: the gain's balance sets the norm */
     ...(Array.isArray(q.drag) && q.drag.length === 3 && q.drag.every((v) => Number.isFinite(+v)) ? { drag: [Math.round(Math.max(0, Math.min(20, +q.drag[0])) * 1e4) / 1e4, Math.round(Math.max(-4, Math.min(4, +q.drag[1])) * 1e4) / 1e4, Math.max(-1, Math.round(+q.drag[2]))] } : {}),   /* ⚛ ㊷ THE DRAG [height in μ = gn, speed in c_s, the beat it starts] — dimensionless: each peer's step derives gn and c_s from its own slot (_tb2Key |D) */
     ...(Array.isArray(q.gm) && q.gm.length === 3 && q.gm.every((v) => Number.isFinite(+v)) ? { gm: [Math.round(Math.max(0, Math.min(1, +q.gm[0])) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(8, +q.gm[1])) * 1e6) / 1e6, Math.max(-1, Math.round(+q.gm[2]))] } : {}),   /* ⚛ ㊶ THE PARAMETRIC CARRIER [a, Ω_d rad per unit PROPER TIME (the step converts with its own dt), the beat it starts]: γ(t) = γ·(1 + a·cos Ω_d·t), t the slot's proper beats — declared, beat-named (_tb2Key |H) */
     ...(Array.isArray(q.hut) && q.hut.length === 3 && q.hut.every((v) => Number.isFinite(+v)) ? { hut: [Math.max(0, Math.min(GEN_N - 1, Math.round(+q.hut[0]))), Math.max(-1, Math.min(15, Math.round(+q.hut[1]))), Math.max(-1, Math.round(+q.hut[2]))] } : {}),   /* ⚛ ㊹ THE HUTCHINSON COPY [genome, the mirrored map (−1 none), the beat it acts] — once, in the slot's own step (_tb2Key |W) */
@@ -3350,7 +3361,7 @@ function makeWorldProgram() {
     //   homog=false: the same medium on the slot's own proper clock (_ageEff) — a dilated worldline reaches each
     //   cycle later. Never the peer-local _kNow on this path (the non-meta join fork law); undefined kTick (a probe
     //   with no slot state) falls back to it, which is fine off the replicated path.
-    const _op = _nhOp(_genOpOf(_genOpW, _opAtAge(kTick, dop?.mkk), fieldTilt, fieldTilt && typeof fieldTilt === "object" ? fieldTilt.pot : null, String(dop?.gtk || "")), dop?.nh, G, _nhMemo), lam = _op.lam;   // + ⇀ the declared non-Hermitian part (κ, θ — module note)   // + ✿ the genome band (3d)   // kTick = this beat's cascade age (_clkA), already the slot's effective clock
+    const _op = _nhOp(_genOpOf(_genOpW, _opAtAge(kTick, (fieldTilt && typeof fieldTilt === "object" && fieldTilt.pot?.mko) ? String(fieldTilt.pot.mko) : dop?.mkk), fieldTilt, fieldTilt && typeof fieldTilt === "object" ? fieldTilt.pot : null, String(dop?.gtk || "")), dop?.nh, G, _nhMemo), lam = _op.lam;   // + ⇀ the declared non-Hermitian part (κ, θ — module note)   // + ✿ the genome band (3d)   // kTick = this beat's cascade age (_clkA), already the slot's effective clock
     // FIELD-TILT (opt-in B-model): bake the register's k·x term INTO the field step (a per-step phase ramp
     //   e^{i·k·(x−c)·dt/DT}) — a UNIFORM FORCE on the field, not transport. MEASURED (2026-09-23): a pinned soliton SAGS
     //   to a displaced equilibrium (2.2–2.7 cells downhill at max) and does not travel; and (2026-09-30) the living
@@ -4823,7 +4834,7 @@ function makeWorldProgram() {
                       //   force at that beat, not from a later one extrapolated back across a ⧗ change
                       ...(p.clk ? [+p.clk.A || 0, +p.clk.dA || 0, +p.clk.s || 0, p.clk.g ? 1 : 0, +p.clk.f || 1, st.kstep | 0,
                         //   + ⇀ κ, θ in force at this beat (the declared non-Hermitian part — module note)
-                        (p.nh && +p.nh.k) || 0, (p.nh && +p.nh.th) || 0, String(p.mkk || ""), String(p.bth || ""), _tb2Key(st.pot), String(p.gtk || ""), String(p.cvk || "")] : [])]),   /* [14]: ◇ the medium in force at this beat · [15]: ◌ the bath · [16]: ⚇ the two-body terms (the slot's own pot) · [17]: ◇ the genome table (module note at _gtKey) · [18]: ⟲ the cavity (module note at _cvKey) */
+                        (p.nh && +p.nh.k) || 0, (p.nh && +p.nh.th) || 0, String(st.pot?.mko || p.mkk || ""), String(p.bth || ""), _tb2Key(st.pot), String(p.gtk || ""), String(p.cvk || "")] : [])]),   /* [14]: ◇ the medium in force at this beat (per-slot pot.mko override or global register medium) · [15]: ◌ the bath · [16]: ⚇ the two-body terms (the slot's own pot) · [17]: ◇ the genome table (module note at _gtKey) · [18]: ⟲ the cavity (module note at _cvKey) */
                   regBeat: (_regB !== null) ? _regB : undefined,
                   //   phaseBeat: the register beat whose ∠ phase IS (regBeat − _missed). _livedRB is stamped at the slot's beat, which lands
                   //   AFTER this dop in the same tick, so a running slot reads _missed = 1 on every tick its regBeat advances: phase is then
@@ -5108,7 +5119,7 @@ function makeWorldProgram() {
         if (p.mode === "genome") { ctx.send("register", "setGenome", { g: p.g, d: p.d, reset: !!p.reset }); return st; }   // ◇ a genome redefined (module note at _gtKey)
         if (p.mode === "bath") { ctx.send("register", "setBath", { D: p.D, seed: p.seed, gd: p.gd, ...(p.dm !== undefined ? { dm: p.dm } : {}), ...(p.sl !== undefined ? { sl: p.sl } : {}), ...(p.guIn !== undefined ? { guIn: p.guIn } : {}), ...(p.pc !== undefined ? { pc: p.pc } : {}), ...(p.rp !== undefined ? { rp: p.rp } : {}), reset: !!p.reset }); return st; }   // ◌ the bath (replicated)   // ◇ the live medium (replicated)
         if (p.mode === "act") { ctx.send("register", "runAct", { kind: p.kind === "fer" ? "fer" : "bec", n: p.n | 0, slot: p.slot | 0 }); return st; }   /* ⚛ an ACT is only its trigger — the register derives everything from the replicated knobs (module note at runAct) */
-        if (p.mode === "quant") { ctx.send("register", "setQuant", { pcCsInc: p.pcCsInc, d: p.d, m: p.m, ph: p.ph, eps: p.eps, seed: p.seed, K: p.K, T: p.T, nq: p.nq, dU: p.dU, M: p.M, sx: p.sx, kp: p.kp, sw: p.sw, st2: p.st2, U: p.U, uw: p.uw, sep: p.sep, qq: p.qq, gt: p.gt, qct: p.qct, eB: p.eB, en: p.en, eQ: p.eQ, eD: p.eD, eF: p.eF, eT: p.eT, eK: p.eK, eE: p.eE, eR: p.eR, eY: p.eY, eG: p.eG, eV: p.eV, eN: p.eN, eS: p.eS, eL: p.eL, eA: p.eA, eFk: p.eFk, eBk: p.eBk, dqT: p.dqT, dqD: p.dqD, dqL: p.dqL, dqC: p.dqC, dqCs: p.dqCs, dqSo: p.dqSo, dqSa: p.dqSa, dqOn: p.dqOn, dqN: p.dqN, pdOn: p.pdOn, pdN: p.pdN, pdQ: p.pdQ, pdW: p.pdW, hmOn: p.hmOn, hmN: p.hmN, hmD: p.hmD, hmQ: p.hmQ, pcC: p.pcC, pcCs: p.pcCs, bcOn: p.bcOn, bcN: p.bcN, bcU: p.bcU, bcV: p.bcV, bcR: p.bcR, bcH: p.bcH, bcC: p.bcC, bcQ: p.bcQ, bcF: p.bcF, bcS: p.bcS, bcGd: p.bcGd, bcSd: p.bcSd, bcTr: p.bcTr, bcNq: p.bcNq, bcL: p.bcL, bcOff: p.bcOff, bcLz: p.bcLz, bcLk: p.bcLk, bcBf: p.bcBf, bcMx: p.bcMx, lbL: p.lbL, lbP: p.lbP, lbQ: p.lbQ, bcFk: p.bcFk, bcFw: p.bcFw, bcFa: p.bcFa, bcNl: p.bcNl, bcNs: p.bcNs, bcNt: p.bcNt, bcRt: p.bcRt, bcPv: p.bcPv, bcNm: p.bcNm, bcRw: p.bcRw, bcRg: p.bcRg, bcGg: p.bcGg, bcGb: p.bcGb, bcGk: p.bcGk, bcDn: p.bcDn, bcDp: p.bcDp, bcDf: p.bcDf, mjD: p.mjD, mjDr: p.mjDr, mjN: p.mjN, mjT: p.mjT, mjNs: p.mjNs, bcLm: p.bcLm, bcLd: p.bcLd, bcLg: p.bcLg, bcLt: p.bcLt, bcMu: p.bcMu, bcGc: p.bcGc, bcIp: p.bcIp, bcIk: p.bcIk, bcIf: p.bcIf, bcIb: p.bcIb, bcCw: p.bcCw, bcCd: p.bcCd, bcCt: p.bcCt, bcCk: p.bcCk, bcCn: p.bcCn, bcCg: p.bcCg, bcCa: p.bcCa, bcCb: p.bcCb, bcCz: p.bcCz, bcCs: p.bcCs, bcTm: p.bcTm, bcRp: p.bcRp, frAuto: p.frAuto, bcCc: p.bcCc, bcCv: p.bcCv, bcCx: p.bcCx, bcSv: p.bcSv, bcSb: p.bcSb, bcW1: p.bcW1, bcW2: p.bcW2, bcMg: p.bcMg, bcSr: p.bcSr, bcSs: p.bcSs, bcRo: p.bcRo, bcRe: p.bcRe, fmOn: p.fmOn, fmA: p.fmA, fmN: p.fmN, fmEb: p.fmEb, fmT: p.fmT, fmR: p.fmR, fmV: p.fmV, fmB: p.fmB, fmS: p.fmS, fmH: p.fmH, fmHB: p.fmHB, fmQ: p.fmQ, fmX: p.fmX, fmLH: p.fmLH, fmU: p.fmU, fmP: p.fmP, fmI: p.fmI, fmTh: p.fmTh, fmC: p.fmC, fmE: p.fmE, fmK: p.fmK, fmPk: p.fmPk, fmPw: p.fmPw, fmPx: p.fmPx, fmVX: p.fmVX }); return st; }   // ∿ the quantum panel's knobs (replicated)
+        if (p.mode === "quant") { ctx.send("register", "setQuant", { pcCsInc: p.pcCsInc, d: p.d, m: p.m, ph: p.ph, eps: p.eps, seed: p.seed, K: p.K, T: p.T, nq: p.nq, dU: p.dU, M: p.M, sx: p.sx, kp: p.kp, sw: p.sw, st2: p.st2, U: p.U, uw: p.uw, sep: p.sep, qq: p.qq, gt: p.gt, qct: p.qct, eB: p.eB, en: p.en, eQ: p.eQ, eD: p.eD, eF: p.eF, eT: p.eT, eK: p.eK, eE: p.eE, eR: p.eR, eY: p.eY, eG: p.eG, eV: p.eV, eN: p.eN, eS: p.eS, eL: p.eL, eA: p.eA, eFk: p.eFk, eBk: p.eBk, dqT: p.dqT, dqD: p.dqD, dqL: p.dqL, dqC: p.dqC, dqCs: p.dqCs, dqSo: p.dqSo, dqSa: p.dqSa, dqOn: p.dqOn, dqN: p.dqN, pdOn: p.pdOn, pdN: p.pdN, pdQ: p.pdQ, pdW: p.pdW, hmOn: p.hmOn, hmN: p.hmN, hmD: p.hmD, hmQ: p.hmQ, pcC: p.pcC, pcCs: p.pcCs, bcOn: p.bcOn, bcN: p.bcN, bcU: p.bcU, bcV: p.bcV, bcR: p.bcR, bcH: p.bcH, bcC: p.bcC, bcQ: p.bcQ, bcF: p.bcF, bcS: p.bcS, bcGd: p.bcGd, bcSd: p.bcSd, bcTr: p.bcTr, bcNq: p.bcNq, bcL: p.bcL, bcOff: p.bcOff, bcLz: p.bcLz, bcLk: p.bcLk, bcBf: p.bcBf, bcMx: p.bcMx, lbL: p.lbL, lbP: p.lbP, lbQ: p.lbQ, bcFk: p.bcFk, bcFw: p.bcFw, bcFa: p.bcFa, bcNl: p.bcNl, bcNs: p.bcNs, bcNt: p.bcNt, bcRt: p.bcRt, bcPv: p.bcPv, bcNm: p.bcNm, bcRw: p.bcRw, bcRg: p.bcRg, bcGg: p.bcGg, bcGb: p.bcGb, bcGk: p.bcGk, bcGn: p.bcGn, bcDn: p.bcDn, bcDp: p.bcDp, bcDf: p.bcDf, bcDm: p.bcDm, bcDg: p.bcDg, bcDb: p.bcDb, bcDs: p.bcDs, bcVt: p.bcVt, bcKc: p.bcKc, bcMv: p.bcMv, bcVn: p.bcVn, bcVtg: p.bcVtg, bcAg: p.bcAg, bcAgB: p.bcAgB, bcAgK: p.bcAgK, bcAgA: p.bcAgA, bcAgQ: p.bcAgQ, bcAgS: p.bcAgS, bcSh: p.bcSh, bcShD: p.bcShD, bcShR: p.bcShR, bcShD2: p.bcShD2, bcShC: p.bcShC, bcShTx: p.bcShTx, bcShTy: p.bcShTy, mjD: p.mjD, mjDr: p.mjDr, mjN: p.mjN, mjT: p.mjT, mjNs: p.mjNs, bcLm: p.bcLm, bcLd: p.bcLd, bcLg: p.bcLg, bcLt: p.bcLt, bcMu: p.bcMu, bcGc: p.bcGc, bcIp: p.bcIp, bcIk: p.bcIk, bcIf: p.bcIf, bcIb: p.bcIb, bcCw: p.bcCw, bcCd: p.bcCd, bcCt: p.bcCt, bcCk: p.bcCk, bcCn: p.bcCn, bcCg: p.bcCg, bcCa: p.bcCa, bcCb: p.bcCb, bcCz: p.bcCz, bcCs: p.bcCs, bcTm: p.bcTm, bcRp: p.bcRp, frAuto: p.frAuto, bcCc: p.bcCc, bcCv: p.bcCv, bcCx: p.bcCx, bcSv: p.bcSv, bcSb: p.bcSb, bcW1: p.bcW1, bcW2: p.bcW2, bcMg: p.bcMg, bcSr: p.bcSr, bcSs: p.bcSs, bcRo: p.bcRo, bcRe: p.bcRe, fmOn: p.fmOn, fmA: p.fmA, fmN: p.fmN, fmEb: p.fmEb, fmT: p.fmT, fmR: p.fmR, fmV: p.fmV, fmB: p.fmB, fmS: p.fmS, fmH: p.fmH, fmHB: p.fmHB, fmQ: p.fmQ, fmX: p.fmX, fmLH: p.fmLH, fmU: p.fmU, fmP: p.fmP, fmI: p.fmI, fmTh: p.fmTh, fmC: p.fmC, fmE: p.fmE, fmK: p.fmK, fmPk: p.fmPk, fmPw: p.fmPw, fmPx: p.fmPx, fmVX: p.fmVX }); return st; }   // ∿ the quantum panel's knobs (replicated)
         if (p.mode === "ownclock") { ctx.send("register", "setOwnClock", { slot: p.slot ?? id, on: !!p.on }); return st; }   // ⧗ (replicated)
         if (p.mode === "slottempo") { ctx.send("register", "setSlotTempo", { slot: p.slot ?? id, s: p.s }); return st; }   // ⧗ a slot's clock tempo (LIVE, replicated) — distinct from the world ⏱÷tempo divisor
         if (p.mode === "clockgrain") { ctx.send("register", "setClockGrain", { grain: p.grain }); return st; }   // ⧗ clock grain (GLOBAL, replicated)
@@ -5218,7 +5229,7 @@ function makeWorldProgram() {
         if (p.mode === "swirl" && st.qlive && Array.isArray(p.qc)) { const _q = _qcSan(p.qc); if (!_q || !st.born) return st; return { ...st, qev: [...(st.qev || []).slice(-63), { at: (st.step ?? 0) + 1, ops: _q, seed: (+p.seed >>> 0) || 1 }] }; }   // ⊞ a LIVE circuit: an event at the next beat (the renderer applies it in the step loop, through the frame)
         if (p.mode === "swirl")    { if (!st.born) return st; if (Number.isFinite(+p.pb)) { if ((st.pubB | 0) >= (+p.pb | 0)) return st; st = { ...st, pubB: +p.pb | 0 }; }   /* (pb: a PUBLICATION named by its beat — every peer may send it, the first to arrive is applied, the rest are the same and dropped) */ const _l = Math.max(-8, Math.min(8, Math.round(+p.l || 0))), _ps = Number.isFinite(+p.step) && p.step !== null ? Math.round(+p.step * 1e6) / 1e6 : null; const _tq = Number.isFinite(+p.twa) && +p.twa > 0 ? +(+p.twa).toPrecision(9) : 0; const _two = Array.isArray(p.two) && p.two.length >= 6 ? p.two.slice(0, Math.min(7, p.two.length)).map((v) => Number.isFinite(+v) ? +(+v).toPrecision(9) : 0) : null, _qc = Array.isArray(p.qc) ? _qcSan(p.qc) : null, _escR2 = p.esc && Array.isArray(p.esc.r) && p.esc.r.length >= 4 && p.esc.r.length <= 4 * G ? [p.esc.r.map((v) => Number.isFinite(+v) ? Math.round(+v * 1e6) / 1e6 : 0), Math.round(Math.max(0.05, Math.min(1, +p.esc.dr || 0.25)) * 1e4) / 1e4, ((Math.round(+p.esc.x0 || 0) % G) + G) % G, Number.isFinite(+p.esc.y0) ? ((Math.round(+p.esc.y0) % G) + G) % G : G >> 1] : null, _esc = p.esc && Array.isArray(p.esc.re) && Array.isArray(p.esc.im) && p.esc.re.length === G && p.esc.im.length === G ? [p.esc.re.map((v) => Number.isFinite(+v) ? Math.round(+v * 1e6) / 1e6 : 0), p.esc.im.map((v) => Number.isFinite(+v) ? Math.round(+v * 1e6) / 1e6 : 0), ...(Array.isArray(p.esc.y) && p.esc.y.length === G ? [p.esc.y.map((v) => Number.isFinite(+v) ? Math.round(+v * 1e6) / 1e6 : 0)] : [])] : null;   /* ⚇ two particles · ⊞ a qubit circuit · ⫴ the escape well's level (cutPresent notes) */
           const _pstr = p.stripes && [p.stripes.x1, p.stripes.x2, p.stripes.w].every((v) => Number.isFinite(+v)) && +p.stripes.w > 0 ? [Math.round(+p.stripes.x1 * 100) / 100, Math.round(+p.stripes.x2 * 100) / 100, Math.round(Math.max(0.5, Math.min(G / 4, +p.stripes.w)) * 100) / 100, Math.round((+p.stripes.ph || 0) * 1e6) / 1e6, Math.round(Math.max(0, Math.min(8, Number.isFinite(+p.stripes.a) ? +p.stripes.a : 1)) * 1e4) / 1e4, Math.round(Math.max(0, Math.min(8, Number.isFinite(+p.stripes.a2) ? +p.stripes.a2 : Number.isFinite(+p.stripes.a) ? +p.stripes.a : 1)) * 1e4) / 1e4] : null;   /* ⚛ TWO STRIPES across x (the beam clock's light: [x1, x2 from the centre, width, the second's phase, amplitude]) */
-          const _pring = Array.isArray(p.pring) && p.pring.length === 2 && p.pring.every((v) => Number.isFinite(+v)) ? [Math.max(-4, Math.min(4, Math.round(+p.pring[0]))), Math.round(Math.max(1, Math.min(G / 4, +p.pring[1])) * 100) / 100] : null;   /* ⚛ ㊸ a DECLARED ring seed [ℓ, w] — built in the world from the two numbers (module note at cutPresent) */
+          const _pring = Array.isArray(p.pring) && (p.pring.length === 2 || p.pring.length === 3) && p.pring.every((v) => Number.isFinite(+v)) ? [Math.max(-4, Math.min(4, Math.round(+p.pring[0]))), Math.round(Math.max(1, Math.min(G / 4, +p.pring[1])) * 100) / 100, ...(p.pring.length === 3 && +p.pring[2] > 0 ? [Math.round(Math.max(10, Math.min(1e7, +p.pring[2])))] : [])] : null;   /* ⚛ ㊸ a DECLARED ring seed [ℓ, w, optional n0] — built in the world from the declared numbers (module note at cutPresent) */
           const _prad = p.prad && Array.isArray(p.prad.v) && p.prad.v.length >= 2 && p.prad.v.length <= 4 * G ? [Math.round(Math.max(0.05, Math.min(4, +p.prad.dr || 0.5)) * 1e4) / 1e4, Math.max(-4, Math.min(4, Math.round(+p.prad.kappa || 0))) + (p.prad.site ? 100 : 0), ...p.prad.v.map((v) => Number.isFinite(+v) ? +(+v).toPrecision(7) : 0)] : null;   /* ⚛F a radial pair field A(r)·e^{iκθ} (from BdG) */
           const _pv = _prad && Array.isArray(p.prad.vorts) && p.prad.vorts.length && p.prad.vorts.length <= 16 ? p.prad.vorts.filter((q) => Array.isArray(q) && q.length >= 3 && q.every((x) => Number.isFinite(+x))).map((q) => [Math.max(-8, Math.min(8, Math.round(+q[0]))), +(+q[1]).toPrecision(7), +(+q[2]).toPrecision(7), q.length >= 4 && +q[3] > 0 ? +(+q[3]).toPrecision(7) : 0]) : null;   /* ⚛F atomic multi-vortex list on prad: [[l, cx, cy, core], …] — single cutPresent beat, zero cutP overwrite race */
           if (!_l && _ps === null && !(+p.meas >= 2) && !_tq && !_two && !_qc && !_esc && !_escR2 && !_prad && !_pstr && !_pring) return st; const _mz = Number.isFinite(+p.meas) && +p.meas >= 2 ? Math.round(+p.meas) : 0; const _pc = _prad && Array.isArray(p.prad.c) && p.prad.c.length === 2 && p.prad.c.every((v) => Number.isFinite(+v)) && (+p.prad.c[0] || +p.prad.c[1]) ? [Math.round(+p.prad.c[0]), Math.round(+p.prad.c[1])] : null; const _pph = _prad && Number.isFinite(+p.prad.ph) && +p.prad.ph !== 0 ? Math.round(+p.prad.ph * 1e6) / 1e6 : 0;   /* (prad.c: the profile's centre moved off the trap's, cells; prad.ph: optional constant seed phase offset rad) */ const _kc = _pstr ? { pstr: _pstr } : _pring ? { pring: _pring } : _prad ? { prad: _prad, ...(_pc ? { pradc: _pc } : {}), ...(_pph ? { pradph: _pph } : {}), ...(_pv && _pv.length ? { pradv: _pv } : {}) } : _escR2 ? { pescr: _escR2 } : _esc ? { pesc: _esc } : _two ? { ptwo: _two } : _qc ? { pqc: [_qc, (+p.seed >>> 0) || 1] } : _tq ? { ptwa: [_tq, (+p.seed >>> 0) || 1, p.white ? 1 : 0, ...(Number.isFinite(+p.kb) && +p.kb > 0 ? [Math.min(G >> 1, Math.round(+p.kb))] : [])] } : _mz ? { pmeas: [_mz, (+p.seed >>> 0) || 1, Math.max(0, Math.min(1, Number.isFinite(+p.eps) ? +p.eps : 1))] } : _ps !== null ? { pstep: [_ps, Math.max(0, Math.min(32, Math.round(+p.m || 0)))] } : { swirl: [_l, Number.isFinite(+p.cx) && p.cx !== null ? +p.cx : null, Number.isFinite(+p.cy) && p.cy !== null ? +p.cy : null, ...(Number.isFinite(+p.core) && +p.core > 0 ? [+(+p.core).toPrecision(9)] : [])] };   // ⟳ a WINDING imprint (cutPresent note) — the kick's replicated path
@@ -5397,7 +5408,14 @@ function makeWorldProgram() {
         }
         if (p.mode === "setlock") return { ...st, lockMode: p.lock === "spring" ? "spring" : "inject" };   // lock mechanism: additive injection (medium-u1) vs soft spectral spring (ahc-butterfly)
         if (p.mode === "setstepper") return { ...st, stepper: p.stepper === "leapfrog" ? "leapfrog" : "spectral" };   // CPU linear stepper: leapfrog (local IFS conv) vs spectral (FFT) — perf choice, IDENTICAL physics. REPLICATED (in-node → deterministic).
-        if (p.mode === "setpot") return { ...st, pot: _potNorm({ ...(st.pot || {}), ...(p.patch || {}), ...Object.fromEntries(["drag", "gm", "hut"].filter((k2) => Array.isArray(p.patch?.[k2]) && p.patch[k2].length === 3 && +p.patch[k2][2] < 0).map((k2) => [k2, [p.patch[k2][0], p.patch[k2][1], (st.step | 0) + 2]])), ...(Array.isArray(p.patch?.nlc) && p.patch.nlc.length === 5 && +p.patch.nlc[4] < 0 ? { nlc: [...p.patch.nlc.slice(0, 4), (st.step | 0) + 2] } : {}), ...(Array.isArray(p.patch?.rep) && p.patch.rep.length === 6 && +p.patch.rep[4] < 0 ? { rep: [...p.patch.rep.slice(0, 4), (st.step | 0) + 2, p.patch.rep[5]] } : {}), ...(Array.isArray(p.patch?.rot) && p.patch.rot.length >= 3 && +p.patch.rot[2] < 0 ? { rot: [p.patch.rot[0], p.patch.rot[1], (st.step | 0) + 2, ...p.patch.rot.slice(3)] } : {}),   /* (⚛ ㊷ ㊶ ㊹ a start of −1: THIS slot's own beat when the declaration lands — the register cannot know a slot's step) */ ...(Array.isArray(p.patch?.ck) && p.patch.ck.length === 4 && +p.patch.ck[3] < 0 ? { ck: [p.patch.ck[0], p.patch.ck[1], p.patch.ck[2], (st.kstep | 0) + 2] } : {}), ...(Array.isArray(p.patch?.lc) && p.patch.lc.length === 2 && +p.patch.lc[1] < 0 ? { lc: [p.patch.lc[0], (st.kstep | 0) + 2] } : {}), ...(Array.isArray(p.patch?.rs) && p.patch.rs.length >= 3 && +p.patch.rs[1] < 0 ? { rs: [p.patch.rs[0], (st.kstep | 0) + 2, ...p.patch.rs.slice(2)] } : {}), ...(Array.isArray(p.patch?.fm) && p.patch.fm.length === 2 && +p.patch.fm[1] < 0 ? { fm: [p.patch.fm[0], (st.kstep | 0) + 2] } : {}), ...(Array.isArray(p.patch?.kr) && p.patch.kr.length === 3 && +p.patch.kr[1] < 0 ? { kr: [p.patch.kr[0], (st.kstep | 0) + 2, p.patch.kr[2]] } : {}), ...(Array.isArray(p.patch?.ff) && p.patch.ff.length === 5 && +p.patch.ff[4] < 0 ? { ff: [p.patch.ff[0], p.patch.ff[1], p.patch.ff[2], p.patch.ff[3], (st.kstep | 0) + 2] } : {}) }) };   /* (the clock servo step, pot.ck with a beat < 0: named by the WORLD beat when the verb lands, two beats on) */
+        if (p.mode === "slotmko") { const rawMk = typeof p.mko === "string" && /^[a-z0-9.,/-]{1,48}$/.test(p.mko) ? p.mko : null, oldMk = String(st.pot?.mko || st._dop?.mkk || ""), tgtMk = rawMk || String(st._dop?.mkk || ""), nextPot = { ...(st.pot || {}), mko: rawMk }; let mkoG = st._mkoG || null;
+          if (p.matchCk && oldMk !== tgtMk) { const gCur = (mkoG && mkoG.k === (st.kstep | 0)) ? mkoG.g : +st._dop?.gamma; const res = _rescalePotCk(st.pot, gCur, _cKOfMkW(oldMk), _cKOfMkW(tgtMk)); if (res.changed) { Object.assign(nextPot, res.patch); if (Number.isFinite(res.gamma) && res.gamma !== gCur) { ctx.send("register", "setGamma", { slot: id, gamma: res.gamma }); mkoG = { g: res.gamma, k: st.kstep | 0 }; } } }
+          return { ...st, pot: _potNorm(nextPot), ...(mkoG ? { _mkoG: mkoG } : {}) }; }   /* ◇ LIVE PER-SLOT SPECTRAL DIMENSION (pot.mko) + exact matched long-wave stiffness =c_K (replicated) */
+        if (p.mode === "vnplate") { const seq = ((st.vnCmd?.seq | 0) + 1); return { ...st, vnCmd: { kind: "plate", seq, at: st.step | 0, preset: p.preset !== undefined && p.preset !== null && Number.isFinite(+p.preset) ? Math.max(0, Math.min(5, +p.preset | 0)) : null, tag: p.tag !== undefined && p.tag !== null && Number.isFinite(+p.tag) ? Math.max(-2, Math.min(2, +p.tag | 0)) : null, flip: !!p.flip, toggleSym: !!p.toggleSym, incTag: !!p.incTag, singleSite: !!p.singleSite } }; }   /* ⚛ ㊺″ imprint or live-mutate localized Gabor holographic genome plate in P1 (replicated) */
+        if (p.mode === "vnablate") { const seq = ((st.vnCmd?.seq | 0) + 1); return { ...st, vnCmd: { kind: "ablate", seq, at: st.step | 0, radius: Number.isFinite(+p.radius) ? Math.max(0, Math.min(G / 2, +p.radius)) : 0 } }; }   /* ⚛ ㊺″ Parent Ablation on P2 & P1 synchronously: keep 1 daughter ring + its 1 copied micro-plate (replicated) */
+        if (p.mode === "algop") { const seq = ((st.algCmd?.seq | 0) + 1), op = ["preset", "composeY", "square", "dual", "seed2", "seedShift", "seedFmSheaf", "quineStep", "ablateP1", "ablateP2", "metaPulse", "quote"].includes(p.op) ? p.op : "preset"; return { ...st, algCmd: { op, seq, at: st.step | 0, preset: p.preset !== undefined && Number.isFinite(+p.preset) ? Math.max(0, Math.min(11, +p.preset | 0)) : 1, kernel: p.kernel !== undefined ? ((+p.kernel | 0) ? 1 : 0) : undefined, vSlot: p.vSlot !== undefined && Number.isFinite(+p.vSlot) ? Math.max(0, Math.min(NS - 1, +p.vSlot | 0)) : Math.min(1, NS - 1), p2Slot: p.p2Slot !== undefined && Number.isFinite(+p.p2Slot) ? Math.max(0, Math.min(NS - 1, +p.p2Slot | 0)) : Math.min(3, NS - 1), lA: Number.isFinite(+p.lA) ? Math.max(-4, Math.min(4, +p.lA | 0)) : 1, lB: Number.isFinite(+p.lB) ? Math.max(-3, Math.min(3, +p.lB | 0)) : 1, sx: Number.isFinite(+p.sx) ? Math.round(Math.max(-12.5664, Math.min(12.5664, +p.sx)) * 1e4) / 1e4 : 0, sy: Number.isFinite(+p.sy) ? Math.round(Math.max(-12.5664, Math.min(12.5664, +p.sy)) * 1e4) / 1e4 : 0, w: Number.isFinite(+p.w) ? Math.max(1, Math.min(G / 4, +p.w)) : 7, n0: Number.isFinite(+p.n0) && +p.n0 > 0 ? Math.round(+p.n0) : 0, a: Number.isFinite(+p.a) ? Math.round(Math.max(-4, Math.min(4, +p.a)) * 100) / 100 : 0.5, radius: Number.isFinite(+p.radius) ? Math.max(0, Math.min(G / 2, +p.radius)) : 0 } }; }   /* ⚛ ㊺‴ Algebraic-Geometric Physical λ-Calculus combinators (P1 φ₊ & V φ₋), Wave Quine f ⊛ f, atomic (P1+P2) disk ablation, Metaplectic FRFT F^a pulse, Homoiconic Quote (P2→P1,V), C₄/p4g shifted seeds, Act 68↔67 FM-Sheaf seed, and 2-port Fusion Gate seed on P2 (replicated) */
+        if (p.mode === "cohop") { const seq = ((st.cohCmd?.seq | 0) + 1), op = ["init", "reseed", "opS", "opT", "opTi", "opST3", "seedSky", "seedTheta", "projLLL", "chi2Raw", "twist", "berryLoop", "monodromy", "sweepStop"].includes(p.op) ? p.op : "init"; return { ...st, cohCmd: { op, seq, at: st.step | 0, mode: p.modeId !== undefined && Number.isFinite(+p.modeId) ? Math.max(0, Math.min(4, +p.modeId | 0)) : 0, r: p.r !== undefined && Number.isFinite(+p.r) ? Math.max(1, Math.min(3, +p.r | 0)) : 1, d: p.d !== undefined && Number.isFinite(+p.d) ? Math.max(-4, Math.min(4, +p.d | 0)) : 3, d2: p.d2 !== undefined && Number.isFinite(+p.d2) ? Math.max(-4, Math.min(4, +p.d2 | 0)) : 1, conj: p.conj ? 1 : 0, tx: Number.isFinite(+p.tx) ? Math.round(Math.max(-12.5664, Math.min(12.5664, +p.tx)) * 1e4) / 1e4 : 0, ty: Number.isFinite(+p.ty) ? Math.round(Math.max(-12.5664, Math.min(12.5664, +p.ty)) * 1e4) / 1e4 : 0, seed: p.seed !== undefined && Number.isFinite(+p.seed) ? ((+p.seed >>> 0) || 137) : 137, p1Slot: p.p1Slot !== undefined && Number.isFinite(+p.p1Slot) ? Math.max(0, Math.min(NS - 1, +p.p1Slot | 0)) : Math.min(2, NS - 1), vSlot: p.vSlot !== undefined && Number.isFinite(+p.vSlot) ? Math.max(0, Math.min(NS - 1, +p.vSlot | 0)) : Math.min(1, NS - 1), p3Slot: p.p3Slot !== undefined && Number.isFinite(+p.p3Slot) ? Math.max(0, Math.min(NS - 1, +p.p3Slot | 0)) : Math.min(4, NS - 1), fromSlot: p.fromSlot !== undefined && Number.isFinite(+p.fromSlot) ? Math.max(-1, Math.min(NS - 1, +p.fromSlot | 0)) : -1 } }; }   /* ⚛ ㊻ Native Algebraic Coherent Sheaves, Multi-Slot Rank-r Vector Bundles, Haldane–Rezayi Twist, χ⁽²⁾ Tensor Product & Pic⁰(E) Berry/Monodromy (replicated) */
+        if (p.mode === "setpot") return { ...st, pot: _potNorm({ ...(st.pot || {}), ...(p.patch || {}), ...Object.fromEntries(["drag", "gm", "hut"].filter((k2) => Array.isArray(p.patch?.[k2]) && p.patch[k2].length === 3 && +p.patch[k2][2] < 0).map((k2) => [k2, [p.patch[k2][0], p.patch[k2][1], (st.step | 0) + 2]])), ...(Array.isArray(p.patch?.nlc) && p.patch.nlc.length === 5 && +p.patch.nlc[4] < 0 ? { nlc: [...p.patch.nlc.slice(0, 4), (st.step | 0) + 2] } : {}), ...(Array.isArray(p.patch?.rep) && (p.patch.rep.length === 6 || p.patch.rep.length === 9) && +p.patch.rep[4] < 0 ? { rep: [...p.patch.rep.slice(0, 4), (st.step | 0) + 2, ...p.patch.rep.slice(5)] } : {}), ...(Array.isArray(p.patch?.rot) && p.patch.rot.length >= 3 && +p.patch.rot[2] < 0 ? { rot: [p.patch.rot[0], p.patch.rot[1], (st.step | 0) + 2, ...p.patch.rot.slice(3)] } : {}),   /* (⚛ ㊷ ㊶ ㊹ a start of −1: THIS slot's own beat when the declaration lands — the register cannot know a slot's step) */ ...(Array.isArray(p.patch?.ck) && p.patch.ck.length === 4 && +p.patch.ck[3] < 0 ? { ck: [p.patch.ck[0], p.patch.ck[1], p.patch.ck[2], (st.kstep | 0) + 2] } : {}), ...(Array.isArray(p.patch?.lc) && p.patch.lc.length === 2 && +p.patch.lc[1] < 0 ? { lc: [p.patch.lc[0], (st.kstep | 0) + 2] } : {}), ...(Array.isArray(p.patch?.rs) && p.patch.rs.length >= 3 && +p.patch.rs[1] < 0 ? { rs: [p.patch.rs[0], (st.kstep | 0) + 2, ...p.patch.rs.slice(2)] } : {}), ...(Array.isArray(p.patch?.fm) && p.patch.fm.length === 2 && +p.patch.fm[1] < 0 ? { fm: [p.patch.fm[0], (st.kstep | 0) + 2] } : {}), ...(Array.isArray(p.patch?.kr) && p.patch.kr.length === 3 && +p.patch.kr[1] < 0 ? { kr: [p.patch.kr[0], (st.kstep | 0) + 2, p.patch.kr[2]] } : {}), ...(Array.isArray(p.patch?.ff) && p.patch.ff.length === 5 && +p.patch.ff[4] < 0 ? { ff: [p.patch.ff[0], p.patch.ff[1], p.patch.ff[2], p.patch.ff[3], (st.kstep | 0) + 2] } : {}) }) };   /* (the clock servo step, pot.ck with a beat < 0: named by the WORLD beat when the verb lands, two beats on) */
         //   ⟳ FLOQUET REQUEST (2026-10-07) — a replicated EVENT pinned to a FRONTIER: the cascade cycle after this beat. It captures its inputs
         //   (the symbol's name and pose, the landscape's V, genome, dials and lens shift), so every peer — a joiner included, whenever it gets
         //   there — computes the SAME result from the same frontier (the renderer's _floqRun, idle-chunked). Nothing in the field changes.
@@ -5800,7 +5818,7 @@ function makeWorldProgram() {
           pufLast: Object.fromEntries([...Object.entries(st.pufLast || {}).filter(([k]) => k !== ck).slice(-7), [ck, { hex: p.hex, at: p.at }]]) }; },
       liveEta: (st, p) => (st.guide?.shape === "live" && (st.guide.seq | 0) === (p?.seq | 0) && !(+st.guide.eta > 0) && +p.eta > 0) ? { ...st, guide: { ...st.guide, eta: +p.eta, e1: +p.e1, etaAt: (p.at | 0) + 2 } } : st,
       holoField: (st, p) => { const q = st.holoReq; if (!q || !p?.re) return st;
-        if (q.well) return { ...st, holoReq: null, holoPlate: { layers: [...((st.holoPlate && st.holoPlate.layers) || []), { P: _guideProfile(p.re, p.im, _opAtAge(_clkA(st, st.kstep ?? 0), st._dop?.mkk).lam.re, G, q.sk), w: q.V0, sk: q.sk, well: true }].slice(-8), last: null } };   // ✍ a well exposure
+        if (q.well) return { ...st, holoReq: null, holoPlate: { layers: [...((st.holoPlate && st.holoPlate.layers) || []), { P: _guideProfile(p.re, p.im, _opAtAge(_clkA(st, st.kstep ?? 0), _mkW(st)).lam.re, G, q.sk), w: q.V0, sk: q.sk, well: true }].slice(-8), last: null } };   // ✍ a well exposure
         const g = _holoRecord(st, { re: p.re, im: p.im }, q.V0, q.osc, q.T, (st.guide?.seq | 0) + 1, q.loss, !!q.refl);
         if (q.plate) return { ...st, holoReq: null, ...(g ? { holoPlate: _plateAdd(st.holoPlate, g) } : {}) };   // ✺ an exposure: onto the plate
         return { ...st, holoReq: null, ...(g ? { guide: g } : {}) }; },
@@ -5809,7 +5827,8 @@ function makeWorldProgram() {
       //   force AT ONCE (no handover ramp), a fresh seq (the GPU's guide / self-write state re-seeds from it), the clock reference of now. A plain well returns as
       //   it was; an emerged one returns with its live written structure and keeps writing (sw). (2026-10-29, user: restore the stored well.)
       restoreWell: (st, p) => { const w = p?.well; if (!w || !Array.isArray(w.P) || w.P.length !== N || !st.born) return st;
-        return { ...st, guide: { ...w, at: st.step ?? 0, seq: (st.guide?.seq | 0) + 1, wref: { a: Math.round(1e6 * _clkA(st, st.kstep | 0)) / 1e6, dt: Math.round(1e9 * _dtAtK(st, st.kstep | 0)) / 1e9, ...(st._dop?.mkk ? { mk: st._dop.mkk } : {}) } } }; },
+        const _m = _mkW(st);
+        return { ...st, guide: { ...w, at: st.step ?? 0, seq: (st.guide?.seq | 0) + 1, wref: { a: Math.round(1e6 * _clkA(st, st.kstep | 0)) / 1e6, dt: Math.round(1e9 * _dtAtK(st, st.kstep | 0)) / 1e9, ...(_m ? { mk: _m } : {}) } } }; },
       recallField: (st, p) => {
         const e0 = _energy(p.re, p.im);
         // PIN TARGET = the STORED ATTRACTOR pl.a (medium-u1:1308 V.att = pl.a) — what W was held to at store, so V
@@ -6174,7 +6193,7 @@ function makeWorldProgram() {
   const _exStep = (st, re, im, k, dt, sub) => { if (!st.exLive || !st.lvB) return null; const lm = st.linMode ?? 0, d = st._dop || {};
     if (!_exFree(st)) return null;
     const sg = (st.rewLeft | 0) > 0 ? -1 : 1, j = st.exBeats | 0, kS = (j === 0 && sg > 0) ? k : (Number.isFinite(st.exKs) ? st.exKs : k), kU = sg > 0 ? kS + j : kS + j - 1;
-    dt = _dtAtK(st, kU); const op = _nhOp(_genOpOf(_genOpW, _opAtAge(_clkA(st, kU), st._dop?.mkk), st.fieldTilt, st.pot, _gtkW(st)), d.nh, G, _nhMemo), g = lm === 0 ? (Number.isFinite(+d.gamma) ? +d.gamma : SOL_GAMMA) : 0, isat = (+d.isat > 0) ? +d.isat : SOL_ISAT;   // (+ ⇀ κ, θ now: a κ change mid-run breaks the rewind, as the stepper choice would)
+    dt = _dtAtK(st, kU); const op = _nhOp(_genOpOf(_genOpW, _opAtAge(_clkA(st, kU), _mkW(st)), st.fieldTilt, st.pot, _gtkW(st)), d.nh, G, _nhMemo), g = lm === 0 ? (Number.isFinite(+d.gamma) ? +d.gamma : SOL_GAMMA) : 0, isat = (+d.isat > 0) ? +d.isat : SOL_ISAT;   // (+ ⇀ κ, θ now: a κ change mid-run breaks the rewind, as the stepper choice would)
     const K = (+d.sigma > 0 && g > 0) ? _nlocKhat(op.lam.re, G, +d.sigma) : null;
     const r = _bitLeg(_flat(re, im), op.lam, Math.max(1, sub | 0), sg, dt, g, isat, mixedRadix2d, G, st.lvB, K, _guideV(_guideNow(st, "ex"), N)), nre = new Array(N), nim = new Array(N);   // + ✍ the guide (its depth V0; osc is not in the exact law)
     for (let c = 0; c < N; c++) { nre[c] = r.a[2 * c]; nim[c] = r.a[2 * c + 1]; }
@@ -6908,10 +6927,10 @@ function makeWorldProgram() {
         if (Array.isArray(p.pring)) {   // ⚛ ㊸ THE DECLARED RING SEED (2026-11-22, user: "all peers compute by themselves"): ψ = (r/w)^|ℓ|·e^{−r²/2w²}·e^{iℓθ} about the centre, from the two declared
           //   numbers — every peer builds the same field here; the norm KEPT (the slot's own budget). The ring itself is then found by the MEDIUM: the bath's damping at T 0 is its own
           //   imaginary-time flow at fixed norm, the same law the 🧪 lab relaxes by hand
-          const [l, w] = p.pring, c0 = (G - 1) / 2, kr = new Array(N), ki = new Array(N); let E0 = 0, E1 = 0; for (let c = 0; c < N; c++) E0 += p.re[c] * p.re[c] + p.im[c] * p.im[c];
+          const [l, w, n0] = p.pring, c0 = (G - 1) / 2, kr = new Array(N), ki = new Array(N); const hasN0 = Number.isFinite(+n0) && +n0 > 0; let E0 = 0, E1 = 0; if (!hasN0) for (let c = 0; c < N; c++) E0 += p.re[c] * p.re[c] + p.im[c] * p.im[c];
           for (let c = 0; c < N; c++) { const X = (c % G) - c0, Y = ((c / G) | 0) - c0, r = Math.sqrt(X * X + Y * Y), a = Math.pow(r / w, Math.abs(l)) * Math.exp(-(r * r) / (2 * w * w)), th = l * Math.atan2(Y, X); kr[c] = a * Math.cos(th); ki[c] = a * Math.sin(th); E1 += a * a; }
-          const sc = Math.sqrt((E0 > 0 ? E0 : 1) / Math.max(1e-30, E1)); for (let c = 0; c < N; c++) { kr[c] *= sc; ki[c] *= sc; }
-          ctx.send("slot_" + _sl, "refreshField", { re: kr, im: ki, unrot: Number.isFinite(p.unrot) ? p.unrot : null, at: Number.isFinite(p.at) ? p.at : null, keepE0: true });
+          const sc = Math.sqrt((hasN0 ? +n0 : (E0 > 0 ? E0 : 1)) / Math.max(1e-30, E1)); for (let c = 0; c < N; c++) { kr[c] *= sc; ki[c] *= sc; }
+          ctx.send("slot_" + _sl, "refreshField", { re: kr, im: ki, unrot: Number.isFinite(p.unrot) ? p.unrot : null, at: Number.isFinite(p.at) ? p.at : null, keepE0: !hasN0 });
           return st; }
         if (Array.isArray(p.prad)) {   // ⚛F THE PAIR FIELD loaded: ψ(x, y) = A(r)·e^{iκθ} about the trap's centre (A from BdG: √(n/2), n the atoms' density; samples every dr) — the field REPLACED, its norm the pairs (not kept); optional atomic p.pradv = [[l, cx, cy, core], …] imprints all vortices simultaneously in one cutPresent beat
           const dr = +p.prad[0], k0 = +p.prad[1], site = k0 >= 50, ka = site ? k0 - 100 : k0, A = p.prad.slice(2), c0 = site ? G / 2 : (G - 1) / 2, kr = new Array(N), ki = new Array(N);   /* (site: centred ON the lattice site G/2 — the pair's relative origin, where a contact acts) */
@@ -7062,9 +7081,10 @@ function makeWorldProgram() {
       //   (seqAdd: births, seeds, the bath, the post, the carrier, the drag, the copy, the Majoranas). Physical quantities that need the medium (gn, c_s, the beat's dt) are
       //   declared dimensionless and derived by each peer's step from its own slot (pot.drag, pot.gm) — nothing computed is sent
       runAct: (st, p, ctx) => { const q = { ..._ACT_QDEF, ...(st.quant || {}) }, k = st.kstep | 0, n = p.n | 0, i = Math.max(0, Math.min(NS - 1, p.slot | 0)), U = Math.max(0, +q.bcU || 0), gd = Math.max(0.005, +q.bcGd || 0.05), sd = Math.max(1, q.bcSd | 0), Dof = (lt) => 2 * gd * Math.pow(10, +lt || 0), hot = Dof(q.bcH), cold = Dof(q.bcC);
-        const S = [], at = (d, sl, mode, ex = {}) => S.push([d, [sl, mode, ex]]), CLR = { sep2: false, u2: 0, esc: null, stir: null, pins: null, hsteer: null, hbeam: null, rot: null, fp: null, fq: null, rel: null, rm: null, lk: null, fm: null, gm: null, nlc: null, hut: null, mj: null, drag: null, sg: null, rep: null }; let qn = q;
+        const S = [], at = (d, sl, mode, ex = {}) => S.push([d, [sl, mode, ex]]), CLR = { sep2: false, u2: 0, esc: null, stir: null, pins: null, hsteer: null, hbeam: null, rot: null, fp: null, fq: null, rel: null, rm: null, lk: null, fm: null, gm: null, nlc: null, hut: null, mj: null, drag: null, sg: null, rep: null, terr: null, cavc: null, vn: null, alg: null, coh: null, mko: null }; let qn = q;
         if (p.kind === "bec") {
-          if (n === 57 || n === 62) { qn = { ...q, bcOn: (+q.bcOn | 0) + 1, bcN: n, pdOn: 0, hmOn: 0, pcC: 0 };
+          if (n === 57 || n === 62) { const wasMv = (q.bcN | 0) === 65 || (q.bcN | 0) === 66 || (q.bcN | 0) === 67 || (q.bcN | 0) === 68; qn = { ...q, bcOn: (+q.bcOn | 0) + 1, bcN: n, pdOn: 0, hmOn: 0, pcC: 0 };
+            if (wasMv) { at(1, 0, "coupler", { clear: true }); for (const sl of [1, 2, 3]) if (sl < NS) { at(1, sl, "linkrate", { s: 1 }); if (sl !== i) at(1, sl, "setpot", { patch: CLR }); } }
             at(1, i, "lensobj", { obj: "blob" }); at(1, i, "start", {}); at(1, i, "setgamma", { slot: i, gamma: -U }); at(1, i, "setisat", { slot: i, isat: 1000 });   /* (routed THROUGH slot i: a sequence step's routing slot overrides a verb's own slot param — through slot 0 the γ landed on slot 0) */ at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
             const d0 = 60; for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 0 }], ["guidepref", { ho: "abrupt", gain: "0", pcf: 0 }], ["setguide", { on: false }], ["start", {}]]) at(d0, i, m, x);
             if (n === 57) { at(d0, i, "setpot", { patch: CLR }); at(d0, 0, "bath", { gd, seed: sd, sl: 1 << i, rp: { D0: hot, D1: cold, hold: 300, tau: Math.max(10, q.bcQ | 0) } }); }
@@ -7072,14 +7092,184 @@ function makeWorldProgram() {
               const Mm = Math.max(0, q.bcNm | 0), Ul0 = Math.max(0, +q.bcNl || 0), sg0 = Math.max(1, +q.bcNs || 8);
               at(d0, i, "setpot", { patch: { ...CLR, fm: [1, -1], nlc: tau > 0 ? [Ul0, sg0, md, tau, -1] : Mm > 0 ? [Ul0, sg0, -1, Mm, -1] : [Ul0, sg0], stir: pv > 0 ? [pv, 1.5, 0, 0, 0] : null } });   /* (τ_r > 0: the mediator · else the span M > 0: instantaneous on the medium's MEAN geometry (the default) · else the per-beat kernel) */
               const rw = +q.bcRw || 0, rg = Math.max(0, +q.bcRg || 0); at(d0 + 12, i, "swirl", { pring: [l, w] }); at(d0 + 12, 0, "bath", { D: 0, gd: 0.2, seed: sd, sl: 1 << i, rp: null }); if (rw) at(d0 + 12, i, "setpot", { patch: { rot: [0, rw, -1] } });
-              at(d0 + 12 + tr, 0, "bath", rg > 0 ? { D: 0, gd: rg, seed: sd, sl: 1 << i, rp: null } : { D: 0, gd: 0, rp: null, sl: 0 }); at(d0 + 12 + tr, i, "setpot", { patch: { stir: null, ...(+q.bcGg > 0 ? { sg: [+q.bcGg, Math.max(1e-3, +q.bcGb || 0.4), Math.max(0, +q.bcGk || 0)] } : {}) } }); } }   /* (bcGg > 0: the RESERVOIR also feeds the cloud — a stimulated, saturating gain from the moment the ring runs on its own: copies refill · bcRw: the RESERVOIR co-rotates at Ω (rad/beat — ⑩'s machinery: the damping relaxes toward H − Ω·L_z within the medium's speed limit); bcRg > 0: that damping KEPT after the relaxation — the ring held by a driven-dissipative balance; 0: closed) */   /* (㊸: the declared seed on a pinning post, relaxed by the medium's own damping, then closed) */
+              at(d0 + 12 + tr, 0, "bath", rg > 0 ? { D: 0, gd: rg, seed: sd, sl: 1 << i, rp: null } : { D: 0, gd: 0, rp: null, sl: 0 }); at(d0 + 12 + tr, i, "setpot", { patch: { stir: null, ...(+q.bcGg > 0 ? { sg: [+q.bcGg, Math.max(1e-3, +q.bcGb || 0.4), Math.max(0, +q.bcGk || 0), ...(+q.bcGn > 0 ? [Math.max(0, Math.round(+q.bcGn))] : [])] } : {}) } }); } }   /* (bcGg > 0: the RESERVOIR also feeds the cloud — a stimulated, saturating gain (+ optional carrying capacity bcGn) from the moment the ring runs on its own: copies refill · bcRw: the RESERVOIR co-rotates at Ω (rad/beat — ⑩'s machinery: the damping relaxes toward H − Ω·L_z within the medium's speed limit); bcRg > 0: that damping KEPT after the relaxation — the ring held by a driven-dissipative balance; 0: closed) */   /* (㊸: the declared seed on a pinning post, relaxed by the medium's own damping, then closed) */
           else if (n === 61) { qn = { ...q, bcN: 61 }; at(1, i, "setpot", { patch: { stir: null, gm: null, drag: null } }); }
           else if (n >= 58 && n <= 60) { qn = { ...q, bcN: n }; at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 }); const B = -1;
             if (n === 58) at(1, i, "setpot", { patch: { gm: null, stir: null, drag: [Math.max(0, +q.bcSv || 0), Math.max(0, +q.bcSs || 0), B] } });
             if (n === 59) { at(1, i, "kick", { kto: q.bcFk | 0 }); at(1, i, "setpot", { patch: { gm: null, stir: null, drag: [Math.max(0, +q.bcSv || 0), 0, B] } }); }
             if (n === 60) at(1, i, "setpot", { patch: { stir: null, drag: null, gm: [Math.max(0, Math.min(1, +q.bcFa || 0)), Math.max(0, +q.bcFw || 0), B] } }); }
-          else if (n === 64) { qn = { ...q, bcN: 64 }; at(1, i, "setpot", { patch: { rep: +q.bcDn > 0 ? [Math.max(0, Math.min(GEN_N - 1, +q.lbP | 0)), +q.lbQ >= 0 ? +q.lbQ | 0 : -1, Math.max(1, +q.bcDn), Math.max(1, q.bcDp | 0), -1, Math.max(0.5, +q.bcDf || 3)] : null } }); }   /* (㊺ replication by feedback — module note at _repDivide; bcDn 0: off) */
-          else if (n === 63) { qn = { ...q, bcN: 63 }; at(1, i, "setpot", { patch: { hut: [Math.max(0, Math.min(GEN_N - 1, +q.lbP | 0)), +q.lbQ >= 0 ? +q.lbQ | 0 : -1, -1] } }); } }
+          else if (n === 64) { qn = { ...q, bcN: 64 }; const dm = Math.max(0, Math.min(8, q.bcDm | 0)), dg = Math.max(0, Math.min(GEN_N - 1, Number.isFinite(+q.bcDg) ? (+q.bcDg | 0) : 12)), nb0 = Math.max(1e-3, +q.bcGb || 0.4), nCap0 = +q.bcGn > 0 ? Math.max(0, Math.round(+q.bcGn)) : 0, sgP = +q.bcGg > 0 ? { sg: [+q.bcGg, nb0, Math.max(0, +q.bcGk || 0), ...(nCap0 > 0 ? [nCap0] : [])] } : {};
+            const terrP = +q.bcVt > 0 ? [dm, Math.min(1, +q.bcVt), 0] : null;
+            const cavcP = dm >= 4 && +q.bcKc > 0 ? [dm, Math.min(10, +q.bcKc), nb0, nCap0, 1] : null;
+            const repP = dm < 4 && +q.bcDn > 0 ? [dg, +q.lbQ >= 0 ? +q.lbQ | 0 : -1, Math.max(1, +q.bcDn), Math.max(1, q.bcDp | 0), -1, Math.max(0.5, +q.bcDf || 3), ...(dm > 0 ? [dm, Math.max(0, Math.round(+q.bcDb || 0)), Math.max(0, Math.round(+q.bcDs || 0))] : [])] : null;
+            at(1, i, "setpot", { patch: { ...sgP, rep: repP, terr: terrP, cavc: cavcP, vn: null, alg: null, coh: null } }); }   /* (㊺ Native Wave-Optics Meta-Circular / Continuous GPU Cavity-Condensate replication + Fractal IFS Terrain — topo-rep.js / ifs-gpu applyEyeCavityCouple) */
+          else if (n === 65) {   /* ⚛ ㊺′ DIMENSION-GATED MORPHOGENESIS & MULTIVERSE SPECIATION (◇ d_s × pot.mko × ⇀ × ◐eye): matched long-wave stiffness c_K(α)/c_K(0.03) across P2 (d_s 3.5), P1 (d_s 2.1 classical), V (d_s 4.2 deep fractal) on one synchronized clock */
+            if (Array.isArray(st._seq) && st._seq.length) st = { ...st, _seq: st._seq.filter((e) => e.tag !== "act65" && e.tag !== "act66" && e.tag !== "act67" && e.tag !== "act68") };
+            const mv = Math.max(1, Math.min(2, q.bcMv | 0 || 1));
+            qn = { ...q, bcOn: (+q.bcOn | 0) + 1, bcN: 65, bcMv: mv, pdOn: 0, hmOn: 0, pcC: 0 };
+            const cRef = _cKOfMkW("a0.03"), dm = Math.max(4, Math.min(8, q.bcDm | 0 || 6)), l = q.bcL | 0 || 1, sg0 = Math.max(1, +q.bcNs || 12), w = (4 + 3 * (Math.abs(l) - 1)) * Math.pow(sg0 / 8, 1.5), tr = Math.max(0, q.bcRt | 0 || 240), pv = Math.max(0, +q.bcPv || 0), Mm = Math.max(0, q.bcNm | 0), Ul0 = Math.max(0, +q.bcNl || 0.68), nb0 = Math.max(1e-3, +q.bcGb || 6), nCap0 = +q.bcGn > 0 ? Math.max(0, Math.round(+q.bcGn)) : 0, gg0 = Math.max(0, +q.bcGg || 0.018), gk0 = Math.max(0, +q.bcGk || 0.004), vt0 = Math.max(0, +q.bcVt || 0.06), kc0 = Math.max(0, +q.bcKc || 1.5), d0 = 60, r5 = (v) => +(+v).toPrecision(5);
+            at(1, 0, "coupler", { clear: true }); at(1, 0, "homog", { on: true }); at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            for (const sl of [1, 2, 3]) if (sl < NS) at(1, sl, "linkrate", { s: 1 });
+            if (mv === 1) {
+              at(1, 0, "hololive", { on: false });
+              const branches = [[3, "a0.03"], [2, "a0"], [1, "a0.06"]].filter(([sl]) => sl < NS);
+              let bMask = 0;
+              for (const [sl, mk] of branches) {
+                bMask |= (1 << sl);
+                const sc = _cKOfMkW(mk) / cRef, Us = r5(U * sc), Uls = r5(Ul0 * sc), pvs = r5(pv * sc), gs = r5(gg0 * sc), kps = r5(gk0 * sc), vts = r5(vt0 * sc), kcs = r5(kc0 * sc);
+                at(1, sl, "lensobj", { obj: "blob" }); at(1, sl, "start", {}); at(1, sl, "setgamma", { slot: sl, gamma: -Us }); at(1, sl, "setisat", { slot: sl, isat: 1000 });
+                for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 0 }], ["guidepref", { ho: "abrupt", gain: "0", pcf: 0 }], ["setguide", { on: false }], ["start", {}]]) at(d0, sl, m, x);
+                at(d0, sl, "setpot", { patch: { ...CLR, mko: mk, fm: [1, -1], nlc: Mm > 0 ? [Uls, sg0, -1, Mm, -1] : [Uls, sg0], stir: pvs > 0 ? [pvs, 1.5, 0, 0, 0] : null } });
+                at(d0 + 12, sl, "swirl", { pring: [l, w] });
+                at(d0 + 12 + tr, sl, "setpot", { patch: { stir: null, sg: gs > 0 ? [gs, nb0, kps, ...(nCap0 > 0 ? [nCap0] : [])] : null, terr: vts > 0 ? [dm, Math.min(1, vts), 0] : null, cavc: kcs > 0 ? [dm, Math.min(10, kcs), nb0, nCap0, 1] : null } });
+              }
+              at(d0 + 12, 0, "bath", { D: 0, gd: 0.2, seed: sd, sl: bMask, rp: null });
+              at(d0 + 12 + tr, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            } else {
+              const p2 = Math.min(3, NS - 1);
+              at(1, p2, "lensobj", { obj: "blob" }); at(1, p2, "start", {}); at(1, p2, "setgamma", { slot: p2, gamma: -U }); at(1, p2, "setisat", { slot: p2, isat: 1000 });
+              for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 0 }], ["guidepref", { ho: "abrupt", gain: "0", pcf: 0 }], ["setguide", { on: false }], ["start", {}]]) at(d0, p2, m, x);
+              at(d0, p2, "setpot", { patch: { ...CLR, mko: "a0.03", fm: [1, -1], nlc: Mm > 0 ? [Ul0, sg0, -1, Mm, -1] : [Ul0, sg0], stir: pv > 0 ? [pv, 1.5, 0, 0, 0] : null } });
+              at(d0 + 12, p2, "swirl", { pring: [l, w] });
+              at(d0 + 12, 0, "bath", { D: 0, gd: 0.2, seed: sd, sl: 1 << p2, rp: null });
+              at(d0 + 12 + tr, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+              at(d0 + 12 + tr, p2, "setpot", { patch: { stir: null, sg: gg0 > 0 ? [gg0, nb0, gk0, ...(nCap0 > 0 ? [nCap0] : [])] : null, terr: vt0 > 0 ? [dm, Math.min(1, vt0), 0] : null, cavc: kc0 > 0 ? [dm, Math.min(10, kc0), nb0, nCap0, 1] : null } });
+              for (const [sl, mk, kap, damp, op] of [[1, "a0.06", 0.25, 0.28, { frft: 0.5 }], [2, "a0", 0.25, 0.28, null]]) if (sl < NS && sl !== p2) {
+                const sc = _cKOfMkW(mk) / cRef, Us = r5(U * sc), Uls = r5(Ul0 * sc);
+                at(1, sl, "lensobj", { obj: "void" }); at(1, sl, "start", {}); at(1, sl, "setgamma", { slot: sl, gamma: -Us }); at(1, sl, "setisat", { slot: sl, isat: 1000 });
+                for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 0 }], ["guidepref", { ho: "abrupt", gain: "0", pcf: 0 }], ["setguide", { on: false }], ["start", {}]]) at(d0, sl, m, x);
+                at(d0, sl, "setpot", { patch: { ...CLR, mko: mk, fm: [1, -1], nlc: Mm > 0 ? [Uls, sg0, -1, Mm, -1] : [Uls, sg0], sg: [0, nb0, damp] } });
+                at(d0 + 12 + tr, p2, "coupler", { to: sl, kappa: kap, ph: 0, on: true, directed: true, ...(op ? { op } : {}) });
+              }
+              at(d0 + 12 + tr, 0, "hololive", { on: true, patch: { view: "rec" } });
+            } }
+          else if (n === 66) {   /* ⚛ ㊺″ KRESTIANSTVO-NATIVE WAVE-OPTICAL VON NEUMANN QUINE: P1 (held optical crystal, linkrate 0) carries localized Gabor holographic micro-plate φ(x); P2 (soma) has ZERO hardcoded maps or terrain — decodes P1 live via FFT + closure phase, constructs daughter rings, traps them in P1's defocused optical dipole potential, and blindly translates P1 onto every daughter site */
+            if (Array.isArray(st._seq) && st._seq.length) st = { ...st, _seq: st._seq.filter((e) => e.tag !== "act65" && e.tag !== "act66" && e.tag !== "act67" && e.tag !== "act68") };
+            const vnP = Math.max(0, Math.min(5, q.bcVn | 0)), vnT = Math.max(-2, Math.min(2, q.bcVtg | 0));
+            qn = { ...q, bcOn: (+q.bcOn | 0) + 1, bcN: 66, bcVn: vnP, bcVtg: vnT, bcMv: 0, pdOn: 0, hmOn: 0, pcC: 0 };
+            const p2 = Math.min(3, NS - 1), p1 = Math.min(2, NS - 1);
+            const l = q.bcL | 0 || 1, sg0 = Math.max(1, +q.bcNs || 12), w = (4 + 3 * (Math.abs(l) - 1)) * Math.pow(sg0 / 8, 1.5), tr = Math.max(0, q.bcRt | 0 || 240), pv = Math.max(0, +q.bcPv || 0), Mm = Math.max(0, q.bcNm | 0), Ul0 = Math.max(0, +q.bcNl || 0.68), nb0 = Math.max(1e-3, +q.bcGb || 6), nCap0 = +q.bcGn > 0 ? Math.max(0, Math.round(+q.bcGn)) : 0, gg0 = Math.max(0, +q.bcGg || 0.028), gk0 = Math.max(0, +q.bcGk || 0.004), vt0 = Math.max(0, +q.bcVt || 0.08), kc0 = Math.max(0, +q.bcKc || 1.5), chkP = G >= 256 ? 24 : 16, d0 = 60;
+            at(1, 0, "coupler", { clear: true }); at(1, 0, "homog", { on: true }); at(1, 0, "hololive", { on: false }); at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(1, p2, "setpot", { patch: { vn: null, alg: null, coh: null } }); at(1, p2, "linkrate", { s: 1 }); at(1, p2, "lensobj", { obj: "blob" }); at(1, p2, "start", {}); at(1, p2, "setgamma", { slot: p2, gamma: -U }); at(1, p2, "setisat", { slot: p2, isat: 1000 });
+            for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 0 }], ["guidepref", { ho: "abrupt", gain: "0", pcf: 0 }], ["setguide", { on: false }], ["start", {}]]) at(d0, p2, m, x);
+            at(d0, p2, "setpot", { patch: { ...CLR, mko: "a0.03", fm: [1, -1], nlc: Mm > 0 ? [Ul0, sg0, -1, Mm, -1] : [Ul0, sg0], stir: pv > 0 ? [pv, 1.5, 0, 0, 0] : null } });
+            at(d0 + 12, p2, "swirl", { pring: [l, w] });
+            at(d0 + 12, 0, "bath", { D: 0, gd: 0.2, seed: sd, sl: 1 << p2, rp: null });
+            at(d0 + 12 + tr, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(d0 + 12 + tr, p2, "setpot", { patch: { stir: null, sg: gg0 > 0 ? [gg0, nb0, gk0, ...(nCap0 > 0 ? [nCap0] : [])] : null, vn: [p1, Math.min(10, kc0), nb0, nCap0, Math.min(1, vt0), chkP] } });
+            if (p1 !== p2) {
+              at(1, p1, "lensobj", { obj: "void" }); at(1, p1, "start", {}); at(1, p1, "setgamma", { slot: p1, gamma: 0 }); at(1, p1, "setisat", { slot: p1, clear: true });
+              for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 1 }], ["setguide", { on: false }], ["linkrate", { s: 0 }], ["start", {}]]) at(d0, p1, m, x);
+              at(d0, p1, "setpot", { patch: { ...CLR, mko: "a0.03" } });
+              at(d0 + 2, p1, "vnplate", { preset: vnP, tag: vnT, singleSite: true });
+            } }
+          else if (n === 67) {   /* ⚛ ㊺‴ ALGEBRAIC-GEOMETRIC PHYSICAL λ-CALCULUS: 100% zero-CPU GPU crossed-product FFT Eval((φ₊, φ₋), ψ) for C[T²] ⋊ Z₂, spin-1 C₄ (p4), and non-Abelian order-8 wallpaper p4g (D₄). P1 (linkrate 0) holds holomorphic crystal φ₊ (or GPU-quoted skyscraper divisor in Preset 11); V (linkrate 0) holds mirror crystal φ₋ (or live Poincaré–Lelong Quote Q₊(P2) in Preset 8, or live skyscraper cokernel O_D in Preset 11); P2 holds living divisor field ψ ∈ Div(T²); P3 holds the optical IF branched target (Preset 8) or live Act 68 magnetic Dolbeault sheaf O(d;θ) (Preset 11). */
+            if (Array.isArray(st._seq) && st._seq.length) st = { ...st, _seq: st._seq.filter((e) => e.tag !== "act65" && e.tag !== "act66" && e.tag !== "act67" && e.tag !== "act68") };
+            const agP = Math.max(0, Math.min(11, (p.bcAg !== undefined ? p.bcAg : q.bcAg) | 0));
+            const agB = ((p.bcAgB !== undefined ? +p.bcAgB : +q.bcAgB) | 0) < 0 ? -1 : 1;
+            const agK = p.bcAgK !== undefined ? ((+p.bcAgK | 0) ? 1 : 0) : (q.bcAgK !== undefined ? ((+q.bcAgK | 0) ? 1 : 0) : (agP >= 6 ? 1 : 0));
+            const agA = Number.isFinite(+q.bcAgA) ? Math.round(Math.max(0, Math.min(2, +q.bcAgA)) * 100) / 100 : (agP === 7 ? 0.5 : 0);
+            const agQ = q.bcAgQ !== undefined ? ((+q.bcAgQ | 0) ? 1 : 0) : (agP === 6 ? 1 : 0);
+            const agSym = Math.max(0, Math.min(2, agP === 9 ? 1 : agP === 10 ? 2 : (p.bcAgS !== undefined ? (+p.bcAgS | 0) : 0)));
+            const rawFmD = Number.isFinite(+q.bcShD) && (+q.bcShD | 0) !== 0 ? (+q.bcShD | 0) : 3;
+            const fmD = Math.max(-3, Math.min(3, rawFmD)) || 3;
+            const shTx = Number.isFinite(+q.bcShTx) ? Math.round(Math.max(-12.5664, Math.min(12.5664, +q.bcShTx)) * 1e4) / 1e4 : 0;
+            const shTy = Number.isFinite(+q.bcShTy) ? Math.round(Math.max(-12.5664, Math.min(12.5664, +q.bcShTy)) * 1e4) / 1e4 : 0;
+            const nCapSrc = p.bcGn !== undefined ? +p.bcGn : +q.bcGn;
+            const nCap0 = nCapSrc > 0 ? Math.max(0, Math.round(nCapSrc)) : 0;
+            qn = { ...q, bcOn: (+q.bcOn | 0) + 1, bcN: 67, bcAg: agP, bcAgB: agB, bcAgK: agK, bcAgA: agA, bcAgQ: agQ, bcAgS: agSym, ...(agP === 11 ? { bcShD: fmD, bcShTx: shTx, bcShTy: shTy } : {}), ...(p.bcGn !== undefined ? { bcGn: nCap0 } : {}), bcMv: 0, pdOn: 0, hmOn: 0, pcC: 0 };
+            const p2 = Math.min(3, NS - 1), p1 = Math.min(2, NS - 1), pvSlot = Math.min(1, NS - 1), p3 = Math.min(4, NS - 1), hasIfP3 = agP === 8 && p3 !== p2, hasFmP3 = agP === 11 && p3 !== p2;
+            const l = agP === 11 ? (fmD < 0 ? -1 : 1) : (q.bcL | 0 || 1), sg0 = Math.max(1, +q.bcNs || 12), w = (4 + 3 * (Math.abs(l) - 1)) * Math.pow(sg0 / 8, 1.5), tr = Math.max(0, q.bcRt | 0 || 240), pv = Math.max(0, +q.bcPv || 0), Mm = Math.max(0, q.bcNm | 0), Ul0 = Math.max(0, +q.bcNl || 0.68), nb0 = Math.max(1e-3, +q.bcGb || 6), gg0 = Math.max(0, +q.bcGg || 0.028), gk0 = Math.max(0, +q.bcGk || 0.004), kc0 = Math.max(0, +q.bcKc || 1.5), d0 = 60;
+            at(1, 0, "coupler", { clear: true }); at(1, 0, "homog", { on: true }); at(1, 0, "hololive", { on: false }); at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            at(1, p2, "setpot", { patch: { vn: null, alg: null, coh: null } }); at(1, p2, "linkrate", { s: 1 }); at(1, p2, "lensobj", { obj: "blob" }); at(1, p2, "start", {}); at(1, p2, "setgamma", { slot: p2, gamma: -U }); at(1, p2, "setisat", { slot: p2, isat: 1000 });
+            for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 0 }], ["guidepref", { ho: "abrupt", gain: "0", pcf: 0 }], ["setguide", { on: false }], ["start", {}]]) at(d0, p2, m, x);
+            at(d0, p2, "setpot", { patch: { ...CLR, mko: "a0.03", fm: [1, -1], nlc: Mm > 0 ? [Ul0, sg0, -1, Mm, -1] : [Ul0, sg0], stir: (agP === 4 || agP === 8 || agP === 9 || agP === 10 || !(pv > 0)) ? null : [pv, 1.5, 0, 0, 0] } });
+            const seedN0 = Math.round(1500 * Math.pow(sg0 / 12, 2));
+            if (agP === 4 || agP === 8) at(d0 + 12, p2, "algop", { op: "seed2", lA: 1, lB: agB, w, n0: seedN0 });
+            else if (agP === 9 || agP === 10) at(d0 + 12, p2, "algop", { op: "seedShift", lA: l, sx: 0.25, sy: 0.25, w, n0: seedN0 });
+            else at(d0 + 12, p2, "swirl", { pring: [l, w, seedN0] });
+            if (hasIfP3) {
+              at(1, p3, "setpot", { patch: { vn: null, alg: null, coh: null } }); at(1, p3, "linkrate", { s: 1 }); at(1, p3, "lensobj", { obj: "blob" }); at(1, p3, "start", {}); at(1, p3, "setgamma", { slot: p3, gamma: -U }); at(1, p3, "setisat", { slot: p3, isat: 1000 });
+              for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 0 }], ["guidepref", { ho: "abrupt", gain: "0", pcf: 0 }], ["setguide", { on: false }], ["start", {}]]) at(d0, p3, m, x);
+              at(d0, p3, "setpot", { patch: { ...CLR, mko: "a0.03", fm: [1, -1], nlc: Mm > 0 ? [Ul0, sg0, -1, Mm, -1] : [Ul0, sg0], stir: null } });
+              at(d0 + 12, p3, "swirl", { pring: [1, w, seedN0] });
+            } else if (hasFmP3) {
+              const fmStg = G >= 256 ? 20 : 16, fmRnd = G >= 256 ? 2 : 1;
+              at(1, p3, "lensobj", { obj: "void" }); at(1, p3, "start", {}); at(1, p3, "setgamma", { slot: p3, gamma: 0 }); at(1, p3, "setisat", { slot: p3, clear: true });
+              for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 1 }], ["setguide", { on: false }], ["linkrate", { s: 0 }], ["start", {}]]) at(d0, p3, m, x);
+              at(d0, p3, "setpot", { patch: { ...CLR, mko: "a0.03", coh: [fmD < 0 ? 2 : 1, fmD, p3, fmStg, fmRnd, shTx, shTy] } });
+              at(d0 + 2, p3, "algop", { op: "seedFmSheaf", lA: fmD, sx: shTx, sy: shTy });
+            } else if (p3 !== p2) {
+              at(1, p3, "setpot", { patch: { vn: null, alg: null, coh: null, sg: null } });
+            }
+            at(d0 + 12, 0, "bath", { D: 0, gd: 0.2, seed: sd, sl: hasIfP3 ? ((1 << p2) | (1 << p3)) : (1 << p2), rp: null });
+            at(d0 + 12 + tr, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            const algCap0 = nCap0;
+            at(d0 + 12 + tr, p2, "setpot", { patch: { stir: null, sg: gg0 > 0 ? [gg0, nb0, gk0, ...(nCap0 > 0 ? [nCap0] : [])] : null, alg: agP === 8 ? [p1, -1, Math.min(10, kc0), nb0, algCap0, 8, agA, 0, pvSlot, 0, 0] : agP === 11 ? [p1, -1, Math.min(10, kc0), nb0, algCap0, 11, agA, 0, p3, agSym, fmD < 0 ? -1 : 1] : [p1, pvSlot, Math.min(10, kc0), nb0, algCap0, agP, agA, agQ, pvSlot, agSym, 0] } });
+            if (hasIfP3) {
+              const p3Cap0 = Math.round(3900 * Math.pow(sg0 / 12, 2));
+              const tGate = Math.round(120 * Math.max(1, G / 128));
+              at(d0 + 12 + tr + tGate, p3, "setpot", { patch: { stir: null, sg: gg0 > 0 ? [gg0, nb0, gk0, ...(p3Cap0 > 0 ? [p3Cap0] : [])] : null, alg: [-2, p2, Math.min(10, kc0), nb0, p3Cap0, 8, agA, 0, pvSlot, 0, 0] } });
+            }
+            for (const sl of [p1, pvSlot]) if (sl !== p2) {
+              at(1, sl, "lensobj", { obj: "void" }); at(1, sl, "start", {}); at(1, sl, "setgamma", { slot: sl, gamma: 0 }); at(1, sl, "setisat", { slot: sl, clear: true });
+              for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 1 }], ["setguide", { on: false }], ["linkrate", { s: 0 }], ["start", {}]]) at(d0, sl, m, x);
+              at(d0, sl, "setpot", { patch: { ...CLR, mko: "a0.03", ...(hasFmP3 && sl === pvSlot ? { coh: [4, fmD, p3, 0, 0] } : {}) } });
+            }
+            if (p1 !== p2) at(d0 + 4, p1, "algop", { op: "preset", preset: agP, kernel: agK, vSlot: pvSlot, p2Slot: p2 });
+          }
+          else if (n === 68) {   /* ⚛ ㊻ NATIVE ALGEBRAIC COHERENT SHEAVES, MULTI-SLOT RANK-r VECTOR BUNDLES, PIC⁰(E) TWIST & χ⁽²⁾ TENSOR PRODUCT: 100% matrix-free WebGL2 on E = T². Mode 0: Landau-gauge magnetic Dolbeault cooling of H⁰/H¹(E,O(d;θ)); Mode 1: live SL(2,ℤ) discrete Weil lab; Mode 2: 2-slot Mapping Cone & Hodge H⁰⊕H¹; Mode 3: Multi-slot U(r) 't Hooft Vector Bundles E(r,d;θ) across P1..P3 + true SL(2,ℤ) Mukai S, T=⊗O(±1), and closed 6-step (ST)³ orbits; Mode 4: Native χ⁽²⁾ Graded-Ring Tensor Product O(d₁;θ)⊗O(d₂) → O(d₁±d₂;θ) across P1, P2, P3 + V coker O_D. */
+            if (Array.isArray(st._seq) && st._seq.length) st = { ...st, _seq: st._seq.filter((e) => e.tag !== "act65" && e.tag !== "act66" && e.tag !== "act67" && e.tag !== "act68") };
+            const shP = Math.max(0, Math.min(7, q.bcSh | 0));
+            const shMode = shP >= 6 ? 4 : shP >= 4 ? 3 : (shP === 2 ? 1 : shP === 3 ? 2 : 0);
+            const p1 = Math.min(2, NS - 1), p2 = Math.min(3, NS - 1), p3 = Math.min(4, NS - 1), pvSlot = Math.min(1, NS - 1), d0 = 8;
+            const maxR = p3 !== p2 ? 3 : (p2 !== p1 ? 2 : 1);
+            const shR = shMode === 3 ? Math.max(1, Math.min(maxR, Number.isFinite(+q.bcShR) ? (+q.bcShR | 0) : (shP === 5 ? 3 : 2))) : 1;
+            const shD = Number.isFinite(+q.bcShD) ? Math.max(-4, Math.min(4, +q.bcShD | 0)) : ([3, -3, 1, 3, 1, -1, 2, 2][shP] ?? 3);
+            const shD2 = Number.isFinite(+q.bcShD2) ? Math.max(-4, Math.min(4, +q.bcShD2 | 0)) : 1;
+            const shC = shMode === 4 ? (q.bcShC !== undefined ? ((+q.bcShC | 0) ? 1 : 0) : (shP === 7 ? 1 : 0)) : 0;
+            const shTx = Number.isFinite(+q.bcShTx) ? Math.round(Math.max(-12.5664, Math.min(12.5664, +q.bcShTx)) * 1e4) / 1e4 : 0;
+            const shTy = Number.isFinite(+q.bcShTy) ? Math.round(Math.max(-12.5664, Math.min(12.5664, +q.bcShTy)) * 1e4) / 1e4 : 0;
+            qn = { ...q, bcOn: (+q.bcOn | 0) + 1, bcN: 68, bcSh: shP, bcShD: shD, bcShR: shR, bcShD2: shD2, bcShC: shC, bcShTx: shTx, bcShTy: shTy, bcMv: 0, pdOn: 0, hmOn: 0, pcC: 0 };
+            at(1, 0, "coupler", { clear: true }); at(1, 0, "homog", { on: true }); at(1, 0, "hololive", { on: false }); at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
+            for (const sl of [...new Set([p2, p1, p3, pvSlot])]) {
+              at(1, sl, "lensobj", { obj: "void" }); at(1, sl, "start", {}); at(1, sl, "setgamma", { slot: sl, gamma: 0 }); at(1, sl, "setisat", { slot: sl, clear: true });
+              for (const [m, x] of [["itemclr", { kind: "glass" }], ["unpin", {}], ["setlin", { lin: 1 }], ["setguide", { on: false }], ["linkrate", { s: 0 }], ["start", {}]]) at(d0, sl, m, x);
+              at(d0, sl, "setpot", { patch: { ...CLR, mko: "a0.03" } });
+            }
+            const stages = G >= 256 ? 20 : 16, rounds = G >= 256 ? 2 : 1;
+            if (shMode === 0) {
+              at(d0 + 2, p2, "setpot", { patch: { coh: [shD < 0 ? 2 : 1, shD, p2, stages, rounds, shTx, shTy] } });
+              if (p1 !== p2) at(d0 + 2, p1, "setpot", { patch: { coh: [3, shD, p2, 0, 0] } });
+              if (pvSlot !== p2) at(d0 + 2, pvSlot, "setpot", { patch: { coh: [4, shD, p2, 0, 0] } });
+              at(d0 + 3, p2, "cohop", { op: "init", modeId: shMode, r: 1, d: shD, tx: shTx, ty: shTy, seed: 137 + ((sd | 0) * 97), p1Slot: p1, vSlot: pvSlot, p3Slot: p3 });
+            } else if (shMode === 1) {
+              at(d0 + 2, p2, "setpot", { patch: { coh: null } });
+              if (p1 !== p2) at(d0 + 2, p1, "setpot", { patch: { coh: [3, 1, p2, 0, 0] } });
+              if (pvSlot !== p2) at(d0 + 2, pvSlot, "setpot", { patch: { coh: [4, 1, p2, 0, 0] } });
+              at(d0 + 3, p2, "cohop", { op: "init", modeId: shMode, r: 1, d: shD, seed: 137 + ((sd | 0) * 97), p1Slot: p1, vSlot: pvSlot, p3Slot: p3 });
+            } else if (shMode === 2) {
+              if (p1 !== p2) at(d0 + 2, p1, "setpot", { patch: { coh: [1, shD, p1, stages, rounds, shTx, shTy] } });
+              at(d0 + 2, p2, "setpot", { patch: { coh: [2, shD, p2, stages, rounds, shTx, shTy] } });
+              if (pvSlot !== p2) at(d0 + 2, pvSlot, "setpot", { patch: { coh: [4, shD, shD < 0 ? p2 : p1, 0, 0] } });
+              at(d0 + 3, p2, "cohop", { op: "init", modeId: shMode, r: 1, d: shD, tx: shTx, ty: shTy, seed: 137 + ((sd | 0) * 97), p1Slot: p1, vSlot: pvSlot, p3Slot: p3 });
+            } else if (shMode === 3) {
+              const rStages = G >= 256 ? 28 : 20, rRounds = G >= 256 ? 3 : 2;
+              at(d0 + 2, p1, "setpot", { patch: { coh: [5, shD, shR, rStages, rRounds, shTx, shTy] } });
+              if (p2 !== p1) at(d0 + 2, p2, "setpot", { patch: { coh: null } });
+              if (p3 !== p2 && p3 !== p1) at(d0 + 2, p3, "setpot", { patch: { coh: null } });
+              if (pvSlot !== p1) at(d0 + 2, pvSlot, "setpot", { patch: { coh: [6, shD, shR, 0, 0] } });
+              at(d0 + 3, p1, "cohop", { op: "init", modeId: 3, r: shR, d: shD, tx: shTx, ty: shTy, seed: 137 + ((sd | 0) * 97), p1Slot: p1, vSlot: pvSlot, p3Slot: p3 });
+            } else {
+              const dOut = Math.max(-4, Math.min(4, shC ? (shD - shD2) : (shD + shD2)));
+              at(d0 + 2, p1, "setpot", { patch: { coh: [shD < 0 ? 2 : 1, shD, p1, stages, rounds, shTx, shTy] } });
+              if (p2 !== p1) at(d0 + 2, p2, "setpot", { patch: { coh: [shD2 < 0 ? 2 : 1, shD2, p2, stages, rounds, 0, 0] } });
+              if (p3 !== p2 && p3 !== p1) at(d0 + 2, p3, "setpot", { patch: { coh: [shC ? 8 : 7, dOut, p1, p2, 0, shTx, shTy] } });
+              if (pvSlot !== p1) at(d0 + 2, pvSlot, "setpot", { patch: { coh: [4, dOut, p3 !== p2 ? p3 : p2, 0, 0] } });
+              at(d0 + 3, p3 !== p2 ? p3 : p2, "cohop", { op: "init", modeId: 4, r: 1, d: shD, d2: shD2, conj: shC, tx: shTx, ty: shTy, seed: 137 + ((sd | 0) * 97), p1Slot: p1, vSlot: pvSlot, p3Slot: p3 });
+            }
+          }
+          else if (n === 63) { qn = { ...q, bcN: 63 }; const dg = Math.max(0, Math.min(GEN_N - 1, Number.isFinite(+q.bcDg) ? (+q.bcDg | 0) : 12)); at(1, i, "setpot", { patch: { hut: [dg, +q.lbQ >= 0 ? +q.lbQ | 0 : -1, -1] } }); } }
         if (p.kind === "fer") { const ab = [1, 2], h = i;
           if (Array.isArray(st._seq) && st._seq.length) st = { ...st, _seq: st._seq.filter((e) => !/^act(2[0-9]|3[0-8])$/.test(e.tag || "")) };   /* clear any in-flight Majorana act sequence so rapid re-triggers with different turns never collide */
           if (n !== 32 && n !== 34 && n !== 35 && n !== 37 && n !== 38) { at(1, 0, "homog", { on: true }); at(1, h, "ownclock", { slot: h, on: false }); for (let j = 0; j < NS; j++) { at(1, j, "slottempo", { slot: j, s: TEMPO0[j] }); at(1, j, "linkrate", { s: 1 }); } }   /* restore homog, default tempos & linkrate when leaving dilated/linkrate Acts 32/34/35/37/38 */
@@ -8001,9 +8191,9 @@ function makeWorldProgram() {
             at(1, 0, "bath", { D: 0, gd: 0, rp: null, sl: 0 });
             at(30, h, "setpot", { patch: { mj: quad ? [d0, +q.mjDr || 0.9, 0.8, Math.max(1, q.mjN | 0), Math.max(200, q.mjT | 0), k + 32, qmode, fluidFlag, Math.round(Math.max(0, Math.min(0.3, +q.mjNs || 0)) * 100) / 100] : [d0, +q.mjDr || 0.9, 0.8, n === 21 ? Math.max(1, q.mjN | 0) : 0, Math.max(200, q.mjT | 0), k + 32] } }); } }
         const byD = new Map(); for (const [d, x] of S) { if (!byD.has(d)) byD.set(d, []); byD.get(d).push(x); } for (const [d, steps] of byD) ctx.send("register", "seqAdd", { d, steps, tag: "act" + n });
-        if (qn === q) return st; const qs = { ...(st.quant || {}) }; for (const k2 of ["bcOn", "bcN", "pdOn", "hmOn", "pcC"]) if (qn[k2] !== undefined && qn[k2] !== q[k2]) qs[k2] = qn[k2]; return { ...st, quant: qs }; },   /* (only the act's own bookkeeping written back — the defaults stay defaults) */
+        if (qn === q) return st; const qs = { ...(st.quant || {}) }; for (const k2 of ["bcOn", "bcN", "bcMv", "bcVn", "bcVtg", "bcAg", "bcAgB", "bcAgK", "bcAgA", "bcAgQ", "bcAgS", "bcSh", "bcShD", "bcShR", "bcShD2", "bcShC", "bcShTx", "bcShTy", "pdOn", "hmOn", "pcC"]) if (qn[k2] !== undefined && qn[k2] !== q[k2]) qs[k2] = qn[k2]; return { ...st, quant: qs }; },   /* (only the act's own bookkeeping written back — the defaults stay defaults) */
       setQuant: (st, p) => { const q = { ...(st.quant || {}) }, put = (k, lo, hi, r) => { if (p[k] !== undefined) { const v = +p[k]; if (Number.isFinite(v)) q[k] = Math.round(Math.max(lo, Math.min(hi, v)) * r) / r; } };
-        put("d", 4, 40, 0.5); put("m", 2, 16, 0.5); put("ph", 0, 6.2832, 1e4); put("eps", 0, 1, 1e3); put("seed", 1, 999999, 1); put("K", 1, 4000, 1); put("T", 8, 8000, 1); put("nq", 1, 1e5, 10); put("dU", 0, 1, 1e5); put("M", 2, 400, 1); put("sx", 2, 256, 1); put("kp", 0, 3.1416, 1e4); put("sw", 0.5, 16, 100); put("st2", -1, 1, 1); put("U", -20, 20, 1e3); put("uw", 0.25, 8, 100); put("sep", 0, 1, 1); put("qq", 0, 15, 1); put("gt", 0, 65535, 1); put("eB", 2, 20, 2); put("en", 0, 1, 1); put("eQ", 3, 40, 1); put("eD", 0, 4, 1); put("eF", 0, GEN_N - 1, 1); put("eT", 0, 1, 1); put("eK", 0, 10000, 1); put("eE", 0, 2, 1e4); put("eR", 0.1, 4, 1e4); put("eY", 0, 1, 1); put("eG", 0, 4, 1e4); put("eV", 0.05, 5, 1e4); put("eN", 0, 3, 1); put("eS", 0, 1, 1); put("eL", 0, 1, 1); put("eA", -0.05, 2, 100); put("eFk", 0, 1, 100); put("eBk", 0, 1, 100); put("dqT", 0, 90, 1); put("dqD", 1, 4, 1); put("dqL", 4, 16, 1); put("dqC", 0, 1, 1); put("dqCs", 0, 1e6, 1); put("dqSo", 0, 1, 1); put("dqSa", -90, 90, 1); put("dqOn", 0, 1, 1); put("dqN", 0, 9, 1); put("pdOn", 0, 1, 1); put("pdN", 0, 9, 1); put("pdQ", 0, 20, 100); put("pdW", 1, 8, 10); put("hmOn", 0, 1, 1); put("hmN", 0, 9, 1); put("hmD", 0, 32, 1); put("hmQ", 0, 2, 100); put("pcC", 0, 1, 1); put("pcCs", 0, 1e6, 1); if (p.pcCsInc && +q.pcC > 0) q.pcCs = ((q.pcCs | 0) + 1) % 1000000;   /* (a clear counted HERE: the act cannot know the count at its future beat) */ put("bcOn", 0, 1e6, 1); put("bcN", 0, 80, 1); put("bcU", 0, 64, 100); put("bcV", 0.5, 12, 100); put("bcR", 4, 60, 1); put("bcH", -4, 2, 100); put("bcC", -5, 0, 100); put("bcQ", 10, 20000, 1); put("bcF", 1, 2000, 1); put("bcS", 0, 64, 1); put("bcGd", 0.005, 0.5, 1000); put("bcSd", 1, 9999, 1); put("bcTr", 0, 2, 1); put("bcNq", 3, 8, 100); put("bcL", -3, 3, 1); put("bcOff", 0, 0.9, 100); put("bcLz", 0, 1e6, 1); put("bcLk", 0.002, 0.3, 1000); put("bcBf", -2, 2, 1000); put("lbL", 0, 20, 1); put("bcFk", -32, 32, 1); put("bcFw", 0, 4, 1e4); put("bcFa", 0, 1, 1e3); put("bcNl", 0, 4, 1e4); put("bcNs", 1, 24, 100); put("bcNt", 0, 2000, 100); put("bcRt", 0, 4000, 1); put("bcPv", 0, 20, 100); put("bcNm", 0, 2000, 1); put("bcRw", -0.3, 0.3, 1e4); put("bcRg", 0, 1, 1e4); put("bcGg", 0, 10, 1e4); put("bcDn", 0, 1e6, 1); put("bcDp", 1, 10000, 1); put("bcDf", 0.5, 20, 100); put("bcGb", 0.001, 100, 1e4); put("bcGk", 0, 1, 1e5); put("mjD", 4, 16, 1); put("mjDr", 0.1, 1.5, 100); put("mjN", 0, 6, 1); put("mjT", 200, 40000, 1); put("mjNs", 0, 0.3, 100);   /* ⚛F ⑳ ㉑ ㉓–㊱ the Majoranas: d, Δ₀/μ, turns (㉛/㊱: 0–5; ㉝: 0–6 incl Ramsey Y; ㉚/㉜/㉞: 0=γd 0 / ≥1=co-rot bath; ㉟: 0–4 holo), the braid's beats, disorder/noise */   /* ⚛ ㊷ k₀ steps · ㊶ Ω_d (rad/τ), a · ㊸ U_nl, σ */ put("lbP", -1, 1e5, 1e4); put("lbQ", -1, 1e5, 1e4);   /* 🧪 the labs: which, and its two parameters (module note at _LABS) */ put("bcMx", 0, 1, 1); put("bcLm", 0, 24, 1); put("bcLd", -40, 40, 100); put("bcLg", 0, 0.2, 1000); put("bcLt", 0, 400, 1); put("bcMu", -8, 8, 1000); put("bcGc", 0, 1, 1); put("bcIp", 0, 6.2832, 1000); put("bcIk", 0, 2, 1); put("bcIf", 0, 1e6, 1); put("bcIb", 0, 1e9, 1); put("bcCw", 0, 20, 100); put("bcCd", -2, 2, 1e4); put("bcCt", 4, 400, 1); put("bcCk", 0, 1e6, 1); put("bcCn", 0, 16, 1); put("bcCg", -2, 2, 100); put("bcCa", 0.05, 2, 100); put("bcCb", 0, 1, 1); put("bcCz", 0.5, 5, 10); put("bcCs", 0, 2, 1); put("bcTm", 0, 2, 1); put("bcRp", 0, 4, 1); put("frAuto", 0, 1, 1); put("bcCc", 0, 1e6, 1); put("bcCv", 0, 1e6, 1); put("bcCx", 0, 1e6, 1); put("bcSv", 0, 10, 100); put("bcSb", 0, 1, 1); put("bcW1", -3, 3, 1); put("bcW2", -3, 3, 1); put("bcMg", 0, 3, 1); put("bcSr", 0.1, 0.9, 100); put("bcSs", 0, 4, 100); put("bcRo", -0.3, 0.3, 1000); put("bcRe", 0, 0.3, 100); put("fmOn", 0, 1e6, 1); put("fmA", 0, 14, 1); put("fmN", 2, 200, 1); put("fmEb", -2, 1, 100); put("fmT", 0, 0.6, 1000); put("fmR", 8, 48, 1); put("fmV", 0.2, 8, 100); put("fmB", 0, 1e9, 1); put("fmS", 0, 7, 1); put("fmH", 0, 1e6, 1); put("fmHB", 0, 1e9, 1); put("fmQ", -0.5, 0.5, 1000); put("fmX", 1, 40, 10); put("fmU", 0, 20, 100); put("fmP", 0, 1, 1); put("fmI", 0, 1, 1); put("fmTh", 0, 0.01, 1e5); put("fmC", 0, 1, 1); put("fmE", 0, 1, 1); put("fmK", 0, 14, 1); put("fmPk", 0, 2, 100); put("fmPw", 2, 16, 2); put("fmPx", 0, 30, 1); if (typeof p.qct === "string") q.qct = p.qct.slice(0, 2000); if (typeof p.fmLH === "string") q.fmLH = q.fmLH.slice(-6000); if (typeof p.fmVX === "string") q.fmVX = q.fmVX.slice(-1500);   /* (⚛F the live BdG's parameter HISTORY "B:N:Eb:T|…" — a joiner replays it) */
+        put("d", 4, 40, 0.5); put("m", 2, 16, 0.5); put("ph", 0, 6.2832, 1e4); put("eps", 0, 1, 1e3); put("seed", 1, 999999, 1); put("K", 1, 4000, 1); put("T", 8, 8000, 1); put("nq", 1, 1e5, 10); put("dU", 0, 1, 1e5); put("M", 2, 400, 1); put("sx", 2, 256, 1); put("kp", 0, 3.1416, 1e4); put("sw", 0.5, 16, 100); put("st2", -1, 1, 1); put("U", -20, 20, 1e3); put("uw", 0.25, 8, 100); put("sep", 0, 1, 1); put("qq", 0, 15, 1); put("gt", 0, 65535, 1); put("eB", 2, 20, 2); put("en", 0, 1, 1); put("eQ", 3, 40, 1); put("eD", 0, 4, 1); put("eF", 0, GEN_N - 1, 1); put("eT", 0, 1, 1); put("eK", 0, 10000, 1); put("eE", 0, 2, 1e4); put("eR", 0.1, 4, 1e4); put("eY", 0, 1, 1); put("eG", 0, 4, 1e4); put("eV", 0.05, 5, 1e4); put("eN", 0, 3, 1); put("eS", 0, 1, 1); put("eL", 0, 1, 1); put("eA", -0.05, 2, 100); put("eFk", 0, 1, 100); put("eBk", 0, 1, 100); put("dqT", 0, 90, 1); put("dqD", 1, 4, 1); put("dqL", 4, 16, 1); put("dqC", 0, 1, 1); put("dqCs", 0, 1e6, 1); put("dqSo", 0, 1, 1); put("dqSa", -90, 90, 1); put("dqOn", 0, 1, 1); put("dqN", 0, 9, 1); put("pdOn", 0, 1, 1); put("pdN", 0, 9, 1); put("pdQ", 0, 20, 100); put("pdW", 1, 8, 10); put("hmOn", 0, 1, 1); put("hmN", 0, 9, 1); put("hmD", 0, 32, 1); put("hmQ", 0, 2, 100); put("pcC", 0, 1, 1); put("pcCs", 0, 1e6, 1); if (p.pcCsInc && +q.pcC > 0) q.pcCs = ((q.pcCs | 0) + 1) % 1000000;   /* (a clear counted HERE: the act cannot know the count at its future beat) */ put("bcOn", 0, 1e6, 1); put("bcN", 0, 80, 1); put("bcU", 0, 64, 100); put("bcV", 0.5, 12, 100); put("bcR", 4, 60, 1); put("bcH", -4, 2, 100); put("bcC", -5, 0, 100); put("bcQ", 10, 20000, 1); put("bcF", 1, 2000, 1); put("bcS", 0, 64, 1); put("bcGd", 0.005, 0.5, 1000); put("bcSd", 1, 9999, 1); put("bcTr", 0, 2, 1); put("bcNq", 3, 8, 100); put("bcL", -3, 3, 1); put("bcOff", 0, 0.9, 100); put("bcLz", 0, 1e6, 1); put("bcLk", 0.002, 0.3, 1000); put("bcBf", -2, 2, 1000); put("lbL", 0, 20, 1); put("bcFk", -32, 32, 1); put("bcFw", 0, 4, 1e4); put("bcFa", 0, 1, 1e3); put("bcNl", 0, 4, 1e4); put("bcNs", 1, 48, 100); put("bcNt", 0, 2000, 100); put("bcRt", 0, 4000, 1); put("bcPv", 0, 20, 100); put("bcNm", 0, 2000, 1); put("bcRw", -0.3, 0.3, 1e4); put("bcRg", 0, 1, 1e4); put("bcGg", 0, 10, 1e4); put("bcGn", 0, 1e7, 1); put("bcDn", 0, 1e6, 1); put("bcDp", 1, 10000, 1); put("bcDf", 0.5, 20, 100); put("bcDm", 0, 8, 1); put("bcDg", 0, GEN_N - 1, 1); put("bcDb", 0, 1e6, 1); put("bcDs", 0, 256, 1); put("bcVt", 0, 0.5, 1e3); put("bcKc", 0, 5, 1e3); put("bcMv", 0, 2, 1); put("bcVn", 0, 5, 1); put("bcVtg", -2, 2, 1); put("bcAg", 0, 11, 1); put("bcAgB", -1, 1, 1); put("bcAgK", 0, 1, 1); put("bcAgA", 0, 2, 100); put("bcAgQ", 0, 1, 1); put("bcAgS", 0, 2, 1); put("bcSh", 0, 7, 1); put("bcShD", -4, 4, 1); put("bcShR", 1, 3, 1); put("bcShD2", -4, 4, 1); put("bcShC", 0, 1, 1); put("bcShTx", -12.5664, 12.5664, 1e4); put("bcShTy", -12.5664, 12.5664, 1e4); put("bcGb", 0.001, 100, 1e4); put("bcGk", 0, 1, 1e5); put("mjD", 4, 16, 1); put("mjDr", 0.1, 1.5, 100); put("mjN", 0, 6, 1); put("mjT", 200, 40000, 1); put("mjNs", 0, 0.3, 100);   /* ⚛F ⑳ ㉑ ㉓–㊱ the Majoranas: d, Δ₀/μ, turns (㉛/㊱: 0–5; ㉝: 0–6 incl Ramsey Y; ㉚/㉜/㉞: 0=γd 0 / ≥1=co-rot bath; ㉟: 0–4 holo), the braid's beats, disorder/noise */   /* ⚛ ㊷ k₀ steps · ㊶ Ω_d (rad/τ), a · ㊸ U_nl, σ */ put("lbP", -1, 1e5, 1e4); put("lbQ", -1, 1e5, 1e4);   /* 🧪 the labs: which, and its two parameters (module note at _LABS) */ put("bcMx", 0, 1, 1); put("bcLm", 0, 24, 1); put("bcLd", -40, 40, 100); put("bcLg", 0, 0.2, 1000); put("bcLt", 0, 400, 1); put("bcMu", -8, 8, 1000); put("bcGc", 0, 1, 1); put("bcIp", 0, 6.2832, 1000); put("bcIk", 0, 2, 1); put("bcIf", 0, 1e6, 1); put("bcIb", 0, 1e9, 1); put("bcCw", 0, 20, 100); put("bcCd", -2, 2, 1e4); put("bcCt", 4, 400, 1); put("bcCk", 0, 1e6, 1); put("bcCn", 0, 16, 1); put("bcCg", -2, 2, 100); put("bcCa", 0.05, 2, 100); put("bcCb", 0, 1, 1); put("bcCz", 0.5, 5, 10); put("bcCs", 0, 2, 1); put("bcTm", 0, 2, 1); put("bcRp", 0, 4, 1); put("frAuto", 0, 1, 1); put("bcCc", 0, 1e6, 1); put("bcCv", 0, 1e6, 1); put("bcCx", 0, 1e6, 1); put("bcSv", 0, 10, 100); put("bcSb", 0, 1, 1); put("bcW1", -3, 3, 1); put("bcW2", -3, 3, 1); put("bcMg", 0, 3, 1); put("bcSr", 0.1, 0.9, 100); put("bcSs", 0, 4, 100); put("bcRo", -0.3, 0.3, 1000); put("bcRe", 0, 0.3, 100); put("fmOn", 0, 1e6, 1); put("fmA", 0, 14, 1); put("fmN", 2, 200, 1); put("fmEb", -2, 1, 100); put("fmT", 0, 0.6, 1000); put("fmR", 8, 48, 1); put("fmV", 0.2, 8, 100); put("fmB", 0, 1e9, 1); put("fmS", 0, 7, 1); put("fmH", 0, 1e6, 1); put("fmHB", 0, 1e9, 1); put("fmQ", -0.5, 0.5, 1000); put("fmX", 1, 40, 10); put("fmU", 0, 20, 100); put("fmP", 0, 1, 1); put("fmI", 0, 1, 1); put("fmTh", 0, 0.01, 1e5); put("fmC", 0, 1, 1); put("fmE", 0, 1, 1); put("fmK", 0, 14, 1); put("fmPk", 0, 2, 100); put("fmPw", 2, 16, 2); put("fmPx", 0, 30, 1); if (typeof p.qct === "string") q.qct = p.qct.slice(0, 2000); if (typeof p.fmLH === "string") q.fmLH = q.fmLH.slice(-6000); if (typeof p.fmVX === "string") q.fmVX = q.fmVX.slice(-1500);   /* (⚛F the live BdG's parameter HISTORY "B:N:Eb:T|…" — a joiner replays it) */
         return JSON.stringify(q) === JSON.stringify(st.quant || {}) ? st : { ...st, quant: q }; },
       setOwnClock: (st, p) => { const i = p.slot | 0; if (i < 0 || i >= NS || i === SOURCE) return st; const a = (st.ownClk || []).filter((x) => x !== i); if (p.on) a.push(i); a.sort((x, y) => x - y); return { ...st, ownClk: a.length ? a : null }; },   // ⧗ a slot keeping its OWN proper time under homog (the same medium — W's cascade law — at its own tempo and age): a link layer
       setSlotTempo: (st, p) => { const t = (st.tempos || TEMPO0).slice(), i = p.slot | 0; if (i < 0 || i >= NS) return st;
@@ -11125,6 +11315,271 @@ function makeRenderer(core) {
           let best = null, low = null; for (let t = 20 / lmax; t <= 0.5 / Math.max(1e-12, l1); t *= 1.6) { const d = ds(t); if (Number.isFinite(d)) { if (best === null || d > best) best = d; if (low === null || d < low) low = d; } } const v = +mm.alpha < 0 ? low : best; return v === null ? null : +v.toFixed(3); },   /* the d_s EXTREMUM: its peak (rings: above 2), or — with negative ring weights — its minimum (below 2): one monotonic dial */
         mediumForDs: (target, slot = _viewSlot) => { const T2 = +target; if (!Number.isFinite(T2)) return null; let lo = -0.003, hi = 0.25;   /* (−0.003: the stable floor of negative ring weights) */   /* (above ~0.25 the rings overwhelm the lattice — the estimator's window closes) */ const f = (a) => window.ahc.mediumDsFor({ alpha: a }, slot); const flo = f(lo), fhi = f(hi); if (flo == null || fhi == null) return null; if (T2 <= flo) return { alpha: lo, ds: flo, floor: true }; if (T2 >= fhi) return { alpha: hi, ds: fhi, ceiling: true };   /* (beyond the reach: the floor / ceiling itself) */
           for (let it = 0; it < 16; it++) { const m = (lo + hi) / 2; if (f(m) < T2) lo = m; else hi = m; } const a = Math.round((lo + hi) / 2 * 1e5) / 1e5; return { alpha: a, ds: f(a) }; },
+        slotMedium: (slot = _viewSlot, alpha = null, matchCk = true) => { const i = _sidx(slot); if (i < 0) return "bad slot"; const st = world.getNodeState("slot_" + i), curMk = String(st?.pot?.mko || world.getNodeState("register")?.medium && _mkKey(world.getNodeState("register").medium) || ""), bp = _mkParse(curMk);
+          const mko = alpha === null || alpha === undefined || alpha === "global" ? null : _mkKey({ ...(bp.maxBands ? { bands: bp.maxBands } : {}), ...(bp.tilt ? { tilt: bp.tilt } : {}), alpha: Math.max(-0.003, Math.min(0.25, +alpha)) });
+          inj(i, "slotmko", { mko, matchCk: !!matchCk }); return `◇ ${SLOTS[i]} mko → ${mko || "global"}${matchCk ? " (=c_K matched)" : ""}`; },
+        vnMutate: (o = {}) => { const p1 = Math.min(2, NS - 1); inj(p1, "vnplate", o || {}); return `⚛ ㊺″ mutated ${SLOTS[p1]} holographic genome plate`; },
+        vnKillParent: (radius = 0) => { const p2 = Math.min(3, NS - 1); inj(p2, "vnablate", { radius: +radius || 0 }); return `⚛ ㊺″ parent ablation queued on ${SLOTS[p2]} & ${SLOTS[Math.min(2, NS - 1)]}`; },
+        vnRead: () => (_metaStat.vn ? { ..._metaStat.vn } : null),
+        algOp: (op = "composeY", o = {}) => { const p1 = Math.min(2, NS - 1), p2 = Math.min(3, NS - 1), pv = Math.min(1, NS - 1), curK = (+_qK().bcAgK | 0) ? 1 : 0;
+          const _patchAlg = (idx, val) => { const st2 = world.getNodeState("slot_" + p2); if (Array.isArray(st2?.pot?.alg)) { const a = st2.pot.alg.slice(); const defs = [p1, pv, 1.5, 6, 0, _qK().bcAg | 0, +_qK().bcAgA || 0, (+_qK().bcAgQ | 0) ? 1 : 0, pv, (+_qK().bcAgS | 0), 0]; while (a.length <= idx) a.push(defs[a.length] ?? 0); a[idx] = val; inj(p2, "setpot", { patch: { alg: a } }); } };
+          if (op === "toggleKernel") { const nextK = curK ? 0 : 1, curP = Math.max(0, Math.min(11, _qK().bcAg | 0)); inj(0, "quant", { bcAgK: nextK }); inj(p1, "algop", { op: "preset", preset: curP, kernel: nextK, vSlot: pv, p2Slot: p2 }); _becTor.s = ""; _becMv.by = {}; return `⚛ ㊺‴ λ-calc kernel → ${nextK ? "pure band-limited Fourier phase-ramp e^{−2πi k·a/G} (zero Gaussian attenuation)" : "wrapped Gaussian spots g_σ"}`; }
+          if (op === "cycleSym") { const curS = Math.max(0, Math.min(2, _qK().bcAgS | 0)), nextS = Number.isFinite(+o?.sym) ? Math.max(0, Math.min(2, +o.sym | 0)) : ((curS + 1) % 3); inj(0, "quant", { bcAgS: nextS }); _patchAlg(9, nextS); _becTor.s = ""; return `⚛ ㊺‴ crystallographic group → ${["C[T²] ⋊ Z₂ (Abelian / mirror)", "C[T²] ⋊ C₄ (p4 spin-1 90° rotation)", "Z² ⋊ D₄ (p4g non-Abelian order-8 wallpaper)"][nextS]}`; }
+          if (op === "cycleFmD") { const seqD = [3, -3, 2, -2], curD = (+_qK().bcShD | 0) || 3, idxD = seqD.indexOf(curD), nextD = Number.isFinite(+o?.d) && (+o.d | 0) !== 0 ? Math.max(-3, Math.min(3, +o.d | 0)) : seqD[(idxD + 1) % seqD.length]; const fmCap = _topoScalePreset(G, { sigma128: 10, nCap128: Math.abs(nextD) === 2 ? 3400 : 4500 }); inj(0, "quant", { ...fmCap, bcGg: 0.028, bcKc: 1.5, bcAg: 11, bcAgK: 1, bcAgS: 0, bcAgA: 0, bcAgQ: 0, bcShD: nextD }); inj(0, "act", { kind: "bec", n: 67, slot: p2 }); _metaStat.alg = null; _becTor._vk = ""; _becTor.s = ""; _becMv.by = {}; return `⚛ ㊺‴ FM-Sheaf ㊻→㊺‴ circuit → O(${nextD > 0 ? "+" : ""}${nextD}; θ) on P3 → ❝ sky → P1 → P2 (deg ${nextD > 0 ? "+" : ""}${nextD})`; }
+          if (op === "toggleQuine") { const nextQ = (+_qK().bcAgQ | 0) ? 0 : 1; inj(0, "quant", { bcAgQ: nextQ }); _patchAlg(7, nextQ); if (nextQ) inj(p1, "algop", { op: "quineStep", kernel: curK, vSlot: pv }); _becTor.s = ""; return `⚛ ㊺‴ autonomous GPU wave quine f ⊛ f → ${nextQ ? "ON (McWeeny C*-idempotent / quadratic self-focusing every 4 beats)" : "OFF"}`; }
+          if (op === "quineStep") { inj(p1, "algop", { op: "quineStep", kernel: curK, vSlot: pv }); return `⚛ ㊺‴ single GPU wave-quine self-application f ⊛ f queued on ${SLOTS[p1]}/${SLOTS[pv]}`; }
+          if (op === "quote") { inj(p1, "algop", { op: "quote", kernel: curK, vSlot: pv, p2Slot: p2 }); _becTor._vk = ""; _becTor.s = ""; delete _becMv.by[p1]; delete _becMv.by[pv]; return `⚛ ㊺‴ homoiconic GPU wave-quote ❝ Quote(${SLOTS[p2]} → ${SLOTS[p1]}, ${SLOTS[pv]}) queued (Poincaré–Lelong divisor current · 0 CPU readback)`; }
+          if (op === "ablate") { const rad = +o?.radius || 0; inj(p1, "algop", { op: "ablateP1", kernel: curK, vSlot: pv, radius: rad }); inj(p2, "algop", { op: "ablateP2", radius: rad }); _becTor.s = ""; return `⚛ ㊺‴ atomic GPU parent ablation ✂ Kill (P1+P2) queued on ${SLOTS[p1]} (0,0) & ${SLOTS[p2]} (G/2,G/2)`; }
+          if (op === "metaStep") { const steps = [0, 0.25, 0.5, 1.0, 2.0], curA = +_qK().bcAgA || 0; const idx = steps.findIndex((v) => Math.abs(v - curA) < 0.05); const nextA = Number.isFinite(+o?.a) ? Math.round(Math.max(0, Math.min(2, +o.a)) * 100) / 100 : steps[(idx + 1) % steps.length]; inj(0, "quant", { bcAgA: nextA }); _patchAlg(6, nextA); _becTor.s = ""; return `⚛ ㊺‴ metaplectic evaluator frame F^a → a = ${nextA.toFixed(2)} (${Math.round(nextA * 90)}° in Mp(2,ℝ))`; }
+          if (op === "metaPulse") { const a = Number.isFinite(+o?.a) ? +o.a : 0.5; inj(p2, "algop", { op: "metaPulse", a }); _becTor.s = ""; return `⚛ ㊺‴ metaplectic combinator pulse F^{${a.toFixed(2)}}·ψ queued on ${SLOTS[p2]}`; }
+          if (op === "flipB") { const cur = (+_qK().bcAgB | 0) < 0 ? -1 : 1, nextB = -cur, curP = _qK().bcAg | 0, nextP = curP === 8 ? 8 : 4, fgCap = _topoScalePreset(G, { nCap128: 5600 }).bcGn; inj(0, "quant", { bcAg: nextP, bcAgB: nextB, bcAgK: nextP === 8 ? 1 : curK, bcAgS: 0, bcGn: fgCap, bcKc: 1.5, bcGg: 0.028, bcGb: 6, bcGk: 0.004 }); inj(0, "act", { kind: "bec", n: 67, slot: p2 }); _algR.ifMux = null; _algR.ifVer = 0; _metaStat.alg = null; _becTor._vk = ""; _becTor.s = ""; _becMv.by = {}; return `⚛ ㊺‴ ${nextP === 8 ? "Homoiconic IF" : "Fusion Gate"} port B → ℓ ${nextB > 0 ? "+1 (TRUE → Z₃)" : "−1 (FALSE → DIPOLE_y)"}`; }
+          if (op === "composeY") { const st2 = world.getNodeState("slot_" + p2), cap4 = _topoScalePreset(G, { nCap128: 6800 }).bcGn;
+            if (Array.isArray(st2?.pot?.alg) && (+st2.pot.alg[4] || 0) < cap4) inj(p2, "setpot", { patch: { ...(Array.isArray(st2.pot.sg) ? { sg: [st2.pot.sg[0], st2.pot.sg[1], st2.pot.sg[2], cap4] } : {}), alg: [st2.pot.alg[0], st2.pot.alg[1], st2.pot.alg[2], st2.pot.alg[3], cap4, 1, st2.pot.alg[6] ?? 0, st2.pot.alg[7] ?? 0, st2.pot.alg[8] ?? pv, st2.pot.alg[9] ?? 0, st2.pot.alg[10] ?? 0] } }); }
+          inj(p1, "algop", { op, kernel: curK, vSlot: pv, ...(o || {}) }); return `⚛ ㊺‴ λ-combinator "${op}" queued on ${SLOTS[p1]}/${SLOTS[pv]}`; },
+        algRead: () => (_metaStat.alg ? { ..._metaStat.alg } : null),
+        cohOp: (act = "opS", o = {}) => {
+          const p1 = Math.min(2, NS - 1), p2 = Math.min(3, NS - 1), p3 = Math.min(4, NS - 1), pv = Math.min(1, NS - 1);
+          const maxR = p3 !== p2 ? 3 : (p2 !== p1 ? 2 : 1);
+          const q = _qK(), shP = Math.max(0, Math.min(7, q.bcSh | 0));
+          const curMode = shP >= 6 ? 4 : shP >= 4 ? 3 : (shP === 2 ? 1 : shP === 3 ? 2 : 0);
+          const curD = Number.isFinite(+q.bcShD) ? Math.max(-4, Math.min(4, +q.bcShD | 0)) : ([3, -3, 1, 3, 1, -1, 2, 2][shP] ?? 3);
+          const curD2 = Number.isFinite(+q.bcShD2) ? Math.max(-4, Math.min(4, +q.bcShD2 | 0)) : 1;
+          const curC = curMode === 4 ? (q.bcShC !== undefined ? ((+q.bcShC | 0) ? 1 : 0) : (shP === 7 ? 1 : 0)) : 0;
+          const curR = Math.max(1, Math.min(maxR, Number.isFinite(+q.bcShR) ? (+q.bcShR | 0) : (shP === 5 ? 3 : 2)));
+          const curTx = Number.isFinite(+q.bcShTx) ? +q.bcShTx : 0;
+          const curTy = Number.isFinite(+q.bcShTy) ? +q.bcShTy : 0;
+          const stages = G >= 256 ? 20 : 16, rounds = G >= 256 ? 2 : 1;
+          const rStages = G >= 256 ? 28 : 20, rRounds = G >= 256 ? 3 : 2;
+          const _wrapTw = (v) => { const w = ((v % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); return (w < 1e-4 || (2 * Math.PI - w) < 1e-4) ? 0 : Math.round(w * 1e4) / 1e4; };
+          const _fmtTw = (tx, ty) => `(${(tx / Math.PI).toFixed(2)}π, ${(ty / Math.PI).toFixed(2)}π)`;
+          const _setRankPots = (rVal, dVal, txVal = curTx, tyVal = curTy) => {
+            inj(p1, "setpot", { patch: { coh: [5, dVal, rVal, rStages, rRounds, txVal, tyVal] } });
+            if (p2 !== p1) inj(p2, "setpot", { patch: { coh: null } });
+            if (p3 !== p2 && p3 !== p1) inj(p3, "setpot", { patch: { coh: null } });
+            if (pv !== p1) inj(pv, "setpot", { patch: { coh: [6, dVal, rVal, 0, 0] } });
+          };
+          const _setChi2Pots = (d1Val, d2Val, cVal, txVal = curTx, tyVal = curTy, projMode = false) => {
+            const dOut = Math.max(-4, Math.min(4, cVal ? (d1Val - d2Val) : (d1Val + d2Val)));
+            const outSl = p3 !== p2 ? p3 : p2;
+            inj(p1, "setpot", { patch: { coh: [d1Val < 0 ? 2 : 1, d1Val, p1, stages, rounds, txVal, tyVal] } });
+            if (p2 !== p1) inj(p2, "setpot", { patch: { coh: [d2Val < 0 ? 2 : 1, d2Val, p2, stages, rounds, 0, 0] } });
+            if (p3 !== p2 && p3 !== p1) {
+              inj(p3, "setpot", { patch: { coh: projMode ? [dOut < 0 ? 2 : 1, dOut, p3, stages, rounds, txVal, tyVal] : [cVal ? 8 : 7, dOut, p1, p2, 0, txVal, tyVal] } });
+            }
+            if (pv !== p1) inj(pv, "setpot", { patch: { coh: [4, dOut, outSl, 0, 0] } });
+            return { dOut, outSl };
+          };
+          const _setView = (sl) => {
+            const btn = (typeof document !== "undefined") ? document.getElementById(containerId)?.querySelector(`[data-selslot="${sl}"]`) : null;
+            if (btn) btn.click(); else _viewSlot = sl;
+          };
+          if (act === "txPlus" || act === "tyPlus" || act === "tZero") {
+            const nextTx = act === "tZero" ? 0 : (act === "txPlus" ? _wrapTw(curTx + Math.PI / 4) : curTx);
+            const nextTy = act === "tZero" ? 0 : (act === "tyPlus" ? _wrapTw(curTy + Math.PI / 4) : curTy);
+            inj(0, "quant", { bcShTx: nextTx, bcShTy: nextTy });
+            if (curMode === 0) {
+              inj(p2, "setpot", { patch: { coh: [curD < 0 ? 2 : 1, curD, p2, stages, rounds, nextTx, nextTy] } });
+              inj(p2, "cohop", { op: "twist", modeId: 0, r: 1, d: curD, tx: nextTx, ty: nextTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            } else if (curMode === 2) {
+              if (p1 !== p2) inj(p1, "setpot", { patch: { coh: [1, curD, p1, stages, rounds, nextTx, nextTy] } });
+              inj(p2, "setpot", { patch: { coh: [2, curD, p2, stages, rounds, nextTx, nextTy] } });
+              inj(p2, "cohop", { op: "twist", modeId: 2, r: 1, d: curD, tx: nextTx, ty: nextTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            } else if (curMode === 3) {
+              _setRankPots(curR, curD, nextTx, nextTy);
+              inj(p1, "cohop", { op: "twist", modeId: 3, r: curR, d: curD, tx: nextTx, ty: nextTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            } else if (curMode === 4) {
+              const { outSl } = _setChi2Pots(curD, curD2, curC, nextTx, nextTy, !!_cohR.proj);
+              inj(outSl, "cohop", { op: "twist", modeId: 4, r: 1, d: curD, d2: curD2, conj: curC, tx: nextTx, ty: nextTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            } else {
+              return `⚛ ㊻ Pic⁰(E) boundary twist θ → ${_fmtTw(nextTx, nextTy)} stored (active in Dolbeault Modes 0, 2, 3, 4)`;
+            }
+            _becMv.by = {}; _becTor.s = "";
+            return `⚛ ㊻ Pic⁰(E) boundary twist θ → ${_fmtTw(nextTx, nextTy)} (zeros glide continuously via Haldane–Rezayi law)`;
+          }
+          if (act === "berryLoop" || act === "monodromy" || act === "sweepStop") {
+            if (curMode === 1 && act !== "sweepStop") {
+              return `⚛ ㊻ ${act === "berryLoop" ? "∮ Berry" : "↻ Z_r monodromy"} runs on Landau-gauge Dolbeault bundles (Modes 0, 2, 3, 4) — switch off SL(2,ℤ) Weil mode first`;
+            }
+            if (act === "sweepStop" || (_cohR.sweep?.active && ((act === "berryLoop" && _cohR.sweep.kind === "berry") || (act === "monodromy" && _cohR.sweep.kind === "mono")))) {
+              const hs = _cohR.sweep?.hostSlot ?? (curMode === 3 ? p1 : p2);
+              inj(hs, "cohop", { op: "sweepStop", modeId: curMode, r: curMode === 3 ? curR : 1, d: curD, d2: curD2, conj: curC, tx: curTx, ty: curTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+              _becTor.s = "";
+              return `⚛ ㊻ Pic⁰(E) adiabatic sweep stopped (restored θ = ${_fmtTw(curTx, curTy)})`;
+            }
+            const dOut4 = Math.max(-4, Math.min(4, curC ? (curD - curD2) : (curD + curD2)));
+            const hostSl = curMode === 3 ? p1
+              : curMode === 4 ? (_cohR.proj && p3 !== p2 ? p3 : p1)
+              : curMode === 2 ? (curD < 0 ? p2 : p1)
+              : p2;
+            const dUse = (curMode === 4 && _cohR.proj && p3 !== p2) ? dOut4 : curD;
+            const rUse = curMode === 3 ? curR : 1;
+            inj(hostSl, "cohop", { op: act, modeId: curMode, r: rUse, d: dUse, d2: curD2, conj: curC, tx: curTx, ty: curTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            _becMv.by = {}; _becTor.s = "";
+            return act === "berryLoop"
+              ? `⚛ ㊻ Starting live GPU ∮ Berry holonomy sweep [0,π]² on E(${rUse}, ${dUse >= 0 ? "+" : ""}${dUse}) via ${SLOTS[hostSl]}`
+              : `⚛ ㊻ Starting live GPU ↻ Z_${rUse} monodromy sweep θx: 0→2π on E(${rUse}, ${dUse >= 0 ? "+" : ""}${dUse}) via ${SLOTS[hostSl]}`;
+          }
+          if (act === "chi2Toggle") {
+            const nextC = curMode === 4 ? (curC ? 0 : 1) : 0;
+            const nextP = nextC ? 7 : 6;
+            const d1Use = curMode === 4 ? curD : 2;
+            const d2Use = curMode === 4 ? curD2 : 1;
+            inj(0, "quant", { bcSh: nextP, bcShD: d1Use, bcShD2: d2Use, bcShC: nextC });
+            const { dOut, outSl } = _setChi2Pots(d1Use, d2Use, nextC, curTx, curTy, false);
+            const nextSeed = (((_cohR.seed | 0) + 613) & 0xffff) || 137;
+            if (curMode !== 4) {
+              inj(outSl, "cohop", { op: "init", modeId: 4, r: 1, d: d1Use, d2: d2Use, conj: nextC, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            } else {
+              inj(outSl, "cohop", { op: "chi2Raw", modeId: 4, r: 1, d: d1Use, d2: d2Use, conj: nextC, tx: curTx, ty: curTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            }
+            _setView(outSl);
+            _becMv.by = {}; _becTor.s = "";
+            return `⚛ ㊻ χ⁽²⁾ ${nextC ? `conjugate ψ₁·ψ̄₂ → O(${dOut >= 0 ? "+" : ""}${dOut}) [raw excited LLs]` : `holomorphic ψ₁·ψ₂ → O(${dOut >= 0 ? "+" : ""}${dOut}) [exact LLL]`}`;
+          }
+          if (act === "projLLL") {
+            const d1Use = curMode === 4 ? curD : 2;
+            const d2Use = curMode === 4 ? curD2 : 1;
+            if (curMode !== 4) {
+              inj(0, "quant", { bcSh: 7, bcShD: d1Use, bcShD2: d2Use, bcShC: 1 });
+              const { dOut, outSl } = _setChi2Pots(d1Use, d2Use, 1, curTx, curTy, false);
+              const nextSeed = (((_cohR.seed | 0) + 733) & 0xffff) || 137;
+              inj(outSl, "cohop", { op: "init", modeId: 4, r: 1, d: d1Use, d2: d2Use, conj: 1, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+              _setView(outSl);
+              _becMv.by = {}; _becTor.s = "";
+              return `⚛ ㊻ χ⁽²⁾ conjugate ψ₁·ψ̄₂ → O(${dOut >= 0 ? "+" : ""}${dOut}) initialized (click Π_LLL again to project excited LLs → LLL)`;
+            }
+            const nextProj = curC ? !_cohR.proj : true;
+            inj(0, "quant", { bcSh: 7, bcShD: d1Use, bcShD2: d2Use, bcShC: 1 });
+            const { dOut, outSl } = _setChi2Pots(d1Use, d2Use, 1, curTx, curTy, nextProj);
+            inj(outSl, "cohop", { op: nextProj ? "projLLL" : "chi2Raw", modeId: 4, r: 1, d: d1Use, d2: d2Use, conj: 1, tx: curTx, ty: curTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            _setView(outSl);
+            _becMv.by = {}; _becTor.s = "";
+            return nextProj
+              ? `⚛ ㊻ Π_LLL projection active on P3: cooling ψ₁·ψ̄₂ into H⁰(O(${dOut >= 0 ? "+" : ""}${dOut})) (vortex–antivortex annihilation)`
+              : `⚛ ㊻ P3 restored to raw χ⁽²⁾ conjugate ψ₁·ψ̄₂ (showing excited Landau levels n_LL > 0)`;
+          }
+          if (act === "rCycle") {
+            const nextR = curMode === 3 ? ((curR % maxR) + 1) : Math.min(2, maxR);
+            const nextD = curMode === 3 ? curD : (curD || 1);
+            const nextP = nextR >= 3 ? 5 : 4;
+            inj(0, "quant", { bcSh: nextP, bcShR: nextR, bcShD: nextD });
+            _setRankPots(nextR, nextD, curTx, curTy);
+            const nextSeed = (((_cohR.seed | 0) + 419) & 0xffff) || 137;
+            inj(p1, "cohop", { op: "reseed", modeId: 3, r: nextR, d: nextD, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            if (_viewSlot === p3 && nextR < 3) _setView(p1);
+            _becMv.by = {}; _becTor.s = "";
+            return `⚛ ㊻ Vector Bundle rank r → ${nextR} (E(${nextR}, ${nextD >= 0 ? "+" : ""}${nextD}) across ${["P1", "P1⊕P2", "P1⊕P2⊕P3"][nextR - 1]})`;
+          }
+          if (act === "dMinus" || act === "dPlus" || act === "serre") {
+            const nextD = act === "serre" ? -curD : Math.max(-4, Math.min(4, curD + (act === "dPlus" ? 1 : -1)));
+            const nextSeed = (((_cohR.seed | 0) + 313) & 0xffff) || 137;
+            if (curMode === 4) {
+              inj(0, "quant", { bcShD: nextD, bcShD2: curD2, bcShC: curC });
+              const { dOut, outSl } = _setChi2Pots(nextD, curD2, curC, curTx, curTy, false);
+              inj(outSl, "cohop", { op: "reseed", modeId: 4, r: 1, d: nextD, d2: curD2, conj: curC, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+              _becMv.by = {}; _becTor.s = "";
+              return `⚛ ㊻ χ⁽²⁾ O(${nextD >= 0 ? "+" : ""}${nextD}) ⊗ O(${curC ? "−" : "+"}${curD2}) → O(${dOut >= 0 ? "+" : ""}${dOut})`;
+            }
+            if (curMode === 3) {
+              inj(0, "quant", { bcShD: nextD, bcShR: curR });
+              _setRankPots(curR, nextD, curTx, curTy);
+              inj(p1, "cohop", { op: "reseed", modeId: 3, r: curR, d: nextD, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+              _becMv.by = {}; _becTor.s = "";
+              return `⚛ ㊻ Vector Bundle E(${curR}, ${nextD >= 0 ? "+" : ""}${nextD}) · slope μ = ${(nextD / curR).toFixed(2)}`;
+            }
+            const modeUse = curMode === 1 ? 0 : curMode;
+            const nextPreset = modeUse === 2 ? 3 : (nextD < 0 ? 1 : 0);
+            inj(0, "quant", { bcSh: nextPreset, bcShD: nextD });
+            if (modeUse === 0) {
+              inj(p2, "setpot", { patch: { coh: [nextD < 0 ? 2 : 1, nextD, p2, stages, rounds, curTx, curTy] } });
+              if (p1 !== p2) inj(p1, "setpot", { patch: { coh: [3, nextD, p2, 0, 0] } });
+              if (pv !== p2) inj(pv, "setpot", { patch: { coh: [4, nextD, p2, 0, 0] } });
+            } else {
+              if (p1 !== p2) inj(p1, "setpot", { patch: { coh: [1, nextD, p1, stages, rounds, curTx, curTy] } });
+              inj(p2, "setpot", { patch: { coh: [2, nextD, p2, stages, rounds, curTx, curTy] } });
+              if (pv !== p2) inj(pv, "setpot", { patch: { coh: [4, nextD, nextD < 0 ? p2 : p1, 0, 0] } });
+            }
+            inj(p2, "cohop", { op: "reseed", modeId: modeUse, r: 1, d: nextD, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            _becMv.by = {}; _becTor.s = "";
+            return `⚛ ㊻ Chern degree d → ${nextD >= 0 ? "+" : ""}${nextD} (${modeUse === 2 ? "Hodge H⁰⊕H¹" : nextD < 0 ? "Serre H¹" : "Riemann–Roch H⁰"})`;
+          }
+          if (act === "reseed") {
+            const nextSeed = (((_cohR.seed | 0) + 521) & 0xffff) || 137;
+            if (curMode === 4) {
+              const { outSl } = _setChi2Pots(curD, curD2, curC, curTx, curTy, false);
+              inj(outSl, "cohop", { op: "reseed", modeId: 4, r: 1, d: curD, d2: curD2, conj: curC, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+              _becMv.by = {}; _becTor.s = "";
+              return `⚛ ㊻ reseeded χ⁽²⁾ inputs P1 O(${curD >= 0 ? "+" : ""}${curD}) & P2 O(${curD2 >= 0 ? "+" : ""}${curD2}) (seed ${nextSeed})`;
+            }
+            if (curMode === 3) {
+              inj(p1, "cohop", { op: "reseed", modeId: 3, r: curR, d: curD, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+              _becMv.by = {}; _becTor.s = "";
+              return `⚛ ㊻ reseeded U(${curR}) random noise for E(${curR}, ${curD >= 0 ? "+" : ""}${curD}) (seed ${nextSeed})`;
+            }
+            inj(p2, "cohop", { op: "reseed", modeId: curMode, r: 1, d: curD, tx: curTx, ty: curTy, seed: nextSeed, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+            return `⚛ ㊻ reseeded ${curMode === 1 ? "skyscraper O_p" : "random noise"} (seed ${nextSeed})`;
+          }
+          if (["opS", "opT", "opTi", "opST3", "seedSky", "seedTheta"].includes(act)) {
+            if (curMode === 3 && ["opS", "opT", "opTi", "opST3"].includes(act)) {
+              if (act === "opS") {
+                if (curD === 0 || Math.abs(curD) > maxR) return `⚛ ㊻ Mukai S requires 1 ≤ |d| ≤ ${maxR} for ${maxR} fiber slots (current d=${curD}; use d±1 or T first)`;
+                const nextR = Math.abs(curD), nextD = curD > 0 ? -curR : curR;
+                inj(0, "quant", { bcShR: nextR, bcShD: nextD });
+                _setRankPots(nextR, nextD, curTx, curTy);
+                inj(p1, "cohop", { op: "opS", modeId: 3, r: curR, d: curD, tx: curTx, ty: curTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+                _becMv.by = {}; _becTor.s = "";
+                return `⚛ ㊻ Mukai S: E(${curR}, ${curD >= 0 ? "+" : ""}${curD}) → E(${nextR}, ${nextD >= 0 ? "+" : ""}${nextD}) on GPU`;
+              }
+              if (act === "opT" || act === "opTi") {
+                const nextD = curD + (act === "opT" ? curR : -curR);
+                if (Math.abs(nextD) > 4) return `⚛ ㊻ ${act === "opT" ? "T" : "T⁻¹"} gives d = ${nextD} outside [−4, +4] (apply S first)`;
+                inj(0, "quant", { bcShR: curR, bcShD: nextD });
+                _setRankPots(curR, nextD, curTx, curTy);
+                inj(p1, "cohop", { op: act, modeId: 3, r: curR, d: curD, tx: curTx, ty: curTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+                _becMv.by = {}; _becTor.s = "";
+                return `⚛ ㊻ Tensor ${act === "opT" ? "⊗O(+1)" : "⊗O(−1)"}: E(${curR}, ${curD >= 0 ? "+" : ""}${curD}) → E(${curR}, ${nextD >= 0 ? "+" : ""}${nextD}) on GPU`;
+              }
+              if (act === "opST3") {
+                let rr = curR, dd = curD, ok = true;
+                for (let m = 0; m < 3; m++) {
+                  dd += rr;
+                  if (dd === 0 || Math.abs(dd) > maxR || Math.abs(dd) > 4) { ok = false; break; }
+                  const nr = Math.abs(dd), nd = dd > 0 ? -rr : rr;
+                  rr = nr; dd = nd;
+                  if (Math.abs(dd) > 4) { ok = false; break; }
+                }
+                if (!ok || rr !== curR || dd !== curD) return `⚛ ㊻ (ST)³ from E(${curR},${curD >= 0 ? "+" : ""}${curD}) exceeds ${maxR} fiber slots — try E(2,+1), E(3,−1), or E(1,+1)`;
+                inj(p1, "cohop", { op: "opST3", modeId: 3, r: curR, d: curD, tx: curTx, ty: curTy, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3 });
+                _becMv.by = {}; _becTor.s = "";
+                return `⚛ ㊻ Running full 6-step (ST)³ vector-bundle orbit from E(${curR}, ${curD >= 0 ? "+" : ""}${curD}) on GPU`;
+              }
+            }
+            const fromSl = (curMode === 4 && p3 !== p2 && ["opS", "opT", "opTi", "opST3"].includes(act)) ? p3 : -1;
+            if (curMode !== 1) {
+              inj(0, "quant", { bcSh: 2 });
+              inj(p2, "setpot", { patch: { coh: null } });
+              if (p1 !== p2) inj(p1, "setpot", { patch: { coh: [3, curD || 1, p2, 0, 0] } });
+              if (p3 !== p2 && p3 !== p1) inj(p3, "setpot", { patch: { coh: null } });
+              if (pv !== p2) inj(pv, "setpot", { patch: { coh: [4, curD || 1, p2, 0, 0] } });
+              if (_viewSlot === p3) _setView(p2);
+              _becMv.by = {}; _becTor.s = "";
+            }
+            inj(p2, "cohop", { op: act, modeId: 1, r: 1, d: curD, seed: _cohR.seed | 0 || 137, p1Slot: p1, vSlot: pv, p3Slot: p3, fromSlot: fromSl, ...(o || {}) });
+            return `⚛ ㊻ SL(2,ℤ) GPU op "${act}" queued on ${SLOTS[p2]}${fromSl >= 0 ? ` (from ${SLOTS[fromSl]})` : ""}`;
+          }
+          if (act === "toAlgCircuit") {
+            const dUse = curD === 0 ? 3 : Math.max(-3, Math.min(3, curD));
+            const cap128 = Math.abs(dUse) === 1 ? 1800 : (Math.abs(dUse) === 2 ? 3400 : 4500);
+            const fmSc = _topoScalePreset(G, { sigma128: 10, nCap128: cap128 });
+            inj(0, "quant", { ...fmSc, bcGg: 0.028, bcKc: 1.5, bcAg: 11, bcAgK: 1, bcAgS: 0, bcAgA: 0, bcAgQ: 0, bcShD: dUse, bcShTx: curTx, bcShTy: curTy });
+            inj(0, "act", { kind: "bec", n: 67, slot: p2 });
+            _metaStat.alg = null; _becTor._vk = ""; _becTor.s = ""; _becMv.by = {};
+            _setView(p2);
+            return `⚛ ㊻→㊺‴ FM-Sheaf Circuit launched: O(${dUse > 0 ? "+" : ""}${dUse}; θ=${_fmtTw(curTx, curTy)}) in P3 → ❝ sky → P1 → P2 (deg ${dUse > 0 ? "+" : ""}${dUse})`;
+          }
+          return "⚛ ㊻ unknown cohOp";
+        },
+        cohRead: () => (_metaStat.coh ? { ..._metaStat.coh } : null),
         //   mediumProbe(m, slot) — ◇ a medium WITHOUT applying it (pure, at the slot's current cascade age; m may hold a NEGATIVE ring share — the key keeps
         //   the sign): the operator's largest λ (> 0 = an anti-restoring mode: the leapfrog grows it — unstable), how many, the dispersion exponents along
         //   x, the 2-D and the 1-D (axis-confined) d_s. substrateDim(o) — d_s from the DYNAMICS on a landscape: the return probability
@@ -15454,7 +15909,7 @@ function makeRenderer(core) {
       _metaStat.cgTab = (_metaStat.cgTab | 0) + 1; _cgOmM.k = k; _cgOmM.t = _gpu.makePhaseTex(f); let cTex = _cgOmM.t;
       if (gIm && _gpu.makeRG32FTex) { const fc = new Float32Array(2 * N); for (let j = 0; j < N; j++) { fc[2 * j] = f[j]; fc[2 * j + 1] = gIm[j]; } cTex = _gpu.makeRG32FTex(fc); }
       _cgOmM.c = cTex; _cgOmM.g = _gpu.makePhaseTex(gm); const fx = new Float32Array(N), h2 = G >> 1; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) fx[y * G + x] = f[((y + h2) % G) * G + (x + h2) % G]; _cgOmM.x = _gpu.makePhaseTex(fx); _cgOmM.f = f; _cgOmM.gIm = gIm;   /* Ω(x): the same table indexed by the cell (centred) — the propagator's Fourier dual, the native lens */
-      _cgTabL.set(k, { t: _cgOmM.t, c: cTex, g: _cgOmM.g, x: _cgOmM.x, f, gIm }); while (_cgTabL.size > 6) { const [k0, v0] = _cgTabL.entries().next().value; _cgTabL.delete(k0); _gpu.freePhaseTex(v0.t); if (v0.c && v0.c !== v0.t) _gpu.freePhaseTex(v0.c); _gpu.freePhaseTex(v0.g); _gpu.freePhaseTex(v0.x); } return _cgOmM.t; };
+      _cgTabL.set(k, { t: _cgOmM.t, c: cTex, g: _cgOmM.g, x: _cgOmM.x, f, gIm }); while (_cgTabL.size > 12) { const [k0, v0] = _cgTabL.entries().next().value; _cgTabL.delete(k0); _gpu.freePhaseTex(v0.t); if (v0.c && v0.c !== v0.t) _gpu.freePhaseTex(v0.c); _gpu.freePhaseTex(v0.g); _gpu.freePhaseTex(v0.x); } return _cgOmM.t; };
     const _cgMetTexR = (i0, st0, S0, dt) => { _cgOmTexR(i0, st0, S0, dt); return _cgOmM.g; };
     const _holoNormL = new Map(), _holoWgsL = new Map();
     const _holoNormR = (omKey, f, w, kNA, K, phaseOnly) => {
@@ -16055,7 +16510,7 @@ function makeRenderer(core) {
     //   uploaded once per beat, so members alternating every sub-step do not re-upload att each time.
     //   ✦ META LIGHT on the GPU (the world's _metaAddW twin): per slot the channels' unit patterns uploaded when they change (a beam: its geometry;
     //   a lamp: + the beat's operator and dt), the beat's phases / increments read once per beat, the coefficients per sub-step → IFSGpu.srcAdd
-    const _metaR = [], _metaLamId = new WeakMap(), _metaStat = { adds: 0, uploads: 0, last: null, pin: 0 }, _mpAtt = [], _glOnR = [], _pllKeyR = [], _pumpKeyR = [], _zRecR = [], _mRecR = [], _lsKeys = new Set(), _psKeyR = [], _propKeyR = [], _sbHas = [], _swKeyR = [], _swDmgR = [], _swShR = [], _swPkR = [], _swStillR = [], _gdArrR = [], _wovCache = [];
+    const _metaR = [], _metaLamId = new WeakMap(), _metaStat = { adds: 0, uploads: 0, last: null, pin: 0 }, _vnR = { slot: -1, seqP1: -1, seqP2: -1, lastBeat: -1, startBeat: -1, ablateBeat: -1, dirty: true, dec: null, optTex: null, ablateCount: 0, lastKept: null }, _algR = { ver: 0, seqP1: -1, seqP2: -1, seqP3: -1, fmQuoted: -1, preset: 1, sym: 0, kernel: "gauss", lastOp: "init", unitPeak: 0, lastQuineBeat: -1, qTau: 0, ifTau: 0, ifVer: 0, ifMux: null, quoteCount: 0, quineSteps: 0, ablateCount: 0, metaPulses: 0, metaA: 0, frftCache: null }, _cohR = { seq: -1, seqBy: {}, mode: 0, d: 3, d2: 1, conj: 0, proj: 0, tx: 0, ty: 0, r: 1, chD: 3, lastOp: "init", word: [], st3Err: null, orbit: null, berry: null, sweep: null, seed: 137 }, _mpAtt = [], _glOnR = [], _pllKeyR = [], _pumpKeyR = [], _zRecR = [], _mRecR = [], _lsKeys = new Set(), _psKeyR = [], _propKeyR = [], _sbHas = [], _swKeyR = [], _swDmgR = [], _swShR = [], _swPkR = [], _swStillR = [], _gdArrR = [], _wovCache = [];
     //   ◫ THE WELL, IMAGED (2026-10-23, user: "see how much light covers the symbol"): the written index change P is a physical quantity of the material
     //   — imaging it is a measurement (phase-contrast / Schlieren on the crystal), not a change. The overlay tints the canvas by the POSED structure the
     //   medium sees: lit structure stays as the light paints it, UNLIT structure shows in its own colour (the material with no light in it), light with
@@ -16599,7 +17054,7 @@ function makeRenderer(core) {
       const _spmOn = _lm === 0 || _lm === 3;   // SPM in the nonlinear medium and in the bootstrap (mode 3)
       const _gLive = _lm === 0 && st.guide?.shape === "live";   // ✺ live in the nonlinear medium: the guide's loss, no cap (the world's twin)
       const _bpGC = _bthB ? _bthParse(_bthB) : null, _gcOn = !!(_bpGC && Number.isFinite(_bpGC.dm));   // ◌ grand-canonical: no cap (module note at _bthParse); dm with γd 0 = the CLOSED pair (free populations, no thermostat — conservative)
-      const _capOn = !(Array.isArray(st.pot?.sg) && +st.pot.sg[0] > 0) && _lm !== 1 && _lm !== 3 && _lm !== 4 && !(_lm === 2 && st.guide) && !_gLive && !(st.pcm && st.pcm.local && +st.pcm.eta > 0 && st.guide) && !_gcOn;   // (N4: the ⟲ oscillator regulated locally — no global cap)   // (⇋ DS-II, mode 4: free — no cap)   // (mode 2 under a guide: no cap — the world's twin)   // free-linear conserves energy; the bootstrap balances pump against LOSS (no cap)
+      const _capOn = !(Array.isArray(st.pot?.sg) && (+st.pot.sg[0] > 0 || +st.pot.sg[2] > 0)) && _lm !== 1 && _lm !== 3 && _lm !== 4 && !(_lm === 2 && st.guide) && !_gLive && !(st.pcm && st.pcm.local && +st.pcm.eta > 0 && st.guide) && !_gcOn;   // (N4: the ⟲ oscillator regulated locally — no global cap)   // (⇋ DS-II, mode 4: free — no cap)   // (mode 2 under a guide: no cap — the world's twin)   // free-linear conserves energy; the bootstrap balances pump against LOSS (no cap)
       const _pinOn = _lm !== 1;        // free-linear injects nothing; the bootstrap injects only its PUMP (att is dropped below)
       const _leak = (_lm === 2 || _gLive) ? (st.guide && Number.isFinite(+st.guide.loss) ? Math.max(0.002, Math.min(0.1, +st.guide.loss)) : 0.02) : _lm === 3 ? Math.max(0, Math.min(0.1, Number.isFinite(+st.bootLoss) ? +st.bootLoss : 0.01)) : 0;   // mode-2 damping · mode-3 the bootstrap's real loss (world stepField's twin)
       // LOCK MODE (per-slot): 'inject' (default) = additive real-space superpose (ψ += β·att); 'spring' = the
@@ -16809,10 +17264,750 @@ function makeRenderer(core) {
         if (_t2?.drag && _gpu.applyEyeStir) { const [_dV, _dv, _dat] = _t2.drag, _sb = _tbSub() || 1, _Sd2 = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sb) + 1, _ck = i + "|" + _Sd2;
           if (_dragC.k !== _ck) { _cgOmTexR(i, st, _Sd2, dtL); const _f = _cgOmM.f, _k1 = 2 * Math.PI / G, _gn = Math.abs(+uGamma || 0) * (+st.e0 || 0) / N, _cK = -_f[1] / (_k1 * _k1); _dragC.k = _ck; _dragC.gn = _gn; _dragC.cs = Math.sqrt(Math.max(0, 2 * _gn * _cK)); _metaStat.dragGn = +_gn.toPrecision(4); _metaStat.dragCs = +_dragC.cs.toPrecision(4); }   /* (gn from the slot's own norm and γ, c_s from its own band's long-wave curvature — this beat) */
           const _pb = _propBeats(i, st, s, _dat, ((st.descStep0 ?? 0) * _sb + s + 1) / _sb - _dat), _c0 = (G - 1) / 2, _x = (((_c0 + _dv * _dragC.cs * dtL * _sb * _pb) % G) + G) % G; _gpu.applyEyeStir(_dV * _dragC.gn * dtL, _x, _c0, 4.24); _metaStat.drag = (_metaStat.drag | 0) + 1; }   /* ⚛ ㊷ THE DRAG: a Gaussian obstacle of height drag[0]·gn, straight along x at drag[1]·c_s (0: still), round the torus — derived by each peer's own step */
-        if (Array.isArray(st.pot?.rep) && _gpu.readEyePsi && _gpu.setEyePsi) { const [_rg, _rm, _rn, _rP, _rat, _rF] = st.pot.rep, _sb = _tbSub() || 1, _Sb = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sb) + 1;
+        if (Array.isArray(st.pot?.rep) && _gpu.readEyePsi && _gpu.setEyePsi) { const [_rg, _rm, _rn, _rP, _rat, _rF, _rDm = 0, _rDb = 0, _rDs = 0] = st.pot.rep, _sb = _tbSub() || 1, _Sb = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sb) + 1;
           if (_Sb >= _rat && (_Sb - _rat) % _rP === 0 && (((s % _sb) + _sb) % _sb) === 0) { const _F = _gpu.readEyePsi(), _re = new Float64Array(N), _im = new Float64Array(N); for (let q = 0; q < N; q++) { _re[q] = _F[2 * q]; _im[q] = _F[2 * q + 1]; }
-            const _o = _repDivide(_re, _im, G, _hutMaps(st, _Sb, _rg, _rm), _rn, _rF); if (_o.divided) { const _W = new Float32Array(2 * N); for (let q = 0; q < N; q++) { _W[2 * q] = _re[q]; _W[2 * q + 1] = _im[q]; } _gpu.setEyePsi(_W); } _metaStat.rep = (_metaStat.rep | 0) + _o.divided; _metaStat.repClouds = _o.clouds; } }   /* ⚛ ㊺ each cloud that reached n_div divides — read and written by every peer at the SAME beat from its own field */
-        if (Array.isArray(st.pot?.sg) && +st.pot.sg[0] > 0 && _gpu.applyEyeStimGain) { _gpu.applyEyeStimGain(+st.pot.sg[0], +st.pot.sg[1], +st.pot.sg[2], dtL); _metaStat.sg = (_metaStat.sg | 0) + 1; }   /* ⚛ ㊸ the reservoir feeds the clouds (module note at ifs-gpu applyEyeStimGain) */
+            const _dm = _rDm | 0, _hMaps = _hutMaps(st, _Sb, _rg, _rm), _meta = _dm > 0 ? { mode: _dm === 3 ? "meta-genome" : "meta-part", nBind: _rDb > 0 ? _rDb : Math.round(0.55 * _rn), rMin: 0.707, rMax: 0.72, sepFactor: 5, sepMin: _rDs > 0 ? _rDs : (G >> 1), chirality: _dm === 2 ? "dipole" : "clone" } : null;
+            const _o = _topoRepDivide(_re, _im, G, { maps: _hMaps, nDiv: _rn, F: _rF, meta: _meta, maxClouds: 32 });
+            if (_o.divided) { const _W = new Float32Array(2 * N); for (let q = 0; q < N; q++) { _W[2 * q] = _re[q]; _W[2 * q + 1] = _im[q]; } _gpu.setEyePsi(_W);
+              const _fr = Float64Array.from(_re), _fi = Float64Array.from(_im); mixedRadix2d(_fr, _fi, G, false); let _ks = 0, _km = 0, _kc = 0; const _mM = G >> 2;
+              for (let _my = -_mM; _my <= _mM; _my++) for (let _mx = -_mM; _mx <= _mM; _mx++) { const _rr = Math.hypot(_mx, _my); if (_rr < 2 || _rr > _mM) continue; const _q = (((_my % G) + G) % G) * G + (((_mx % G) + G) % G), _p = _fr[_q] * _fr[_q] + _fi[_q] * _fi[_q]; _ks += _p; if (_p > _km) _km = _p; _kc++; }
+              _metaStat.repLast = { beat: _Sb, mode: _dm, kFringe: _kc > 0 && _ks > 0 ? +(_km / (_ks / _kc)).toFixed(1) : 0, ev: _o.events[0] || null }; }
+            _metaStat.rep = (_metaStat.rep | 0) + _o.divided; _metaStat.repClouds = _o.clouds; } }   /* ⚛ ㊺ each cloud that reached n_div divides (genome or Meta-Circular W[ψ]) — read and written by every peer at the SAME beat from its own field */
+        if (Array.isArray(st.pot?.sg) && (+st.pot.sg[0] > 0 || +st.pot.sg[2] > 0) && _gpu.applyEyeStimGain) { _gpu.applyEyeStimGain(+st.pot.sg[0], +st.pot.sg[1], +st.pot.sg[2], dtL, +st.pot.sg[3] || 0); _metaStat.sg = (_metaStat.sg | 0) + 1; }   /* ⚛ ㊸ the reservoir feeds / damps the clouds (+ optional carrying capacity n_cap; module note at ifs-gpu applyEyeStimGain) */
+        if (Array.isArray(st.pot?.terr) && +st.pot.terr[1] > 0 && _gpu.applyEyePhaseTex) { const _tmId = st.pot.terr[0] | 0, _tMode = _tmId <= 3 ? "parting4" : _tmId <= 5 ? "z2" : _tmId <= 7 ? "z2xz2" : "z3", _tSig = +st.pot.terr[2] > 0 ? +st.pot.terr[2] : 0; _gpu.applyEyePhaseTex(_tb2Tab("ifst|" + _tMode + "|" + _tSig, () => Float32Array.from(_topoIfsTerrain(G, { mode: _tMode, sigma: _tSig > 0 ? _tSig : null, center: (G - 1) / 2 }))), +st.pot.terr[1] * dtL); _metaStat.terr = (_metaStat.terr | 0) + 1; }   /* ⚛ ㊺ NATIVE FRACTAL IFS TERRAIN V_IFS(x) = −V_ifs·μ_IFS(x): unitary phase e^{+i V_ifs·μ_IFS·dt} anchors vortex crystals in true energy minima */
+        if (Array.isArray(st.pot?.cavc) && +st.pot.cavc[1] > 0 && _gpu.applyEyeCavityCouple) { const _cmId = st.pot.cavc[0] | 0; const _cm = (_metaStat._cavMap || (_metaStat._cavMap = new Map())).get(_cmId) || (() => { const v = _topoCavPreset(G, _cmId, { center: (G - 1) / 2 }); _metaStat._cavMap.set(_cmId, v); return v; })(); _gpu.applyEyeCavityCouple(_cm.maps, +st.pot.cavc[1], +st.pot.cavc[2], dtL, +st.pot.cavc[3] || 0, st.pot.cavc[4] !== 0 ? 1 : 0); _metaStat.cavc = (_metaStat.cavc | 0) + 1; }   /* ⚛ ㊺ CONTINUOUS GPU CAVITY-CONDENSATE COUPLING (One Fractal A = W(A) ∪ C, zero CPU readback) */
+        if (st.vnCmd?.kind === "plate" && st.vnCmd.seq !== _vnR.seqP1 && _gpu.setEyePsi && _gpu.readEyePsi) {
+          const _sbV = _tbSub() || 1, _SbV = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sbV) + 1;
+          if ((((s % _sbV) + _sbV) % _sbV) === 0 && _SbV >= (st.vnCmd.at | 0)) {
+            _vnR.seqP1 = st.vnCmd.seq;
+            let _vp = null;
+            if (st.vnCmd.singleSite || (st.vnCmd.preset !== null && !st.vnCmd.flip && !st.vnCmd.toggleSym && !st.vnCmd.incTag)) {
+              _vp = _topoBuildPlate(G, { preset: st.vnCmd.preset ?? 2, tag: st.vnCmd.tag ?? 1, centers: [[G / 2, G / 2]] });
+              _vnR.ablateCount = 0; _vnR.lastKept = null; _vnR.ablateBeat = -1; _vnR.startBeat = -1;
+            } else {
+              const _F1 = _gpu.readEyePsi(), _r1 = new Float64Array(N), _i1 = new Float64Array(N);
+              for (let q = 0; q < N; q++) { _r1[q] = _F1[2 * q]; _i1[q] = _F1[2 * q + 1]; }
+              const _d0 = _topoReadPlate(_r1, _i1, G);
+              let _pks = _d0.peaks.length ? _d0.peaks.map((pk) => ({ qx: pk.qx, qy: pk.qy, mirror: !!pk.mirror })) : [{ qx: 12, qy: 0, mirror: false }, { qx: 0, qy: 12, mirror: false }];
+              let _tg = Number.isFinite(_d0.tag) ? _d0.tag : 1;
+              let _ctrs = _d0.plates.length ? _d0.plates.map((pl) => [pl.cx, pl.cy]) : [[G / 2, G / 2]];
+              if (st.vnCmd.flip) _pks = _pks.map((pk) => ({ ...pk, mirror: !pk.mirror }));
+              if (st.vnCmd.toggleSym) {
+                const _isZ3 = _pks.some((pk) => Math.abs(pk.qx) === 8 && Math.abs(pk.qy) === 8);
+                const _wasM = _pks.some((pk) => pk.mirror);
+                _pks = _isZ3 ? [{ qx: 12, qy: 0, mirror: _wasM }, { qx: 0, qy: 12, mirror: _wasM }] : [{ qx: 8, qy: 8, mirror: false }];
+                _ctrs = _d0.activePlate ? [[_d0.activePlate.cx, _d0.activePlate.cy]] : [[G / 2, G / 2]];
+              }
+              if (st.vnCmd.incTag) { const _ord = [-2, -1, 0, 1, 2]; _tg = _ord[(_ord.indexOf(_tg) + 1 + _ord.length) % _ord.length]; }
+              if (st.vnCmd.preset !== null) _pks = null;
+              if (st.vnCmd.tag !== null) _tg = st.vnCmd.tag;
+              _vp = _topoBuildPlate(G, { preset: st.vnCmd.preset ?? 2, peaks: _pks, tag: _tg, centers: _ctrs });
+            }
+            const _W1 = new Float32Array(2 * N); for (let q = 0; q < N; q++) { _W1[2 * q] = _vp.re[q]; _W1[2 * q + 1] = _vp.im[q]; }
+            _gpu.setEyePsi(_W1); _vnR.slot = i; _vnR.dirty = true; _vnR.ablateBeat = _SbV;
+            const _dNow = _topoReadPlate(_vp.re, _vp.im, G);
+            _metaStat.vn = { beat: _SbV, slot: i, plates: _dNow.plates.length, peaks: _dNow.peaks, tag: _dNow.tag, tagConf: +(_dNow.tagConf || 0).toFixed(2), tags: _dNow.plates.map((pl) => pl.tag), centers: _dNow.plates.map((pl) => [((Math.round(pl.cx) % G) + G) % G, ((Math.round(pl.cy) % G) + G) % G]), summary: _dNow.summary, ablateCount: _vnR.ablateCount | 0, lastKept: _vnR.lastKept };
+          }
+        }
+        if (Array.isArray(st.pot?.vn) && +st.pot.vn[1] > 0 && _gpu.applyEyeCavityCouple && _gpu.readEyePsi) {
+          const _vP1 = st.pot.vn[0] | 0, _vKc = +st.pot.vn[1], _vNb = +st.pot.vn[2], _vCap = +st.pot.vn[3] || 0, _vDip = +st.pot.vn[4] || 0, _vChk = Math.max(1, st.pot.vn[5] | 0);
+          const _sbV = _tbSub() || 1, _sub0 = (((s % _sbV) + _sbV) % _sbV) === 0, _SbV = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sbV) + 1;
+          if (_vnR.startBeat < 0 || _vnR.slot !== _vP1) _vnR.startBeat = _SbV;
+          if (st.vnCmd?.kind === "ablate" && st.vnCmd.seq !== _vnR.seqP2 && _sub0 && _SbV >= (st.vnCmd.at | 0)) {
+            _vnR.seqP2 = st.vnCmd.seq;
+            const _F2 = _gpu.readEyePsi(), _r2 = new Float64Array(N), _i2 = new Float64Array(N);
+            for (let q = 0; q < N; q++) { _r2[q] = _F2[2 * q]; _i2[q] = _F2[2 * q + 1]; }
+            const _cl2 = _topoAnalyzeClouds(_r2, _i2, G).clouds;
+            let _keep = null, _bestD = -1;
+            for (const _c of _cl2) {
+              let _dx = _c.cx - G / 2, _dy = _c.cy - G / 2; _dx -= G * Math.round(_dx / G); _dy -= G * Math.round(_dy / G);
+              const _d = Math.hypot(_dx, _dy);
+              if (_d > 0.18 * G && (_d > _bestD || (_keep && Math.abs(_d - _bestD) < 4 && _c.m > _keep.m))) { _bestD = _d; _keep = _c; }
+            }
+            if (!_keep && _cl2.length) _keep = _cl2[0];
+            const _kx = _keep ? _keep.cx : 0, _ky = _keep ? _keep.cy : 0, _kr = +st.vnCmd.radius > 0 ? +st.vnCmd.radius : 0.21 * G, _kt = 0.04 * G;
+            _topoAblateRegion(_r2, _i2, G, { mode: "keep", cx: _kx, cy: _ky, radius: _kr, taper: _kt });
+            const _W2 = new Float32Array(2 * N); for (let q = 0; q < N; q++) { _W2[2 * q] = _r2[q]; _W2[2 * q + 1] = _i2[q]; }
+            _gpu.setEyePsi(_W2); _gpu.commitEyeSlot(i);
+            if (_vP1 !== i) {
+              _gpu.selectEyeSlot(_vP1);
+              const _F1 = _gpu.readEyePsi(), _r1 = new Float64Array(N), _i1 = new Float64Array(N);
+              for (let q = 0; q < N; q++) { _r1[q] = _F1[2 * q]; _i1[q] = _F1[2 * q + 1]; }
+              _topoAblateRegion(_r1, _i1, G, { mode: "keep", cx: _kx, cy: _ky, radius: _kr, taper: _kt });
+              const _W1 = new Float32Array(2 * N); for (let q = 0; q < N; q++) { _W1[2 * q] = _r1[q]; _W1[2 * q + 1] = _i1[q]; }
+              _gpu.setEyePsi(_W1); _gpu.commitEyeSlot(_vP1);
+              _gpu.selectEyeSlot(i);
+            }
+            _vnR.ablateCount = (_vnR.ablateCount | 0) + 1; _vnR.lastKept = [((Math.round(_kx) % G) + G) % G, ((Math.round(_ky) % G) + G) % G]; _vnR.ablateBeat = _SbV; _vnR.dirty = true;
+          }
+          const _fastWin = (_SbV - _vnR.startBeat <= 10 || (_vnR.ablateBeat >= 0 && _SbV - _vnR.ablateBeat <= 10));
+          if (_vnR.dirty || !_vnR.dec || _vnR.slot !== _vP1 || (_sub0 && ((_SbV - _vnR.lastBeat >= _vChk) || (_fastWin && _SbV !== _vnR.lastBeat)))) {
+            _gpu.commitEyeSlot(i); _gpu.selectEyeSlot(_vP1);
+            const _Fp = _gpu.readEyePsi(), _rp = new Float64Array(N), _ip = new Float64Array(N);
+            for (let q = 0; q < N; q++) { _rp[q] = _Fp[2 * q]; _ip[q] = _Fp[2 * q + 1]; }
+            const _dec = _topoReadPlate(_rp, _ip, G);
+            _gpu.selectEyeSlot(i);
+            if (_vnR.optTex && _gpu.freePhaseTex) _gpu.freePhaseTex(_vnR.optTex);
+            _vnR.optTex = (_dec.optPot && _gpu.makePhaseTex) ? _gpu.makePhaseTex(Float32Array.from(_dec.optPot)) : null;
+            _vnR.dec = _dec; _vnR.slot = _vP1; _vnR.lastBeat = _SbV; _vnR.dirty = false;
+            _metaStat.vn = { beat: _SbV, slot: _vP1, plates: _dec.plates.length, peaks: _dec.peaks, tag: _dec.tag, tagConf: +(_dec.tagConf || 0).toFixed(2), tags: _dec.plates.map((pl) => pl.tag), centers: _dec.plates.map((pl) => [((Math.round(pl.cx) % G) + G) % G, ((Math.round(pl.cy) % G) + G) % G]), summary: _dec.summary, ablateCount: _vnR.ablateCount | 0, lastKept: _vnR.lastKept };
+          }
+          if (_vDip > 0 && _vnR.optTex && _gpu.applyEyePhaseTex) _gpu.applyEyePhaseTex(_vnR.optTex, +_vDip * dtL);
+          if (_vnR.dec?.bodyMaps?.length) _gpu.applyEyeCavityCouple(_vnR.dec.bodyMaps, _vKc, _vNb, dtL, _vCap, 1, 0);
+          if (_vnR.dec?.copyMaps?.length && _vP1 !== i) { _gpu.commitEyeSlot(i); _gpu.selectEyeSlot(_vP1); _gpu.applyEyeCavityCouple(_vnR.dec.copyMaps, _vKc * 3.0, 1.05, dtL, 0, 1, 1); _gpu.commitEyeSlot(_vP1); _gpu.selectEyeSlot(i); }
+          _metaStat.vnSteps = (_metaStat.vnSteps | 0) + 1;
+        }   /* ⚛ ㊺″ WAVE-OPTICAL VON NEUMANN QUINE: live FFT decode of P1 → optical dipole trap + Constructor on P2 + photorefractive blind Copier (onlyGrow) on P1 */
+        if (st.algCmd && _gpu.setEyePsi && _gpu.readEyePsi) {
+          const _sbA = _tbSub() || 1, _sub0A = (((s % _sbA) + _sbA) % _sbA) === 0, _SbA = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sbA) + 1;
+          const _isP3Op = st.algCmd.op === "seedFmSheaf";
+          const _isP2Op = st.algCmd.op === "seed2" || st.algCmd.op === "seedShift" || st.algCmd.op === "ablateP2" || st.algCmd.op === "metaPulse";
+          if (_isP3Op && st.algCmd.seq !== _algR.seqP3 && _sub0A && _SbA >= (st.algCmd.at | 0)) {
+            _algR.seqP3 = st.algCmd.seq;
+            _algR.fmQuoted = -1;
+            const _fmD = (st.algCmd.lA | 0) || 3, _fmTx = +st.algCmd.sx || 0, _fmTy = +st.algCmd.sy || 0;
+            const _tNormF = 0.25 * G;
+            const _thF = _topoJacobiTheta(G, _fmD, 0, [_fmTy / (2 * Math.PI * _fmD), -_fmTx / (2 * Math.PI * _fmD)]);
+            const _WF = new Float32Array(2 * N);
+            for (let q = 0; q < N; q++) { _WF[2 * q] = _thF.re[q] * _tNormF; _WF[2 * q + 1] = _thF.im[q] * _tNormF; }
+            _gpu.setEyePsi(_WF); _gpu.commitEyeSlot(i);
+            if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(i);
+            if (_gpu.dropFilm) _gpu.dropFilm(i);
+          } else if (_isP2Op && st.algCmd.seq !== _algR.seqP2 && _sub0A && _SbA >= (st.algCmd.at | 0)) {
+            _algR.seqP2 = st.algCmd.seq;
+            if (st.algCmd.op === "seed2" || st.algCmd.op === "seedShift") {
+              const _F0 = _gpu.readEyePsi(); let _E0 = 0; for (let q = 0; q < N; q++) _E0 += _F0[2 * q] * _F0[2 * q] + _F0[2 * q + 1] * _F0[2 * q + 1];
+              const _lA = st.algCmd.lA | 0 || 1, _lB = st.algCmd.lB | 0 || 1, _w = Math.max(1, +st.algCmd.w || 7);
+              const _sr = new Float64Array(N), _si = new Float64Array(N); let _E1 = 0;
+              const _addRing = (cx, cy, l) => {
+                for (let y = 0; y < G; y++) { let dy = y - cy; dy -= G * Math.round(dy / G); for (let x = 0; x < G; x++) { let dx = x - cx; dx -= G * Math.round(dx / G); const r = Math.hypot(dx, dy), a = Math.pow(r / _w, Math.abs(l)) * Math.exp(-(r * r) / (2 * _w * _w)), th = l * Math.atan2(dy, dx), idx = y * G + x; _sr[idx] += a * Math.cos(th); _si[idx] += a * Math.sin(th); } }
+              };
+              if (st.algCmd.op === "seedShift") {
+                const _cxS = (((G / 2 + (+st.algCmd.sx || 0) * G) % G) + G) % G;
+                const _cyS = (((G / 2 + (+st.algCmd.sy || 0) * G) % G) + G) % G;
+                _addRing(_cxS, _cyS, _lA);
+              } else {
+                _addRing(0, G / 2, _lA); _addRing(G / 2, 0, _lB);
+              }
+              for (let q = 0; q < N; q++) _E1 += _sr[q] * _sr[q] + _si[q] * _si[q];
+              const _n0Seed = Number.isFinite(+st.algCmd.n0) && +st.algCmd.n0 > 0 ? +st.algCmd.n0 : _E0;
+              const _sc = Math.sqrt(Math.max(1, (st.algCmd.op === "seed2" ? 2 : 1) * _n0Seed) / Math.max(1e-30, _E1)), _W2 = new Float32Array(2 * N);
+              for (let q = 0; q < N; q++) { _W2[2 * q] = _sr[q] * _sc; _W2[2 * q + 1] = _si[q] * _sc; }
+              _gpu.setEyePsi(_W2); _gpu.commitEyeSlot(i);
+            } else if (st.algCmd.op === "ablateP2" && _gpu.ablateEyeDisk) {
+              const _rad2 = +st.algCmd.radius > 0 ? +st.algCmd.radius : 0.16 * G;
+              _gpu.ablateEyeDisk(null, G / 2, G / 2, _rad2); _gpu.commitEyeSlot(i); if (_gpu.dropFilm) _gpu.dropFilm(i);
+              _algR.ablateCount = (_algR.ablateCount | 0) + 1;
+              _algR.lastOp = "✂ ablate(P1+P2)";
+              if (_metaStat.alg) _metaStat.alg = { ..._metaStat.alg, beat: _SbA, op: _algR.lastOp, ablateCount: _algR.ablateCount };
+            } else if (st.algCmd.op === "metaPulse" && _gpu.viewSepMat) {
+              const _ma = Number.isFinite(+st.algCmd.a) ? +st.algCmd.a : 0.5;
+              const _mf = Math.abs(_ma - Math.round(_ma)) < 1e-6 ? "clock" : "lattice";
+              _gpu.viewSepMat(_frftMatrix(G, _ma, _mf)); _gpu.commitEyeSlot(i); if (_gpu.dropFilm) _gpu.dropFilm(i);
+              _algR.metaPulses = (_algR.metaPulses | 0) + 1;
+              _algR.lastOp = `F^{${_ma.toFixed(2)}}·ψ`;
+              if (_metaStat.alg) _metaStat.alg = { ..._metaStat.alg, beat: _SbA, op: _algR.lastOp, metaPulses: _algR.metaPulses };
+            }
+          } else if (!_isP2Op && !_isP3Op && st.algCmd.seq !== _algR.seqP1 && _sub0A && _SbA >= (st.algCmd.at | 0)) {
+            _algR.seqP1 = st.algCmd.seq;
+            const _vs = Math.max(0, Math.min(NS - 1, st.algCmd.vSlot | 0)), _op = st.algCmd.op;
+            const _algK = st.algCmd.kernel !== undefined ? ((st.algCmd.kernel | 0) ? "ramp" : "gauss") : (_algR.kernel || "gauss");
+            _algR.kernel = _algK;
+            if (_op === "ablateP1" && _gpu.ablateEyeDisk) {
+              const _rad1 = +st.algCmd.radius > 0 ? +st.algCmd.radius : 0.16 * G;
+              _gpu.ablateEyeDisk(null, 0, 0, _rad1); _gpu.commitEyeSlot(i); if (_gpu.dropFilm) _gpu.dropFilm(i);
+              _algR.ver = (_algR.ver | 0) + 1; _algR.lastOp = "✂ ablate(P1+P2)";
+              _metaStat.alg = { ...(_metaStat.alg || {}), beat: _SbA, ver: _algR.ver, op: _algR.lastOp, kernel: _algK, p1Slot: i, vSlot: _vs, spotsP: null, ablateCount: _algR.ablateCount };
+            } else if (_op === "quineStep" && _gpu.applyEyeBdgSelfApp) {
+              _gpu.commitEyeSlot(i);
+              _gpu.applyEyeBdgSelfApp(i, _vs, { isGauss: _algK !== "ramp", gamma: 0.5, purify: 0.5, unitPeak: _algR.unitPeak || (((G - 1) * (G - 1)) / (G * G)) });
+              _gpu.selectEyeSlot(i);
+              _algR.ver = (_algR.ver | 0) + 1; _algR.quineSteps = (_algR.quineSteps | 0) + 1; _algR.lastOp = "f ⊛ f (GPU quine)";
+              _metaStat.alg = { ...(_metaStat.alg || {}), beat: _SbA, ver: _algR.ver, op: _algR.lastOp, kernel: _algK, p1Slot: i, vSlot: _vs, spotsP: null, spotsM: null, quineSteps: _algR.quineSteps };
+            } else if (_op === "quote" && _gpu.applyEyeBdgQuote) {
+              const _p2s = st.algCmd.p2Slot !== undefined ? Math.max(0, Math.min(NS - 1, st.algCmd.p2Slot | 0)) : Math.min(3, NS - 1);
+              const _uPkQ = _algR.unitPeak || (((G - 1) * (G - 1)) / (G * G));
+              _gpu.commitEyeSlot(i);
+              const _okQ = _gpu.applyEyeBdgQuote(_p2s, i, _vs !== i ? _vs : null, { originX: G >> 1, originY: G >> 1, unitPeak: _uPkQ, impulse: _algK === "ramp", recenter: true });
+              _gpu.selectEyeSlot(i);
+              if (_okQ) {
+                _algR.ver = (_algR.ver | 0) + 1; _algR.quoteCount = (_algR.quoteCount | 0) + 1; _algR.lastQuoteBeat = _SbA; _algR.lastOp = `❝ Quote(${SLOTS[_p2s]}→${SLOTS[i]},${SLOTS[_vs]})`;
+                _metaStat.alg = { ...(_metaStat.alg || {}), beat: _SbA, ver: _algR.ver, op: _algR.lastOp, kernel: _algK, p1Slot: i, vSlot: _vs, spotsP: null, spotsM: null, quoteCount: _algR.quoteCount, lastQuoteBeat: _SbA };
+                delete _becMv.by[i]; delete _becMv.by[_vs]; _becTor.s = "";
+              }
+            } else {
+              let _k = null;
+              if (_op === "preset") {
+                _k = _topoBuildBdg(G, { preset: st.algCmd.preset | 0, kernel: _algK });
+                _algR.preset = st.algCmd.preset | 0; _algR.lastOp = _ALG_PRESETS[_algR.preset]?.name || "preset";
+                _algR.sym = _ALG_PRESETS[_algR.preset]?.sym | 0;
+                _algR.unitPeak = _k.unitPeak || (((G - 1) * (G - 1)) / (G * G));
+                _algR.quineSteps = 0; _algR.ablateCount = 0; _algR.metaPulses = 0; _algR.quoteCount = 0; _algR.lastQuineBeat = -1; _algR.qTau = 0; _algR.ifTau = 0; _algR.ifMux = null; _algR.fmQuoted = -1;
+              } else {
+                const _Fp = _gpu.readEyePsi(), _pr = new Float64Array(N), _pi = new Float64Array(N);
+                for (let q = 0; q < N; q++) { _pr[q] = _Fp[2 * q]; _pi[q] = _Fp[2 * q + 1]; }
+                const _mr = new Float64Array(N), _mi = new Float64Array(N);
+                if (_vs !== i) { _gpu.commitEyeSlot(i); _gpu.selectEyeSlot(_vs); const _Fm = _gpu.readEyePsi(); for (let q = 0; q < N; q++) { _mr[q] = _Fm[2 * q]; _mi[q] = _Fm[2 * q + 1]; } _gpu.selectEyeSlot(i); }
+                const _cur = { pRe: _pr, pIm: _pi, mRe: _mr, mIm: _mi, kernel: _algK };
+                if (_op === "composeY") { _k = _topoComposeBdg(_cur, _topoBuildBdg(G, { plus: [[0, 0]], minus: [[0, 0.5]], kernel: _algK }), G, { kernel: _algK, sharpen: _algK !== "ramp", normalizePeak: false }); _algR.lastOp = "f ∘ DIPOLE_y"; }
+                else if (_op === "square") { _k = _topoComposeBdg(_cur, _cur, G, { kernel: _algK, sharpen: _algK !== "ramp", normalizePeak: _algK === "ramp" }); _algR.lastOp = "f ∘ f"; }
+                else if (_op === "dual") { _k = { pRe: _cur.mRe, pIm: _cur.mIm, mRe: _cur.pRe, mIm: _cur.pIm, kernel: _algK }; _algR.lastOp = "φ₊ ⇄ φ₋"; }
+              }
+              if (_k && _k.pRe && _k.mRe) {
+                const _Wp = new Float32Array(2 * N), _Wm = new Float32Array(2 * N);
+                for (let q = 0; q < N; q++) { _Wp[2 * q] = _k.pRe[q]; _Wp[2 * q + 1] = _k.pIm[q]; _Wm[2 * q] = _k.mRe[q]; _Wm[2 * q + 1] = _k.mIm[q]; }
+                _gpu.setEyePsi(_Wp); _gpu.commitEyeSlot(i); if (_gpu.dropFilm) _gpu.dropFilm(i);
+                if (_vs !== i && !(_op === "preset" && _algR.preset === 11)) { _gpu.selectEyeSlot(_vs); _gpu.setEyePsi(_Wm); _gpu.commitEyeSlot(_vs); if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(_vs); if (_gpu.dropFilm) _gpu.dropFilm(_vs); _gpu.selectEyeSlot(i); }
+                if (_op === "preset" && _algR.preset === 11 && _gpu.applyEyeCohSkyQuote) {
+                  const _p3s = Math.min(4, NS - 1);
+                  _gpu.commitEyeSlot(i);
+                  if (_gpu.applyEyeCohSkyQuote(_p3s, i, null, { originX: G >> 1, originY: G >> 1, sign: 1, recenter: true, unitPeak: _algR.unitPeak })) {
+                    _algR.fmQuoted = _algR.seqP3; _algR.quoteCount = (_algR.quoteCount | 0) + 1;
+                  }
+                  _gpu.selectEyeSlot(i);
+                }
+                if (_op === "preset" && _algR.preset === 8 && _gpu.setEyeBdgIfBranches) {
+                  const _p8 = _ALG_PRESETS[8];
+                  const _kT = _topoBuildBdg(G, { plus: _p8.ifThen.plus, minus: _p8.ifThen.minus, kernel: _algK });
+                  const _kE = _topoBuildBdg(G, { plus: _p8.ifElse.plus, minus: _p8.ifElse.minus, kernel: _algK });
+                  const _pk2 = (r, im) => { const a = new Float32Array(2 * N); for (let q = 0; q < N; q++) { a[2 * q] = r[q]; a[2 * q + 1] = im[q]; } return a; };
+                  _gpu.setEyeBdgIfBranches(_pk2(_kT.pRe, _kT.pIm), _pk2(_kT.mRe, _kT.mIm), _pk2(_kE.pRe, _kE.pIm), _pk2(_kE.mRe, _kE.mIm));
+                  _algR.ifVer = (_algR.ifVer | 0) + 1;
+                }
+                _algR.ver = (_algR.ver | 0) + 1;
+                if (_gpu.invalidateBdgCache) _gpu.invalidateBdgCache();
+                const _spP = _algR.preset === 11 ? null : _topoKernelSpots(_k.pRe, _k.pIm, G);
+                const _spM = _algR.preset === 11 ? null : _topoKernelSpots(_k.mRe, _k.mIm, G);
+                const _cm = _topoBdgComm(_k.pRe, _k.pIm, _k.mRe, _k.mIm, G);
+                const _fl = _topoBdgFlat(_k.pRe, _k.pIm, _k.mRe, _k.mIm, G);
+                _metaStat.alg = { beat: _SbA, ver: _algR.ver, op: _algR.lastOp, kernel: _algK, flat: _fl, p1Slot: i, vSlot: _vs, spotsP: _spP, spotsM: _spM, comm: _cm, quineSteps: _algR.quineSteps, ablateCount: _algR.ablateCount, metaPulses: _algR.metaPulses, quoteCount: _algR.quoteCount };
+              }
+            }
+          }
+        }
+        if (Array.isArray(st.pot?.alg) && +st.pot.alg[2] > 0 && _gpu.applyEyeBdgConv) {
+          const _aP1 = st.pot.alg[0] | 0, _aV = st.pot.alg[1] | 0, _aKc = +st.pot.alg[2], _aNb = +st.pot.alg[3], _aCap = +st.pot.alg[4] || 0;
+          const _aPreset = st.pot.alg[5] | 0, _aMeta = Number.isFinite(+st.pot.alg[6]) ? +st.pot.alg[6] : 0, _aAutoQ = (st.pot.alg[7] | 0) ? 1 : 0;
+          const _aGateV = st.pot.alg[8] !== undefined ? (st.pot.alg[8] | 0) : Math.min(1, NS - 1);
+          const _aSym = st.pot.alg[9] !== undefined ? Math.max(0, Math.min(2, st.pot.alg[9] | 0)) : (_ALG_PRESETS[_aPreset]?.sym | 0);
+          const _uPkA = _algR.unitPeak || (((G - 1) * (G - 1)) / (G * G));
+          _algR.metaA = _aMeta; _algR.sym = _aSym;
+          let _fFwd = null, _fInv = null;
+          if (Math.abs(_aMeta) > 1e-6) {
+            const _mForm = Math.abs(_aMeta - Math.round(_aMeta)) < 1e-6 ? "clock" : "lattice";
+            const _mKey = `${G}|${_mForm}|${_aMeta.toFixed(4)}`;
+            if (!_algR.frftCache || _algR.frftCache.key !== _mKey) {
+              _algR.frftCache = { key: _mKey, fwd: _frftMatrix(G, _aMeta, _mForm), inv: _frftMatrix(G, -_aMeta, _mForm) };
+            }
+            _fFwd = _algR.frftCache.fwd; _fInv = _algR.frftCache.inv;
+          }
+          const _aSig = Array.isArray(st.pot?.nlc) && +st.pot.nlc[1] > 0 ? +st.pot.nlc[1] : (12 * (G / 128));
+          const _aPsfSig = Math.min(_topoAlgSigma(G), 0.15 * _aSig);
+          const _aPsf = (_algR.kernel === "ramp") ? _topoAlgPsf(G, _aPsfSig) : 0;
+          if (_aP1 === -2 && _gpu.applyEyeBdgIfGate) {
+            const _ifPeriod = 4 * WDT * SUB_REF;
+            _algR.ifTau = (_algR.ifTau || 0) + dtL;
+            if (!_algR.ifMux || _algR.ifTau >= _ifPeriod) {
+              _algR.ifTau = Math.min(_algR.ifTau - _ifPeriod, _ifPeriod);
+              if (_algR.ifTau < 0) _algR.ifTau = 0;
+              _gpu.commitEyeSlot(i);
+              const _mx = _gpu.applyEyeBdgIfGate(_aGateV, { unitPeak: _uPkA });
+              _gpu.selectEyeSlot(i);
+              if (_mx) { _algR.ifMux = _mx; _algR.ifVer = (_algR.ifVer | 0) + 1; }
+            }
+            if (_algR.ifMux) {
+              _gpu.applyEyeBdgConv(-1, -1, _aKc, _aNb, dtL, _aCap, _algR.ifVer | 0, _aPsf, _fFwd, _fInv, _algR.ifMux, 0);
+              _metaStat.algSteps = (_metaStat.algSteps | 0) + 1;
+            }
+          } else {
+            if (_aPreset === 11 && _gpu.applyEyeCohSkyQuote && _aGateV !== i && _aP1 >= 0) {
+              const _qPeriod11 = 4 * WDT * SUB_REF;
+              _algR.qTau = (_algR.qTau || 0) + dtL;
+              if (_algR.fmQuoted !== _algR.seqP3 || _algR.qTau >= _qPeriod11) {
+                if (_algR.qTau >= _qPeriod11) _algR.qTau = Math.min(_algR.qTau - _qPeriod11, _qPeriod11);
+                _gpu.commitEyeSlot(i);
+                if (_gpu.applyEyeCohSkyQuote(_aGateV, _aP1, null, { originX: G >> 1, originY: G >> 1, sign: 1, recenter: true, unitPeak: _uPkA })) {
+                  _algR.fmQuoted = _algR.seqP3;
+                  _algR.ver = (_algR.ver | 0) + 1;
+                }
+                _gpu.selectEyeSlot(i);
+              }
+            } else if (_aAutoQ && _gpu.applyEyeBdgSelfApp) {
+              const _qPeriod = 4 * WDT * SUB_REF;
+              _algR.qTau = (_algR.qTau || 0) + dtL;
+              if (_algR.qTau >= _qPeriod) {
+                _algR.qTau = Math.min(_algR.qTau - _qPeriod, _qPeriod);
+                if (_gpu.applyEyeBdgSelfApp(_aP1, _aV, { isGauss: _algR.kernel !== "ramp", gamma: 0.5, purify: 0.5, unitPeak: _uPkA })) {
+                  _algR.ver = (_algR.ver | 0) + 1; _algR.quineSteps = (_algR.quineSteps | 0) + 1;
+                  if (_metaStat.alg) _metaStat.alg = { ..._metaStat.alg, ver: _algR.ver, quineSteps: _algR.quineSteps, spotsP: null, spotsM: null };
+                }
+              }
+            }
+            _gpu.applyEyeBdgConv(_aP1, _aV, _aKc, _aNb, dtL, _aCap, _algR.ver | 0, _aPsf, _fFwd, _fInv, null, _aSym);
+            if (_aPreset === 8 && _gpu.applyEyeBdgQuote) {
+              const _qPeriod8 = 4 * WDT * SUB_REF;
+              _algR.qTau = (_algR.qTau || 0) + dtL;
+              if (_algR.qTau >= _qPeriod8) {
+                _algR.qTau = Math.min(_algR.qTau - _qPeriod8, _qPeriod8);
+                _gpu.commitEyeSlot(i);
+                _gpu.applyEyeBdgQuote(i, _aGateV, null, { originX: G >> 1, originY: G >> 1, unitPeak: _uPkA });
+                _gpu.selectEyeSlot(i);
+              }
+            }
+            _metaStat.algSteps = (_metaStat.algSteps | 0) + 1;
+          }
+        }   /* ⚛ ㊺‴ ALGEBRAIC-GEOMETRIC PHYSICAL λ-CALCULUS: 100% zero-CPU GPU crossed-product FFT Eval_a((φ₊, φ₋), ψ) for Z₂/C₄/p4g + autonomous GPU wave quine f ⊛ f + Homoiconic Quote, Optical IF & Act 68↔67 FM-Sheaf Circuit */
+        if (st.cohCmd && _gpu.setEyePsi && _gpu.applyEyeCohMukaiS && _gpu.applyEyeCohChirp) {
+          const _sbC = _tbSub() || 1, _sub0C = (((s % _sbC) + _sbC) % _sbC) === 0, _SbC = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sbC) + 1;
+          if (st.cohCmd.seq !== (_cohR.seqBy[i] ?? -1) && _sub0C && _SbC >= (st.cohCmd.at | 0)) {
+            _cohR.seqBy[i] = st.cohCmd.seq;
+            _cohR.seq = st.cohCmd.seq;
+            const _cOp = st.cohCmd.op, _cMode = st.cohCmd.mode | 0, _cD = st.cohCmd.d | 0, _cSeed = st.cohCmd.seed | 0 || 137;
+            const _cD2 = Number.isFinite(+st.cohCmd.d2) ? (st.cohCmd.d2 | 0) : 1;
+            const _cConj = (st.cohCmd.conj | 0) ? 1 : 0;
+            const _cTx = Number.isFinite(+st.cohCmd.tx) ? +st.cohCmd.tx : 0;
+            const _cTy = Number.isFinite(+st.cohCmd.ty) ? +st.cohCmd.ty : 0;
+            const _cP1 = Math.max(0, Math.min(NS - 1, st.cohCmd.p1Slot | 0)), _cV = Math.max(0, Math.min(NS - 1, st.cohCmd.vSlot | 0));
+            const _cP2 = Math.min(3, NS - 1);
+            const _cP3 = Math.max(0, Math.min(NS - 1, st.cohCmd.p3Slot !== undefined ? (st.cohCmd.p3Slot | 0) : Math.min(4, NS - 1)));
+            const _bunAll = [...new Set([_cP1, _cP2, _cP3])];
+            const _cR = Math.max(1, Math.min(_bunAll.length, st.cohCmd.r | 0 || 1));
+            const _tNorm = 0.25 * G;
+            const _upSlot = (sl, reA, imA) => {
+              const _W = new Float32Array(2 * N);
+              for (let q = 0; q < N; q++) { _W[2 * q] = reA[q]; _W[2 * q + 1] = imA[q]; }
+              if (sl !== i) { _gpu.commitEyeSlot(i); _gpu.selectEyeSlot(sl); }
+              _gpu.setEyePsi(_W); _gpu.commitEyeSlot(sl);
+              if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(sl);
+              if (_gpu.dropFilm) _gpu.dropFilm(sl);
+              if (sl !== i) _gpu.selectEyeSlot(i);
+            };
+            const _syncCokerOnly = (srcSl, dVal, cRate, cMode = 0) => {
+              if (_cV !== srcSl && _gpu.applyEyeCohCoker) {
+                _gpu.commitEyeSlot(i); _gpu.selectEyeSlot(_cV);
+                const _cSharp = cMode === 1 ? Math.round(0.6 * G * G / (Math.PI * Math.pow(Math.max(1.2, 0.009 * G), 2))) : 14;
+                _gpu.applyEyeCohCoker(srcSl, dVal, _cSharp, cRate, cMode); _gpu.commitEyeSlot(_cV);
+                if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(_cV);
+                if (_gpu.dropFilm) _gpu.dropFilm(_cV);
+                _gpu.selectEyeSlot(i);
+              }
+            };
+            const _syncAux = (dVal, cRate, cMode = 0) => {
+              if (_cP1 !== i && _gpu.applyEyeCohMukaiDual) {
+                _gpu.commitEyeSlot(i); _gpu.selectEyeSlot(_cP1);
+                _gpu.applyEyeCohMukaiDual(i); _gpu.commitEyeSlot(_cP1);
+                if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(_cP1);
+                if (_gpu.dropFilm) _gpu.dropFilm(_cP1);
+                _gpu.selectEyeSlot(i);
+              }
+              _syncCokerOnly(i, dVal, cRate, cMode);
+            };
+            const _syncCokerRank = (rVal, dVal, cRate) => {
+              if (_cV !== i && _gpu.applyEyeCohRankCoker) {
+                _gpu.commitEyeSlot(i); _gpu.selectEyeSlot(_cV);
+                _gpu.applyEyeCohRankCoker(_bunAll.slice(0, rVal), dVal, 14, cRate);
+                _gpu.commitEyeSlot(_cV);
+                if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(_cV);
+                if (_gpu.dropFilm) _gpu.dropFilm(_cV);
+                _gpu.selectEyeSlot(i);
+              }
+            };
+            const _touchBun = (slots) => {
+              _gpu.commitEyeSlot(i);
+              for (const _bs of slots) {
+                if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(_bs);
+                if (_gpu.dropFilm) _gpu.dropFilm(_bs);
+              }
+            };
+            const _skyX = Math.max(4, Math.round(0.047 * G)), _skyY = Math.max(3, Math.round(0.031 * G));
+            _cohR.seed = _cSeed;
+            _cohR.tx = _cTx; _cohR.ty = _cTy;
+            if (_cOp !== "berryLoop" && _cOp !== "monodromy") {
+              _cohR.sweep = null;
+              if (_cOp !== "sweepStop" && _cOp !== "twist") _cohR.berry = null;
+            }
+            if (_cOp === "sweepStop") {
+              _cohR.sweep = null;
+              if (_cohR.berry?.active) _cohR.berry = null;
+              _cohR.lastOp = "Pic⁰ sweep stopped";
+            } else if ((_cOp === "berryLoop" || _cOp === "monodromy") && _gpu.applyEyeCohGaugeShift && _gpu.cohBerrySaveSlots && _gpu.cohBerryDot && _gpu.cohBerryEnergies) {
+              const _swKind = _cOp === "berryLoop" ? "berry" : "mono";
+              const _swR = _cMode === 3 ? _cR : 1;
+              const _swSlots = _cMode === 3 ? _bunAll.slice(0, _swR) : [i];
+              if (_cD === 0) {
+                _cohR.sweep = null;
+                _cohR.berry = { kind: _swKind, flat: true, active: false, done: false, r: _swR, d: 0 };
+                _cohR.lastOp = "d = 0 flat bundle (no LLL gap)";
+              } else {
+                const _swStg = G >= 128 ? 32 : 16;
+                const _sumEta = _swStg >= 32 ? 175.8 : 43.9;
+                const _gap = (4 * Math.PI * Math.abs(_cD)) / (_swR * G * G);
+                const _rps = Math.max(8, Math.min(144, Math.ceil(3.6 / (_gap * _sumEta))));
+                const _origCb = Math.max(1, Math.ceil(_rps / 12));
+                // Continuous 1-micro-step-per-beat adiabatic schedule: same total cooling & duration,
+                // zero multi-beat pauses, smooth continuous vortex glide on every single beat.
+                const _nSide = Math.max(20, Math.min(48, 6 * _origCb));
+                const _tot = _swKind === "berry" ? (4 * _nSide) : Math.max(48, Math.min(96, 16 * _origCb));
+                const _rpbSmooth = Math.max(8, Math.min(16, Math.ceil(_rps / _origCb)));
+                _cohR.sweep = {
+                  kind: _swKind, active: true, phase: "precool", hostSlot: i, slots: _swSlots,
+                  mode: _cMode, r: _swR, d: _cD, tx0: _cTx, ty0: _cTy, tx: _cTx, ty: _cTy,
+                  dTh: Math.PI, nSide: _nSide, total: _tot, step: 0, subBeat: 0,
+                  stages: _swStg, roundsPerStep: _rpbSmooth, roundsPerBeat: _rpbSmooth, coolBeats: 1,
+                  preBeats: Math.min(3, _origCb), gammaAcc: 0, norm0: 0,
+                };
+                _cohR.berry = { kind: _swKind, active: true, done: false, flat: false, r: _swR, d: _cD, step: 0, total: _tot, tx: _cTx, ty: _cTy, gammaDeg: 0 };
+                _cohR.lastOp = _swKind === "berry" ? `∮ Berry Pic⁰ started (E(${_swR},${_cD >= 0 ? "+" : ""}${_cD}))` : `↻ Z_${_swR} monodromy started`;
+              }
+            } else if (_cOp === "twist") {
+              _cohR.mode = _cMode; _cohR.d = _cD; _cohR.d2 = _cD2; _cohR.conj = _cConj;
+              _cohR.lastOp = `twist θ=(${(_cTx / Math.PI).toFixed(2)}π,${(_cTy / Math.PI).toFixed(2)}π)`;
+            } else if (_cMode === 4 && _gpu.applyEyeCohChi2Prod && _gpu.applyEyeCohDolb) {
+              const _stg4 = G >= 256 ? 20 : 16;
+              const _dOut = Math.max(-4, Math.min(4, _cConj ? (_cD - _cD2) : (_cD + _cD2)));
+              if (_cOp === "init" || _cOp === "reseed") {
+                _cohR.mode = 4; _cohR.r = 1; _cohR.d = _cD; _cohR.d2 = _cD2; _cohR.conj = _cConj; _cohR.proj = 0; _cohR.chD = _dOut; _cohR.st3Err = null; _cohR.orbit = null;
+                const _n1 = _topoCohNoise(G, _cSeed, { maxK: 8, targetNorm: _tNorm });
+                const _n2 = _topoCohNoise(G, _cSeed + 7919, { maxK: 8, targetNorm: _tNorm });
+                _upSlot(_cP1, _n1.re, _n1.im);
+                if (_cP2 !== _cP1) _upSlot(_cP2, _n2.re, _n2.im);
+                _gpu.commitEyeSlot(i);
+                _gpu.selectEyeSlot(_cP1); _gpu.applyEyeCohDolb(_cD, _cD < 0 ? 1 : 0, _stg4, _tNorm, 4, _cTx, _cTy); _gpu.commitEyeSlot(_cP1);
+                if (_cP2 !== _cP1) { _gpu.selectEyeSlot(_cP2); _gpu.applyEyeCohDolb(_cD2, _cD2 < 0 ? 1 : 0, _stg4, _tNorm, 4, 0, 0); _gpu.commitEyeSlot(_cP2); }
+                _gpu.selectEyeSlot(i);
+                _gpu.applyEyeCohChi2Prod(_cP1, _cP2, !!_cConj, _tNorm);
+                _gpu.commitEyeSlot(i);
+                _touchBun([_cP1, _cP2, i]);
+                _syncCokerOnly(i, _dOut, 1.0, 0);
+                _cohR.word = [_cConj ? `O(${_cD})⊗O(−${_cD2})` : `O(${_cD})⊗O(${_cD2})`];
+                _cohR.lastOp = _cConj ? `χ⁽²⁾ conj ψ₁·ψ̄₂ → O(${_dOut >= 0 ? "+" : ""}${_dOut}) [raw]` : `χ⁽²⁾ holo ψ₁·ψ₂ → O(${_dOut >= 0 ? "+" : ""}${_dOut})`;
+              } else if (_cOp === "projLLL") {
+                _cohR.mode = 4; _cohR.r = 1; _cohR.d = _cD; _cohR.d2 = _cD2; _cohR.conj = 1; _cohR.proj = 1; _cohR.chD = _dOut;
+                _gpu.applyEyeCohChi2Prod(_cP1, _cP2, true, _tNorm);
+                _gpu.commitEyeSlot(i);
+                _touchBun([i]);
+                _syncCokerOnly(i, _dOut, 1.0, 0);
+                _cohR.word = [...(_cohR.word || []).slice(-11), "Π_LLL"];
+                _cohR.lastOp = `Π_LLL(ψ₁·ψ̄₂) → H⁰(O(${_dOut >= 0 ? "+" : ""}${_dOut}))`;
+              } else if (_cOp === "chi2Raw") {
+                _cohR.mode = 4; _cohR.r = 1; _cohR.d = _cD; _cohR.d2 = _cD2; _cohR.conj = _cConj; _cohR.proj = 0; _cohR.chD = _dOut;
+                _gpu.applyEyeCohChi2Prod(_cP1, _cP2, !!_cConj, _tNorm);
+                _gpu.commitEyeSlot(i);
+                _touchBun([i]);
+                _syncCokerOnly(i, _dOut, 1.0, 0);
+                _cohR.word = [_cConj ? `ψ₁·ψ̄₂ [raw]` : `ψ₁·ψ₂ [holo]`];
+                _cohR.lastOp = _cConj ? `χ⁽²⁾ conj ψ₁·ψ̄₂ → O(${_dOut >= 0 ? "+" : ""}${_dOut}) [raw]` : `χ⁽²⁾ holo ψ₁·ψ₂ → O(${_dOut >= 0 ? "+" : ""}${_dOut})`;
+              }
+            } else if (_cMode === 3 && _gpu.applyEyeCohRankDolb && _gpu.applyEyeCohRankTensor && _gpu.applyEyeCohRankMukaiS) {
+              const _stg3 = G >= 256 ? 28 : 20;
+              if (_cOp === "init" || _cOp === "reseed") {
+                _cohR.mode = 3; _cohR.r = _cR; _cohR.d = _cD; _cohR.chD = _cD; _cohR.proj = 0; _cohR.st3Err = null; _cohR.orbit = null;
+                const _perNorm = _tNorm / Math.sqrt(_cR);
+                const _z0 = new Float64Array(N);
+                for (let _a = 0; _a < _bunAll.length; _a++) {
+                  if (_a < _cR) {
+                    const _ns = _topoCohNoise(G, _cSeed + _a * 7919, { maxK: 4, targetNorm: _perNorm });
+                    _upSlot(_bunAll[_a], _ns.re, _ns.im);
+                  } else {
+                    _upSlot(_bunAll[_a], _z0, _z0);
+                  }
+                }
+                _gpu.applyEyeCohRankDolb(_bunAll.slice(0, _cR), _cD, _cD < 0 ? 1 : 0, _stg3, _tNorm, 2, _cTx, _cTy);
+                _touchBun(_bunAll);
+                _syncCokerRank(_cR, _cD, 1.0);
+                _cohR.word = [`E(${_cR},${_cD >= 0 ? "+" : ""}${_cD})`];
+                _cohR.lastOp = `U(${_cR}) Dolbeault E(${_cR},${_cD >= 0 ? "+" : ""}${_cD})`;
+              } else if (_cOp === "opT" || _cOp === "opTi") {
+                const _pw = _cOp === "opT" ? 1 : -1;
+                const _nd = _cD + _pw * _cR;
+                _gpu.applyEyeCohRankTensor(_bunAll.slice(0, _cR), _pw, _tNorm);
+                _touchBun(_bunAll.slice(0, _cR));
+                _cohR.mode = 3; _cohR.r = _cR; _cohR.d = _nd; _cohR.chD = _nd; _cohR.st3Err = null; _cohR.orbit = null;
+                _cohR.word = [...(_cohR.word || []).slice(-11), _pw > 0 ? "T" : "T⁻¹"];
+                _cohR.lastOp = `${_pw > 0 ? "T (⊗O(+1))" : "T⁻¹ (⊗O(−1))"} → E(${_cR},${_nd >= 0 ? "+" : ""}${_nd})`;
+                _syncCokerRank(_cR, _nd, 1.0);
+              } else if (_cOp === "opS") {
+                const _resS = _gpu.applyEyeCohRankMukaiS(_bunAll.slice(0, _cR), _bunAll, _cR, _cD, _tNorm);
+                _touchBun(_bunAll);
+                _cohR.mode = 3; _cohR.r = _resS.r; _cohR.d = _resS.d; _cohR.chD = _resS.d; _cohR.st3Err = null; _cohR.orbit = null;
+                _cohR.word = [...(_cohR.word || []).slice(-11), "S"];
+                _cohR.lastOp = `S: E(${_cR},${_cD >= 0 ? "+" : ""}${_cD})→E(${_resS.r},${_resS.d >= 0 ? "+" : ""}${_resS.d}) [m=${_resS.sector}]`;
+                _syncCokerRank(_resS.r, _resS.d, 1.0);
+              } else if (_cOp === "opST3") {
+                const _readBun = (rNow) => {
+                  const _out = [];
+                  _gpu.commitEyeSlot(i);
+                  for (let _a = 0; _a < rNow; _a++) {
+                    _gpu.selectEyeSlot(_bunAll[_a]);
+                    _out.push(_gpu.readEyePsi ? _gpu.readEyePsi() : null);
+                  }
+                  _gpu.selectEyeSlot(i);
+                  return _out;
+                };
+                const _preB = _readBun(_cR);
+                let _rr = _cR, _dd = _cD;
+                const _path = [`(${_rr},${_dd >= 0 ? "+" : ""}${_dd})`];
+                for (let _m = 0; _m < 3; _m++) {
+                  const _prevD = _dd;
+                  _gpu.applyEyeCohRankTensor(_bunAll.slice(0, _rr), 1, _tNorm);
+                  _dd += _rr;
+                  _path.push(`(${_rr},${_dd >= 0 ? "+" : ""}${_dd})`);
+                  const _cross = _prevD < 0;
+                  _gpu.applyEyeCohRankDolb(_bunAll.slice(0, _rr), _dd, _dd < 0 ? 1 : 0, _stg3, _tNorm, _cross ? 24 : 4, _cTx, _cTy);
+                  const _rs = _gpu.applyEyeCohRankMukaiS(_bunAll.slice(0, _rr), _bunAll, _rr, _dd, _tNorm);
+                  _rr = _rs.r; _dd = _rs.d;
+                  _path.push(`(${_rr},${_dd >= 0 ? "+" : ""}${_dd})`);
+                  _gpu.applyEyeCohRankDolb(_bunAll.slice(0, _rr), _dd, _dd < 0 ? 1 : 0, _stg3, _tNorm, 4, _cTx, _cTy);
+                }
+                _touchBun(_bunAll);
+                let _st3E = null;
+                if (_rr === _cR && _preB.every(Boolean)) {
+                  const _postB = _readBun(_rr);
+                  if (_postB.every(Boolean)) {
+                    let _ir = 0, _ii = 0, _nA = 0, _nB = 0;
+                    for (let _a = 0; _a < _rr; _a++) {
+                      const _A = _preB[_a], _B = _postB[_a];
+                      for (let q = 0; q < N; q++) {
+                        const ar = _A[2 * q], ai = _A[2 * q + 1], br = _B[2 * q], bi = _B[2 * q + 1];
+                        _ir += ar * br + ai * bi; _ii += ar * bi - ai * br;
+                        _nA += ar * ar + ai * ai; _nB += br * br + bi * bi;
+                      }
+                    }
+                    const _ov = (_nA > 1e-30 && _nB > 1e-30) ? Math.min(1, Math.hypot(_ir, _ii) / Math.sqrt(_nA * _nB)) : 0;
+                    _st3E = Math.max(0, 1 - _ov);
+                  }
+                }
+                _cohR.mode = 3; _cohR.r = _rr; _cohR.d = _dd; _cohR.chD = _dd; _cohR.st3Err = _st3E; _cohR.orbit = _path.join("→");
+                _cohR.word = [...(_cohR.word || []).slice(-11), "(ST)³"];
+                _cohR.lastOp = `(ST)³ closed orbit`;
+                _syncCokerRank(_rr, _dd, 1.0);
+              }
+            } else if (_cOp === "init" || _cOp === "reseed") {
+              _cohR.mode = _cMode; _cohR.d = _cD; _cohR.proj = 0; _cohR.st3Err = null; _cohR.orbit = null;
+              if (_cMode === 0) {
+                const _ns = _topoCohNoise(G, _cSeed, { maxK: 10, targetNorm: _tNorm });
+                _upSlot(i, _ns.re, _ns.im);
+                _syncAux(_cD, 1.0, 0);
+                _cohR.r = 1; _cohR.chD = _cD; _cohR.word = []; _cohR.lastOp = _cD < 0 ? `Serre H¹(O(${_cD}))` : `Dolbeault H⁰(O(${_cD >= 0 ? "+" : ""}${_cD}))`;
+              } else if (_cMode === 1) {
+                const _sk = _topoSkyscraper(G, _skyX, _skyY);
+                for (let q = 0; q < N; q++) { _sk.re[q] *= _tNorm; _sk.im[q] *= _tNorm; }
+                _upSlot(i, _sk.re, _sk.im);
+                _cohR.r = 0; _cohR.chD = 1; _cohR.word = ["O_p"]; _cohR.lastOp = `seed O_p @ (${_skyX},${_skyY}) (0,1)`;
+                _syncAux(1, 1.0, 1);
+              } else {
+                const _n0 = _topoCohNoise(G, _cSeed, { maxK: 10, targetNorm: _tNorm });
+                const _n1 = _topoCohNoise(G, _cSeed + 7919, { maxK: 10, targetNorm: _tNorm });
+                if (_cP1 !== i) _upSlot(_cP1, _n0.re, _n0.im);
+                _upSlot(i, _n1.re, _n1.im);
+                if (_cV !== i) {
+                  const _z0 = new Float64Array(N);
+                  _upSlot(_cV, _z0, _z0);
+                }
+                _cohR.r = 1; _cohR.chD = _cD; _cohR.word = []; _cohR.lastOp = `Hodge H⁰⊕H¹(O(${_cD >= 0 ? "+" : ""}${_cD}))`;
+              }
+            } else if (_cOp === "seedSky") {
+              const _sk = _topoSkyscraper(G, _skyX, _skyY);
+              for (let q = 0; q < N; q++) { _sk.re[q] *= _tNorm; _sk.im[q] *= _tNorm; }
+              _upSlot(i, _sk.re, _sk.im);
+              _cohR.mode = 1; _cohR.r = 0; _cohR.chD = 1; _cohR.word = ["O_p"]; _cohR.st3Err = null; _cohR.orbit = null; _cohR.lastOp = `seed O_p @ (${_skyX},${_skyY}) (0,1)`;
+              _syncAux(1, 1.0, 1);
+            } else if (_cOp === "seedTheta") {
+              const _th = _topoJacobiTheta(G, _cD || 3, 0);
+              for (let q = 0; q < N; q++) { _th.re[q] *= _tNorm; _th.im[q] *= _tNorm; }
+              _upSlot(i, _th.re, _th.im);
+              _cohR.mode = 1; _cohR.r = 1; _cohR.chD = _cD || 3; _cohR.word = [`Θ(${_cD || 3})`]; _cohR.st3Err = null; _cohR.orbit = null; _cohR.lastOp = `seed Θ(${_cD || 3})`;
+              _syncAux(_cD || 3, 1.0, 0);
+            } else if (_cOp === "opS" || _cOp === "opT" || _cOp === "opTi" || _cOp === "opST3") {
+              const _cFrom = Number.isFinite(+st.cohCmd.fromSlot) ? (st.cohCmd.fromSlot | 0) : -1;
+              if (_cFrom >= 0 && _cFrom !== i && _gpu.copyEyeFromSlot) _gpu.copyEyeFromSlot(_cFrom);
+              let _st3Err = null;
+              if (_cOp === "opS") { _gpu.applyEyeCohMukaiS(false); _cohR.lastOp = "S = Φ_P (FFT)"; }
+              else if (_cOp === "opT") { _gpu.applyEyeCohChirp(1); _cohR.lastOp = "T = ⊗O(1) chirp"; }
+              else if (_cOp === "opTi") { _gpu.applyEyeCohChirp(-1); _cohR.lastOp = "T⁻¹ = ⊗O(−1)"; }
+              else {
+                const _pre = _gpu.readEyePsi ? _gpu.readEyePsi() : null;
+                for (let _m = 0; _m < 3; _m++) { _gpu.applyEyeCohChirp(1); _gpu.applyEyeCohMukaiS(false); }
+                if (_pre && _gpu.readEyePsi) {
+                  const _post = _gpu.readEyePsi(); let _num = 0, _den = 0;
+                  for (let y = 0; y < G; y++) {
+                    const yi = (G - y) % G;
+                    for (let x = 0; x < G; x++) {
+                      const xi = (G - x) % G, q0 = y * G + x, qi = yi * G + xi;
+                      const er = -_pre[2 * qi + 1], ei = _pre[2 * qi];   // i · ψ(-x, -y)
+                      const dr = _post[2 * q0] - er, di2 = _post[2 * q0 + 1] - ei;
+                      _num += dr * dr + di2 * di2; _den += er * er + ei * ei;
+                    }
+                  }
+                  _st3Err = _den > 1e-30 ? Math.sqrt(_num / _den) : 0;
+                }
+                _cohR.lastOp = "(ST)³ = i·P_inv";
+              }
+              _gpu.commitEyeSlot(i); if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(i); if (_gpu.dropFilm) _gpu.dropFilm(i);
+              const _nv = _topoMukaiChern(_cohR.r, _cohR.chD, _cOp);
+              _cohR.mode = 1; _cohR.r = _nv.r; _cohR.chD = _nv.d; _cohR.st3Err = _st3Err; _cohR.orbit = null;
+              const _tok = _cOp === "opS" ? "S" : _cOp === "opT" ? "T" : _cOp === "opTi" ? "T⁻¹" : "(ST)³";
+              _cohR.word = [...(_cohR.word || []).slice(-11), _tok];
+              _syncAux(_cohR.chD | 0, 1.0, (_cohR.r | 0) === 0 ? 1 : 0);
+            }
+            _metaStat.coh = { beat: _SbC, mode: _cohR.mode, d: _cohR.d, d2: _cohR.d2, conj: _cohR.conj, proj: _cohR.proj, tx: _cohR.tx, ty: _cohR.ty, r: _cohR.r, chD: _cohR.chD, lastOp: _cohR.lastOp, word: _cohR.word.slice(), st3Err: _cohR.st3Err, orbit: _cohR.orbit, berry: _cohR.berry };
+          }
+        }
+        let _cohSweepHandled = false;
+        if (_cohR.sweep?.active && i === _cohR.sweep.hostSlot && !(Array.isArray(st.pot?.coh) && (+st.pot.coh[0] | 0) >= 1)) {
+          _cohR.sweep = null;
+          if (_cohR.berry?.active) _cohR.berry = null;
+        }
+        if (_cohR.sweep?.active && i === _cohR.sweep.hostSlot && Array.isArray(st.pot?.coh) && (+st.pot.coh[0] | 0) >= 1 && _gpu.applyEyeCohGaugeShift && _gpu.cohBerrySaveSlots && _gpu.cohBerryDot && _gpu.cohBerryEnergies) {
+          const _sbSw = _tbSub() || 1, _sub0Sw = (((s % _sbSw) + _sbSw) % _sbSw) === 0;
+          if (_sub0Sw) {
+            _cohSweepHandled = true;
+            const _sw = _cohR.sweep, _tNormSw = 0.25 * G, _secSw = _sw.d < 0 ? 1 : 0;
+            const _coolSw = (rds) => {
+              if (_sw.r > 1 || _sw.mode === 3) {
+                _gpu.applyEyeCohRankDolb(_sw.slots, _sw.d, _secSw, _sw.stages, _tNormSw, rds, _sw.tx, _sw.ty);
+                for (const _bs of _sw.slots) if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(_bs);
+              } else {
+                _gpu.applyEyeCohDolb(_sw.d, _secSw, _sw.stages, _tNormSw, rds, _sw.tx, _sw.ty);
+              }
+            };
+            const _wrapPiSw = (a) => { let x = a - 2 * Math.PI * Math.trunc(a / (2 * Math.PI)); if (x > Math.PI) x -= 2 * Math.PI; if (x <= -Math.PI) x += 2 * Math.PI; return x; };
+            if (_sw.phase === "precool") {
+              _coolSw(_sw.roundsPerBeat);
+              _sw.subBeat++;
+              if (_sw.subBeat >= _sw.preBeats) {
+                _gpu.cohBerrySaveSlots(_sw.slots, "ref");
+                _sw.norm0 = Math.sqrt(Math.max(0, _gpu.cohBerryEnergies(_sw.slots).totE));
+                _sw.phase = "step";
+                _sw.subBeat = 0;
+              }
+            } else {
+              if (_sw.subBeat === 0) {
+                let _dtx = 0, _dty = 0;
+                if (_sw.kind === "berry") {
+                  const _leg = Math.floor(_sw.step / _sw.nSide), _dt = _sw.dTh / _sw.nSide;
+                  if (_leg === 0) _dtx = _dt;
+                  else if (_leg === 1) _dty = _dt;
+                  else if (_leg === 2) _dtx = -_dt;
+                  else _dty = -_dt;
+                } else {
+                  _dtx = (2 * Math.PI) / _sw.total;
+                }
+                _gpu.applyEyeCohGaugeShift(_sw.slots, _sw.r, _dtx, _dty);
+                if (_sw.kind === "berry") _gpu.cohBerrySaveSlots(_sw.slots, "guess");
+                _sw.tx += _dtx; _sw.ty += _dty;
+                _cohR.tx = _sw.tx; _cohR.ty = _sw.ty;
+              }
+              const _rds = Math.max(1, Math.min(_sw.roundsPerBeat, _sw.roundsPerStep - _sw.subBeat * _sw.roundsPerBeat));
+              _coolSw(_rds);
+              _sw.subBeat++;
+              if (_sw.subBeat >= _sw.coolBeats) {
+                if (_sw.kind === "berry") {
+                  const _ip = _gpu.cohBerryDot(_sw.slots, "guess");
+                  _sw.gammaAcc += Math.atan2(_ip.im, _ip.re);
+                }
+                _sw.step++;
+                _sw.subBeat = 0;
+                if (_sw.step >= _sw.total) {
+                  const _ipRef = _gpu.cohBerryDot(_sw.slots, "ref");
+                  const _normEnd = Math.sqrt(Math.max(0, _gpu.cohBerryEnergies(_sw.slots).totE));
+                  const _den = _sw.norm0 * _normEnd;
+                  if (_sw.kind === "berry") {
+                    const _closeOv = _den > 1e-12 ? Math.min(1, Math.hypot(_ipRef.re, _ipRef.im) / _den) : 0;
+                    // cohBerryDot('ref') computes <Ψ_0 | Ψ_end>, so arg(<Ψ_end | Ψ_0>) = atan2(-im, re)
+                    const _gamma = _wrapPiSw(_sw.gammaAcc + Math.atan2(-_ipRef.im, _ipRef.re));
+                    const _area = _sw.dTh * _sw.dTh;
+                    const _dMeas = Math.abs(_gamma) > 1e-6 ? (_area / (2 * Math.PI * _gamma)) : null;
+                    const _cPic = _area > 1e-12 ? (_sw.r * 2 * Math.PI * _gamma / _area) : null;
+                    _cohR.berry = {
+                      kind: "berry", active: false, done: true, flat: false, r: _sw.r, d: _sw.d,
+                      area: _area, gamma: +_gamma.toFixed(6), gammaDeg: +(_gamma * 180 / Math.PI).toFixed(3),
+                      dMeas: _dMeas != null ? +_dMeas.toFixed(4) : null,
+                      cPic: _cPic != null ? +_cPic.toFixed(4) : null,
+                      closeOv: +_closeOv.toFixed(5), steps: _sw.total,
+                    };
+                    _cohR.lastOp = `∮ Berry: d=${_dMeas != null ? _dMeas.toFixed(2) : "—"} · C_Pic=${_cPic != null ? _cPic.toFixed(2) : "—"}`;
+                  } else {
+                    const _rawOv = _den > 1e-12 ? Math.min(1, Math.hypot(_ipRef.re, _ipRef.im) / _den) : 0;
+                    const _ph0 = Math.atan2(_ipRef.sheets[0][1], _ipRef.sheets[0][0]);
+                    const _sheetRelDeg = [], _expectedDeg = [], _restorePh = [];
+                    let _maxErr = 0, _clkRe = 0, _clkIm = 0;
+                    for (let _a = 0; _a < _sw.r; _a++) {
+                      const _sr = _ipRef.sheets[_a][0], _si = _ipRef.sheets[_a][1];
+                      const _phA = Math.atan2(_si, _sr);
+                      const _rel = (((_phA - _ph0) * 180 / Math.PI) % 360 + 360) % 360;
+                      const _exp = (((-360 * _a) / _sw.r) % 360 + 360) % 360;
+                      let _err = Math.abs(_rel - _exp); if (_err > 180) _err = 360 - _err;
+                      if (_err > _maxErr) _maxErr = _err;
+                      _sheetRelDeg.push(+_rel.toFixed(2));
+                      _expectedDeg.push(+_exp.toFixed(2));
+                      const _wPh = (2 * Math.PI * _a) / _sw.r;
+                      _restorePh.push(_wPh);
+                      const _cw = Math.cos(_wPh), _swp = Math.sin(_wPh);
+                      _clkRe += _cw * _sr - _swp * _si;
+                      _clkIm += _cw * _si + _swp * _sr;
+                    }
+                    const _clockOv = _den > 1e-12 ? Math.min(1, Math.hypot(_clkRe, _clkIm) / _den) : 0;
+                    // Exact unitary Z_r clock restoration W_x† so live evolution resumes seamlessly at tx0
+                    if (_sw.r > 1) _gpu.applyEyeCohGaugeShift(_sw.slots, _sw.r, 0, 0, _restorePh);
+                    _cohR.berry = {
+                      kind: "mono", active: false, done: true, flat: false, r: _sw.r, d: _sw.d,
+                      sheetRelDeg: _sheetRelDeg, expectedDeg: _expectedDeg, maxPhaseErrDeg: +_maxErr.toFixed(3),
+                      rawOv: +_rawOv.toFixed(5), clockOv: +_clockOv.toFixed(5), degenerate: Math.abs(_sw.d) > 1, steps: _sw.total,
+                    };
+                    _cohR.lastOp = `↻ Z_${_sw.r} monodromy [${_sheetRelDeg.map((v) => Math.round(v) + "°").join(",")}]`;
+                  }
+                  _cohR.tx = _sw.tx0; _cohR.ty = _sw.ty0;
+                  _cohR.sweep = null;
+                } else {
+                  _cohR.berry = {
+                    kind: _sw.kind, active: true, done: false, flat: false, r: _sw.r, d: _sw.d,
+                    step: _sw.step, total: _sw.total, tx: _sw.tx, ty: _sw.ty,
+                    gammaDeg: +(_sw.gammaAcc * 180 / Math.PI).toFixed(2),
+                  };
+                }
+                const _SbSw = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sbSw) + 1;
+                _metaStat.coh = { beat: _SbSw, mode: _cohR.mode, d: _cohR.d, d2: _cohR.d2, conj: _cohR.conj, proj: _cohR.proj, tx: _cohR.tx, ty: _cohR.ty, r: _cohR.r, chD: _cohR.chD, lastOp: _cohR.lastOp, word: _cohR.word.slice(), st3Err: _cohR.st3Err, orbit: _cohR.orbit, berry: _cohR.berry };
+              }
+            }
+            _gpu.commitEyeSlot(i);
+            if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(i);
+            _metaStat.cohSteps = (_metaStat.cohSteps | 0) + 1;
+          }
+        }
+        if (!_cohSweepHandled && Array.isArray(st.pot?.coh) && (+st.pot.coh[0] | 0) >= 1 && _gpu.applyEyeCohDolb) {
+          const _sbC2 = _tbSub() || 1, _sub0C2 = (((s % _sbC2) + _sbC2) % _sbC2) === 0;
+          if (_sub0C2) {
+            const [_cRole, _cD2, _cSrc, _cStg, _cRnd, _cTx2 = 0, _cTy2 = 0] = st.pot.coh;
+            const _tNorm2 = 0.25 * G;
+            if (_cRole === 1) _gpu.applyEyeCohDolb(_cD2 | 0, 0, (_cStg | 0) || 16, _tNorm2, (_cRnd | 0) || 1, +_cTx2 || 0, +_cTy2 || 0);
+            else if (_cRole === 2) _gpu.applyEyeCohDolb(_cD2 | 0, 1, (_cStg | 0) || 16, _tNorm2, (_cRnd | 0) || 1, +_cTx2 || 0, +_cTy2 || 0);
+            else if (_cRole === 3 && _gpu.applyEyeCohMukaiDual) _gpu.applyEyeCohMukaiDual(_cSrc | 0);
+            else if (_cRole === 4 && _gpu.applyEyeCohCoker) {
+              const _sl2 = _cohR.mode === 1;
+              const _ckD = _sl2 ? (_cohR.chD | 0) : (_cD2 | 0);
+              const _ckM = _sl2 && (_cohR.r | 0) === 0 ? 1 : 0;
+              const _ckSharp = _ckM === 1 ? Math.round(0.6 * G * G / (Math.PI * Math.pow(Math.max(1.2, 0.009 * G), 2))) : 14;
+              _gpu.applyEyeCohCoker(_cSrc | 0, _ckD, _ckSharp, 0.35, _ckM);
+            } else if (_cRole === 5 && _gpu.applyEyeCohRankDolb) {
+              const _rAll = [...new Set([Math.min(2, NS - 1), Math.min(3, NS - 1), Math.min(4, NS - 1)])];
+              const _rB = Math.max(1, Math.min(_rAll.length, _cSrc | 0 || 1));
+              const _rSlots = _rAll.slice(0, _rB);
+              _gpu.applyEyeCohRankDolb(_rSlots, _cD2 | 0, (_cD2 | 0) < 0 ? 1 : 0, (_cStg | 0) || 16, _tNorm2, (_cRnd | 0) || 1, +_cTx2 || 0, +_cTy2 || 0);
+              for (const _bs of _rSlots) if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(_bs);
+            } else if (_cRole === 6 && _gpu.applyEyeCohRankCoker) {
+              const _rAll = [...new Set([Math.min(2, NS - 1), Math.min(3, NS - 1), Math.min(4, NS - 1)])];
+              const _rB = Math.max(1, Math.min(_rAll.length, _cSrc | 0 || 1));
+              _gpu.applyEyeCohRankCoker(_rAll.slice(0, _rB), _cD2 | 0, 14, 0.35);
+            } else if (_cRole === 7 && _gpu.applyEyeCohChi2Prod) {
+              _gpu.applyEyeCohChi2Prod(_cSrc | 0, _cStg | 0, false, _tNorm2);
+            } else if (_cRole === 8 && _gpu.applyEyeCohChi2Prod) {
+              _gpu.applyEyeCohChi2Prod(_cSrc | 0, _cStg | 0, true, _tNorm2);
+            }
+            _gpu.commitEyeSlot(i);
+            if (_gpu.markEyeSlotPrimed) _gpu.markEyeSlotPrimed(i);
+            _metaStat.cohSteps = (_metaStat.cohSteps | 0) + 1;
+          }
+        }   /* ⚛ ㊻ NATIVE ALGEBRAIC COHERENT SHEAVES, RANK-r VECTOR BUNDLES, PIC⁰(E) TWIST, BERRY HOLONOMY & χ⁽²⁾ TENSOR PRODUCT: 100% zero-CPU WebGL2 */
         if (_t2?.hut && _gpu.applyEyeHutch) { const _sb = _tbSub() || 1, _Sb = (st.descStep0 ?? 0) + Math.floor(Math.max(0, s) / _sb) + 1; if (_Sb === _t2.hut[2] && (((s % _sb) + _sb) % _sb) === 0) { const _ms = _hutMaps(st, _Sb, _t2.hut[0] | 0, _t2.hut[1] | 0); if (_ms.length) { _gpu.applyEyeHutch(_ms); _metaStat.hut = (_metaStat.hut | 0) + 1; } } }   /* ⚛ ㊹ THE HUTCHINSON COPY: once, at its beat's first sub-step — every peer the same beat (module note at the act) */
         if (_t2?.rot && +_t2.rot[0] > 0 && _gpu.applyEyePhaseTex && st.guide && !st.guide.off) { const [_rE, _rO, _rA] = _t2.rot, _sb = _tbSub() || 1, _th = 2 * _rO * _propBeats(i, st, s, _rA, ((st.descStep0 ?? 0) * _sb + s + 1) / _sb - _rA) /* (the trap's turn in PROPER time) */, _Rg = Math.max(4, +st.guide.R || 16), _kq = "rq" + _Rg, _a = -_rE * (+st.guide.V0 || 0) * dtL;   /* ⚛ the ROTATING ELLIPTICITY: −ε·V₀·(r²/R²)·cos 2(φ − Ωt) = two static screens × cos / sin 2Ωt (beat time: the same angle on every peer) */
           const _mkQ = (sn) => () => { const c = new Float32Array(N), c0 = (G - 1) / 2; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const X = x - c0, Y = y - c0, r = Math.sqrt(X * X + Y * Y), w = r <= _Rg ? 1 : Math.max(0, 1 - (r - _Rg) / 6); c[y * G + x] = w * (sn ? 2 * X * Y : X * X - Y * Y) / (_Rg * _Rg); } return c; };   /* (inside the bowl; tapered over 6 cells past its lip) */
@@ -19732,6 +20927,13 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
           <button data-clkgrain title="⧗ CLOCK GRAIN. cycle (default): per tick a slot lives the beats its medium's Fresnel cycle actually fires — time BREATHES ±12.6% from cycle to cycle, and the step dt with it (the honest matter clock; at high β the lock is visibly kicked each cycle). mean: the cascade's mean rate — a smooth dt, the pre-clock look (proper time then drifts from the beat count by <1%)." style="font-size:9px;padding:2px 5px;background:#1b1b1b;color:#e3b341;border:1px solid #2a2a2a;border-radius:3px;cursor:pointer;">⧗cyc</button>
           <span id="${containerId}-clk" style="color:#8b949e;"></span>
         </div>
+        <div style="display:flex;gap:5px;margin-top:4px;align-items:center;font-size:9px;color:#555;">
+          <span style="color:#a371f7;" title="◇ SLOT SPECTRAL DIMENSION (pot.mko, LIVE & replicated): override THIS slot's own ring share α (0.00 = classical Euclidean d_s ≈ 2.1 · 0.03 = fractal d_s ≈ 3.5 · 0.06 = deep fractal d_s ≈ 4.2) while all slots share one synchronized clock. Commits on release.">◇d_s</span>
+          <input type="range" data-slotmko min="0" max="0.12" step="0.005" value="0.03" style="flex:1;height:3px;accent-color:#a371f7;" title="◇ THIS slot's spectral ring share α (pot.mko) — drag to preview, release to apply live">
+          <span id="${containerId}-mkov" style="min-width:86px;color:#a371f7;font-variant-numeric:tabular-nums;">global</span>
+          <button data-slotmkock title="=c_K MATCHED STIFFNESS (ON by default): when tuning this slot's ◇d_s (α), rescale its active energy & rate couplings (γ, U_nl, V_ifs, κ_cav, g, κ_loss) by c_K(α_new)/c_K(α_old) so dimensionless ratios stay exact and ONLY spectral dimension d_s changes. OFF = change α bare without rescaling couplings." style="font-size:9px;padding:2px 5px;background:#132a3a;color:#7ee7c9;border:1px solid #2a3138;border-radius:3px;cursor:pointer;">=c_K</button>
+          <button data-slotmkorst title="↺ GLOBAL MEDIUM: clear this slot's pot.mko override so it inherits the global ◇ medium (if =c_K is ON, couplings rescale cleanly back to the global c_K)." style="font-size:9px;padding:2px 5px;background:#1b1b1b;color:#8b949e;border:1px solid #2a2a2a;border-radius:3px;cursor:pointer;">glob</button>
+        </div>
         <!-- the MEDIUM (NL: nonlinear / linear / trap / bootstrap) and the LOCK (inject / spring) — moved here from damage (user 2026-10-10) -->
         <div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px;align-items:center;font-size:9px;color:#555;">
           <span title="medium mode: 0 nonlinear (SPM) / 1 linear (disperses) / 2 sharp trap">NL</span>
@@ -20077,7 +21279,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
 <option value="47">㊼ A FIELD DRIVEN BY CURRENT IN SPACE (needs ?SLOTS=6): a wave packet on a held slot moves only by hopping across its BONDS; each bond carries a link (its phase and its field) that only the bond's CURRENT moves — the packet leaves its field behind and is pulled back by it. Knob g = the field's stiffness, kick = the momentum, the sign of ℓ its direction</option>
 <option value="48">㊽ THE ANDREEV MIRROR (needs ?SLOTS=5): a particle packet at the Fermi momentum, in a flat medium at the Fermi level, runs into a region of pair field Δ (a held slot): below the gap it cannot enter as a particle — it comes back as a HOLE, along its own path. Knobs: g = Δ (the gap), kick = k_F, the stirrer width = the packet's σ</option>
 <option value="49">㊾ A PROPAGATING FIELD AND THE MEISSNER EFFECT (needs ?SLOTS=6): the links get their magnetic energy — the holonomy of every small square of cells — and the field travels as a wave; a condensate in the bonds gives the wave a GAP and keeps a slow field out (knob: vacuum / condensate / slab; g the field's stiffness, kick the wave's mode)</option>
-<option value="30">㉚ OPTICAL CLOCK (Ramsey): W is the light, P1 / V the atom's two levels — two π/2 pulses a dwell apart read the light against the atom's line</option><option value="11">⑪ stop rotating</option><option value="16">⑩′ rotate by the DRIVE only (ε &gt; 0, the bath at rest)</option><option value="17">the MEDIUM rotates (its own rings turn in proper time; the bath at rest)</option><option value="50">㊿ A STATE LIVING IN ITS TRAP's OWN MODES (the residency): the cloud's slot made linear and quiet in its trap, the chosen superposition of the trap's own modes declared — after the tracker's warm-up the slot no longer steps: its coefficients turn by e^{iE_n·τ} on the medium's clock (knob "state")</option><option value="51">㊿′ the residency off (the slot steps again from its last field)</option><option value="53">㊳ THE DIRAC PAIR — V, P1 held as one spinor: a Lorentz cone built on the medium's momentum</option><option value="54">㊴ THE MEDIUM's NATIVE DIRAC — |D| = √(2m·ε(k)): the medium its non-relativistic limit</option><option value="55">㊵ THE CONDENSATE's QUASI-PARTICLE — V particle, P1 hole, the bosons' Andreev edge through P2's ψ₀</option><option value="56">undo ㊳ / ㊴ / ㊵</option><option value="57">㊷ THE TORUS CONDENSATE — no trap: a uniform condensate on the whole torus (hot, then cooled)</option><option value="58">㊷ DRAG, THE OBSTACLE MOVING — a straight drag at the stirrer's speed through the fluid at rest</option><option value="59">㊷ DRAG, THE FLUID MOVING — the fluid kicked to k₀ past a still obstacle (not the same experiment here)</option><option value="60">㊶ FARADAY — the parametric carrier γ(1 + a·cos Ω_d t): pairs ±k where the band's ω(k) = Ω_d/2</option><option value="61">undo ㊷ / ㊶ (obstacle and carrier off)</option><option value="64">㊺ REPLICATION — each cloud divides by the genome's maps about its own centre when it holds n_div atoms (feedback; ㊸'s gain regrows the children)</option><option value="63">㊹ HUTCHINSON COPY — the genome's own maps pull the field into copies, once: each copy inherits q·sign(det) of every vortex (a mirror breeds antivortices)</option><option value="62">㊸ THE RING WELL — a vortex ℓ in a cloud held by the nonlocal attraction against the local repulsion</option><option value="52">㊿″ THE CONDENSATE IN ITS OWN MODES (78, on the GPU): the cloud keeps its law — Kerr, bath, cap (㉖'s reservoir too) — but lives in its trap's modes: the linear part exact per mode, the projected GPE's Kerr step, the noise per mode; coupled partners (⑳'s beam) exchange through the real field. MEASURED: N₀/N within ~2 % of the ordinary step, ㉖'s atom number within 1 %, ⑳'s beam ~5 % higher on its sharp resonance: the damped condensate's μ depends on the ORDER of its split step at O(γd·δτ) (the law's split now symmetric: the gap halved, to 0.007; the ordinary step has its own split)</option><option value="0">off</option></select><select data-qrowpre="bec" title="PRESETS for this row — each sets the row's knobs (replicated: the sliders follow) and runs its acts in order" style="font-size:9px;background:#161b22;color:#7ee787;border:1px solid #2a3138;border-radius:3px;max-width:170px;"><option value="">preset…</option>${_QROW_PRE.bec.map((p, j) => `<option value="${j}">${p.n}</option>`).join("")}</select></div>
+<option value="30">㉚ OPTICAL CLOCK (Ramsey): W is the light, P1 / V the atom's two levels — two π/2 pulses a dwell apart read the light against the atom's line</option><option value="11">⑪ stop rotating</option><option value="16">⑩′ rotate by the DRIVE only (ε &gt; 0, the bath at rest)</option><option value="17">the MEDIUM rotates (its own rings turn in proper time; the bath at rest)</option><option value="50">㊿ A STATE LIVING IN ITS TRAP's OWN MODES (the residency): the cloud's slot made linear and quiet in its trap, the chosen superposition of the trap's own modes declared — after the tracker's warm-up the slot no longer steps: its coefficients turn by e^{iE_n·τ} on the medium's clock (knob "state")</option><option value="51">㊿′ the residency off (the slot steps again from its last field)</option><option value="53">㊳ THE DIRAC PAIR — V, P1 held as one spinor: a Lorentz cone built on the medium's momentum</option><option value="54">㊴ THE MEDIUM's NATIVE DIRAC — |D| = √(2m·ε(k)): the medium its non-relativistic limit</option><option value="55">㊵ THE CONDENSATE's QUASI-PARTICLE — V particle, P1 hole, the bosons' Andreev edge through P2's ψ₀</option><option value="56">undo ㊳ / ㊴ / ㊵</option><option value="57">㊷ THE TORUS CONDENSATE — no trap: a uniform condensate on the whole torus (hot, then cooled)</option><option value="58">㊷ DRAG, THE OBSTACLE MOVING — a straight drag at the stirrer's speed through the fluid at rest</option><option value="59">㊷ DRAG, THE FLUID MOVING — the fluid kicked to k₀ past a still obstacle (not the same experiment here)</option><option value="60">㊶ FARADAY — the parametric carrier γ(1 + a·cos Ω_d t): pairs ±k where the band's ω(k) = Ω_d/2</option><option value="61">undo ㊷ / ㊶ (obstacle and carrier off)</option><option value="68">㊻ COHERENT SHEAF &amp; FOURIER–MUKAI — Landau-gauge magnetic Dolbeault H⁰/H¹, exact GPU SL(2,ℤ) autoequivalences S &amp; T, skyscraper cokernel O_D</option><option value="67">㊺‴ ALGEBRAIC-GEOMETRIC λ-CALCULUS — P1 (φ₊) &amp; V (φ₋) held crystals; P2 living divisor evaluated via 100% zero-CPU GPU FFT crossed-product convolution</option><option value="66">㊺″ VON NEUMANN WAVE QUINE — P1 carries localized Gabor genome plate (Bragg peaks + OAM watermark); P2 decodes P1 live, builds rings + optical traps, blindly copies P1</option><option value="65">㊺′ MULTIVERSE SPECIATION — ◇ d_s × ⇀ × ◐eye: identical vortex seeds at matched stiffness c_K(α) in P2 (fractal d_s 3.5), P1 (classical d_s 2.1), and V (deep fractal d_s 4.2)</option><option value="64">㊺ REPLICATION — each cloud divides by the genome's maps about its own centre when it holds n_div atoms (feedback; ㊸'s gain regrows the children)</option><option value="63">㊹ HUTCHINSON COPY — the genome's own maps pull the field into copies, once: each copy inherits q·sign(det) of every vortex (a mirror breeds antivortices)</option><option value="62">㊸ THE RING WELL — a vortex ℓ in a cloud held by the nonlocal attraction against the local repulsion</option><option value="52">㊿″ THE CONDENSATE IN ITS OWN MODES (78, on the GPU): the cloud keeps its law — Kerr, bath, cap (㉖'s reservoir too) — but lives in its trap's modes: the linear part exact per mode, the projected GPE's Kerr step, the noise per mode; coupled partners (⑳'s beam) exchange through the real field. MEASURED: N₀/N within ~2 % of the ordinary step, ㉖'s atom number within 1 %, ⑳'s beam ~5 % higher on its sharp resonance: the damped condensate's μ depends on the ORDER of its split step at O(γd·δτ) (the law's split now symmetric: the gap halved, to 0.007; the ordinary step has its own split)</option><option value="0">off</option></select><select data-qrowpre="bec" title="PRESETS for this row — each sets the row's knobs (replicated: the sliders follow) and runs its acts in order" style="font-size:9px;background:#161b22;color:#7ee787;border:1px solid #2a3138;border-radius:3px;max-width:170px;"><option value="">preset…</option>${_QROW_PRE.bec.map((p, j) => `<option value="${j}">${p.n}</option>`).join("")}</select></div>
              <div style="display:flex;gap:5px;align-items:center;" title="⚛ the condensate's REPULSION — the slot's own Kerr γ = −U with its own saturation Is 1000 (P2 only; the other slots keep the global γ, Is): a CONTACT interaction, the mean field U·n (n ≈ 1.1 per cell in the box); the healing length ξ = √(c/(U·n)) — MEASURED (c ≈ 2.5, the medium\'s small-k curvature): U 0.15 → ξ ≈ 4 cells (resolved vortex cores, the box ≈ 8ξ: Thomas–Fermi, flat), U 1 → 1.4 cells (cores at the grid scale), U 0 → the ideal gas\'s cos² mode. Applied by ① / ④ (replicated).">
                <span style="width:62px;color:#7ee787;">repulsion</span><input type="range" data-qn="bcU" min="0" max="2" step="0.01" value="0.15" style="flex:1;height:3px;accent-color:#7ee787;"><span data-qnv="bcU" style="width:56px;color:#7ee787;">0.15</span></div>
              <div style="display:flex;gap:5px;align-items:center;" title="⚛ the TRAP: ▭ box — a flat floor with walls (the uniform gas of the box-trap experiments; the default) · ◠ bowl — the harmonic trap (the 1995 experiments; clipped at R) · ◈ native — the medium's own lens (its Green's function: a sharp cusp — the ground state is a few cells). Applied by ① / ④ (replicated).">
@@ -20142,7 +21344,57 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
                <input type="range" data-qn="bcFw" min="0.05" max="3" step="0.01" value="0.8" style="width:56px;height:3px;accent-color:#7ee787;"><span data-qnv="bcFw" style="width:72px;color:#7ee787;">Ω_d 0.800/τ</span>
                <input type="range" data-qn="bcFa" min="0" max="1" step="0.01" value="0.3" style="width:40px;height:3px;accent-color:#7ee787;"><span data-qnv="bcFa" style="width:36px;color:#7ee787;">a 0.30</span>
                <input type="range" data-qn="bcNl" min="0" max="2" step="0.005" value="0.6" style="width:50px;height:3px;accent-color:#7ee787;"><span data-qnv="bcNl" style="width:62px;color:#7ee787;">U_nl 0.600</span>
-               <input type="range" data-qn="bcNs" min="1" max="24" step="0.5" value="16" style="width:40px;height:3px;accent-color:#7ee787;"><span data-qnv="bcNs" style="width:40px;color:#7ee787;">σ 16.0</span><input type="range" data-qn="bcNt" min="0" max="200" step="1" value="0" style="width:40px;height:3px;accent-color:#7ee787;" title="⚛ ㊸ the mediator's response time τ_r (unit time): the attraction carried by a slow field in P1 — 0: the instantaneous kernel"><span data-qnv="bcNt" style="width:50px;color:#7ee787;">τ_r 0 (instant)</span></div>
+                <input type="range" data-qn="bcNs" min="1" max="48" step="0.5" value="16" style="width:40px;height:3px;accent-color:#7ee787;"><span data-qnv="bcNs" style="width:40px;color:#7ee787;">σ 16.0</span><input type="range" data-qn="bcNt" min="0" max="200" step="1" value="0" style="width:40px;height:3px;accent-color:#7ee787;" title="⚛ ㊸ the mediator's response time τ_r (unit time): the attraction carried by a slow field in P1 — 0: the instantaneous kernel"><span data-qnv="bcNt" style="width:50px;color:#7ee787;">τ_r 0 (instant)</span></div>
+              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" title="⚛ ㊺ NATIVE WAVE-OPTICS REPLICATION, FRACTAL IFS TERRAIN &amp; CONTINUOUS GPU CAVITY: mode (0..3 discrete native wave-optics · 4..8 continuous 100% GPU cavity Z2/Z2²/Z3), genome 0..12, n_div, check period P, stimulated gain g, n_b, ecological n_cap, IFS terrain depth V_ifs, continuous cavity coupling κ_cav">
+               <span style="width:62px;color:#7ee787;">replicate</span><input type="range" data-qn="bcDm" min="0" max="8" step="1" value="1" style="width:46px;height:3px;accent-color:#7ee787;"><span data-qnv="bcDm" style="width:86px;color:#7ee787;">meta clone</span>
+               <input type="range" data-qn="bcDg" min="0" max="12" step="1" value="12" style="width:44px;height:3px;accent-color:#7ee787;" title="⚛ ㊹ / ㊺ IFS genome (used in genome &amp; meta-genome modes and ㊹ Hutchinson copy; default 12 parting ⇆)"><span data-qnv="bcDg" style="width:76px;color:#7ee787;">parting ⇆</span>
+               <input type="range" data-qn="bcDn" min="0" max="25000" step="10" value="0" style="width:54px;height:3px;accent-color:#7ee787;"><span data-qnv="bcDn" style="width:66px;color:#7ee787;">n_div off</span>
+               <input type="range" data-qn="bcDp" min="10" max="300" step="10" value="40" style="width:40px;height:3px;accent-color:#7ee787;"><span data-qnv="bcDp" style="width:48px;color:#7ee787;">P 40 b</span>
+               <input type="range" data-qn="bcGg" min="0" max="0.15" step="0.0005" value="0" style="width:46px;height:3px;accent-color:#7ee787;"><span data-qnv="bcGg" style="width:54px;color:#7ee787;">g 0</span>
+               <input type="range" data-qn="bcGb" min="0.2" max="12" step="0.1" value="0.4" style="width:42px;height:3px;accent-color:#7ee787;"><span data-qnv="bcGb" style="width:46px;color:#7ee787;">n_b 0.4</span>
+               <input type="range" data-qn="bcGn" min="0" max="60000" step="500" value="0" style="width:46px;height:3px;accent-color:#7ee787;"><span data-qnv="bcGn" style="width:62px;color:#7ee787;">cap ∞</span>
+               <input type="range" data-qn="bcVt" min="0" max="0.3" step="0.01" value="0" style="width:42px;height:3px;accent-color:#7ee787;" title="⚛ ㊺ Native Fractal IFS Terrain depth V_ifs (unitary phase wells anchoring vortex crystal niches)"><span data-qnv="bcVt" style="width:62px;color:#7ee787;">V_ifs off</span>
+               <input type="range" data-qn="bcKc" min="0" max="3" step="0.05" value="0" style="width:42px;height:3px;accent-color:#7ee787;" title="⚛ ㊺ Continuous GPU Cavity-Condensate coupling κ_cav (active in modes 4..8: One Fractal A = W(A) ∪ C, zero discrete divisions)"><span data-qnv="bcKc" style="width:66px;color:#7ee787;">κ_cav off</span>
+               <input type="range" data-qn="bcMv" min="0" max="2" step="1" value="0" style="width:36px;height:3px;accent-color:#58a6ff;" title="⚛ ㊺′ MULTIVERSE MODE: 0 = off · 1 = 3-univ d_s speciation (V: α=0, P1: α=0.03, P2: α=0.06) · 2 = dream + ◐eye (P2 broadcasts via F^{1/2} → V &amp; classical → P1)"><span data-qnv="bcMv" style="width:74px;color:#58a6ff;">mv off</span></div>
+             <div data-vnbar style="display:none;gap:5px;align-items:center;flex-wrap:wrap;margin:2px 0;" title="⚛ ㊺″ VON NEUMANN WAVE QUINE — live local mutations to P1's holographic genome crystal ONLY (zero global edits) and atomic Parent Ablation (P2 + P1)">
+               <span style="width:62px;color:#d2a8ff;">quine P1</span>
+               <button data-vnact="flip" style="font-size:9px;padding:1px 6px;background:#1d1a2f;color:#d2a8ff;border:1px solid #483b7a;border-radius:3px;cursor:pointer;" title="Mutate P1's Bragg closure phase only (flip heritable clone ⇄ mirror/dipole chirality in P1's wave field; manifests in daughters after ✂ kill parent)">🧬 P1: flip ±ℓ</button>
+               <button data-vnact="sym" style="font-size:9px;padding:1px 6px;background:#1d1a2f;color:#d2a8ff;border:1px solid #483b7a;border-radius:3px;cursor:pointer;" title="Mutate P1's Bragg lattice symmetry only (Z₂×Z₂ ⇄ Z₃ triangle in P1's wave field)">🧬 P1: Z₂×Z₂ ⇄ Z₃</button>
+               <button data-vnact="tag" style="font-size:9px;padding:1px 6px;background:#1d1a2f;color:#d2a8ff;border:1px solid #483b7a;border-radius:3px;cursor:pointer;" title="Mutate P1's uninterpreted low-k OAM watermark tag (blindly copied to daughters without affecting morphogenesis)">🧬 P1: tag +1</button>
+               <button data-vnact="ablate" style="font-size:9px;padding:1px 6px;background:#2f171a;color:#ff7b72;border:1px solid #7a343b;border-radius:3px;cursor:pointer;" title="Parent Ablation Test: erase the original parent ring in P2 AND its holographic plate in P1 on the same beat; surviving daughter + copied plate regenerate grandchildren">✂ kill parent (P2+P1)</button></div>
+             <div data-algbar style="display:none;gap:5px;align-items:center;flex-wrap:wrap;margin:2px 0;" title="⚛ ㊺‴ ALGEBRAIC-GEOMETRIC PHYSICAL λ-CALCULUS — 100% zero-CPU GPU crossed-product FFT Eval((φ₊, φ₋), ψ) = φ₊*ψ + φ₋*M_x(ψ). Click combinators to compose/square/dualize the held kernel slots (P1=φ₊, V=φ₋) or flip input port B chirality.">
+               <span style="width:62px;color:#79c0ff;">λ-calc</span>
+               <button data-algact="composeY" style="font-size:9px;padding:1px 6px;background:#13233a;color:#79c0ff;border:1px solid #2b5485;border-radius:3px;cursor:pointer;" title="Crossed-product composition: (P1, V) ← (P1, V) ∘ DIPOLE_y in C[T²] ⋊ Z₂ (turns 2-mode DIPOLE_x into 4-mode Z₂×Z₂ dipole)">λ: ∘ compose Y (f∘g)</button>
+               <button data-algact="square" style="font-size:9px;padding:1px 6px;background:#13233a;color:#79c0ff;border:1px solid #2b5485;border-radius:3px;cursor:pointer;" title="Idempotence test: (P1, V) ← (P1, V) ∘ (P1, V) with photorefractive self-focusing E → |E|E (group projectors 4-CLONE, 4-DIPOLE, Z₃ are fixed points f∘f = f)">λ: f ∘ f (idempotent)</button>
+               <button data-algact="dual" style="font-size:9px;padding:1px 6px;background:#13233a;color:#79c0ff;border:1px solid #2b5485;border-radius:3px;cursor:pointer;" title="Algebraic duality involution: swap holomorphic φ₊ (P1) ⇄ anti-holomorphic mirror φ₋ (V), flipping the divisor chirality channel">λ: φ₊ ⇄ φ₋ (dual)</button>
+                <button data-algact="flipB" style="font-size:9px;padding:1px 6px;background:#261c38;color:#d2a8ff;border:1px solid #593d87;border-radius:3px;cursor:pointer;" title="Preset 4 Divisor Fusion Gate: toggle input port B winding ℓ_B = +1 ⇄ −1 (+1,+1 fuses constructively to ℓ_C = +1; +1,−1 annihilates to ℓ_C = 0)">⊕ gate port B: ±1</button>
+                <button data-algact="toggleKernel" style="font-size:9px;padding:1px 6px;background:#162d26;color:#56d364;border:1px solid #2ea043;border-radius:3px;cursor:pointer;" title="Toggle BdG convolution kernel representation: wrapped spatial Gaussian spots (soft low-pass) ⇄ pure band-limited Fourier phase ramps e^{−2πi k·a/G} (flat spectrum across interior Brillouin zone, exact unsharpened Z₃ &amp; D₃ closure r³=I, s·r·s=r⁻¹ for non-lattice G/3 shifts)">k: Gauss ⇄ e^{−ik·a}</button>
+                <button data-algact="toggleQuine" style="font-size:9px;padding:1px 6px;background:#162538;color:#76e3ea;border:1px solid #2d6f7a;border-radius:3px;cursor:pointer;" title="Toggle 100% GPU autonomous wave-quine self-application f ↦ S((1−γ)f + γ(f ⊛ f)) on (P1, V): McWeeny C*-idempotent purification in ramp mode / quadratic self-focusing in Gaussian mode (bootstraps D₃ from {r,s} and heals ablated parents autonomously)">⟲ Quine (f⊛f)</button>
+                <button data-algact="ablate" style="font-size:9px;padding:1px 6px;background:#2f171a;color:#ff7b72;border:1px solid #7a343b;border-radius:3px;cursor:pointer;" title="Atomic GPU parent ablation: erase (0,0) in P1 and (G/2,G/2) in P2 simultaneously. With ⟲ Quine ON, f ⊛ f autonomously heals P1 and regenerates the erased parent vortex in P2">✂ Kill (P1+P2)</button>
+                <button data-algact="metaStep" style="font-size:9px;padding:1px 6px;background:#241c38;color:#d2a8ff;border:1px solid #593d87;border-radius:3px;cursor:pointer;" title="Cycle Metaplectic Fractional-Fourier evaluator frame F^a ∈ Mp(2,ℝ) (a ∈ {0, 0.25, 0.5, 1.0, 2.0}): Eval_a(f, ψ) = F^{−a}·Eval(f, F^{+a}ψ) live on GPU">F^a: 0 (0°)</button>
+                <button data-algact="metaPulse" style="font-size:9px;padding:1px 6px;background:#2b2116;color:#f0b866;border:1px solid #8a5c22;border-radius:3px;cursor:pointer;" title="Apply a direct GPU Metaplectic combinator pulse F^{½}·ψ (45° Harper–Hermite phase-space rotation) onto the living divisor field in P2">F^{½}·ψ</button>
+                <button data-algact="quote" style="font-size:9px;padding:1px 6px;background:#13302b;color:#56d3c8;border:1px solid #2b857c;border-radius:3px;cursor:pointer;" title="Homoiconic Wave Quote (100% zero-CPU GPU Poincaré–Lelong Fubini–Study divisor current): lift living chiral vortex divisor P2 directly into executable shift/mirror crystal (P1=φ₊, V=φ₋)">❝ Quote (P2→P1,V)</button>
+                <button data-algact="cycleSym" style="font-size:9px;padding:1px 6px;background:#1f2338;color:#a5b4fc;border:1px solid #4f5d95;border-radius:3px;cursor:pointer;" title="Phase 3 Space-Group Representation: cycle C[T²] ⋊ Z₂ (sym=0) → C₄/p4 spin-1 tetrad (sym=1, 90°×T_{½,½}) → p4g/D₄ order-8 wallpaper (sym=2, C-linear glides + anti-linear mirrors)">G: Z₂</button>
+                <button data-algact="cycleFmD" style="font-size:9px;padding:1px 6px;background:#0e2530;color:#58d1eb;border:1px solid #205c75;border-radius:3px;cursor:pointer;" title="Phase 3 Act 68→67 Fourier–Mukai Sheaf Degree: cycle held P3 Dolbeault bundle c₁ = d ∈ {+3, −3, +2, −2} (live skyscraper cokernel O_D in V quotes into P1 and prints Chern-exact deg D(P2) = d)">FM d: +3</button></div>
+             <div data-shbar style="display:none;gap:5px;align-items:center;flex-wrap:wrap;margin:2px 0;" title="⚛ ㊻ COHERENT SHEAF, RANK-r VECTOR BUNDLES, PIC⁰(E) TWIST &amp; χ⁽²⁾ TENSOR PRODUCT ENGINE — 100% zero-CPU WebGL2 Landau-gauge &amp; U(r) 't Hooft magnetic Dolbeault cooling across P1–P3, skyscraper cokernel O_D in V, Haldane–Rezayi boundary twist (θx, θy), χ⁽²⁾ tensor product + Π_LLL projection, and exact SL(2,ℤ) Mukai transforms.">
+               <span style="width:62px;color:#58d1eb;">sheaf E(r,d)</span>
+               <button data-shact="rCycle" style="font-size:9px;padding:1px 6px;background:#162436;color:#a5d6ff;border:1px solid #2b5485;border-radius:3px;cursor:pointer;" title="Cycle vector-bundle rank r ∈ {1, 2, 3} across fiber slots P1..P_r (switches to Mode 3 multi-slot U(r) vector bundle and re-cools from noise)">r: 1/2/3</button>
+               <button data-shact="dMinus" style="font-size:9px;padding:1px 6px;background:#0e2530;color:#58d1eb;border:1px solid #205c75;border-radius:3px;cursor:pointer;" title="Decrease Chern degree d → d − 1 (clamped to [−4, +4]) and re-cool from fresh noise">d − 1</button>
+               <button data-shact="dPlus" style="font-size:9px;padding:1px 6px;background:#0e2530;color:#58d1eb;border:1px solid #205c75;border-radius:3px;cursor:pointer;" title="Increase Chern degree d → d + 1 (clamped to [−4, +4]) and re-cool from fresh noise">d + 1</button>
+               <button data-shact="serre" style="font-size:9px;padding:1px 6px;background:#221836;color:#d2a8ff;border:1px solid #573d8a;border-radius:3px;cursor:pointer;" title="Serre Duality flip: d → −d (swaps holomorphic H⁰(E,E(r,d)) ⇄ anti-holomorphic H¹(E,E(r,−d))* live)">d → −d (Serre)</button>
+               <button data-shact="txPlus" style="font-size:9px;padding:1px 6px;background:#182a2e;color:#76e3ea;border:1px solid #2d6f7a;border-radius:3px;cursor:pointer;" title="Haldane–Rezayi magnetic boundary twist θx += π/4 in Pic⁰(E): shifts Abel–Jacobi zero sum Σy by −G/8 without reseeding">θx+π/4</button>
+               <button data-shact="tyPlus" style="font-size:9px;padding:1px 6px;background:#182a2e;color:#76e3ea;border:1px solid #2d6f7a;border-radius:3px;cursor:pointer;" title="Haldane–Rezayi magnetic boundary twist θy += π/4 in Pic⁰(E): shifts Abel–Jacobi zero sum Σx by +G/8 without reseeding">θy+π/4</button>
+               <button data-shact="tZero" style="font-size:9px;padding:1px 6px;background:#152024;color:#8b949e;border:1px solid #30363d;border-radius:3px;cursor:pointer;" title="Reset Pic⁰(E) boundary twist to (θx, θy) = (0, 0)">θ=0</button>
+               <button data-shact="berryLoop" style="font-size:9px;padding:1px 6px;background:#162d26;color:#56d364;border:1px solid #2ea043;border-radius:3px;cursor:pointer;" title="Adiabatic Pic⁰(E) Chern–Berry Holonomy Sweep: glides zeros around closed [0,π]² loop on GPU via uniform-gauge parallel transport and measures quantized γ_Berry, Chern degree d_Berry, and Mukai-dual slope C_Pic = r/d (click again to stop)">∮ Berry</button>
+               <button data-shact="monodromy" style="font-size:9px;padding:1px 6px;background:#1d2438;color:#a5b4fc;border:1px solid #4f5d95;border-radius:3px;cursor:pointer;" title="Adiabatic Z_r Monodromy Sweep (θx: 0 → 2π): measures exact non-abelian Z_r clock sheet phases [0°,180°] (r=2) / [0°,240°,120°] (r=3) for |d|=1 or Wilczek–Zee holonomy in U(|d|) for |d|>1 (click again to stop)">↻ Z_r mono</button>
+               <button data-shact="chi2Toggle" style="font-size:9px;padding:1px 6px;background:#291a2e;color:#f778ba;border:1px solid #6e3660;border-radius:3px;cursor:pointer;" title="Native χ⁽²⁾ Graded-Ring Tensor Product (Mode 4): toggle holomorphic ψ₁·ψ₂ (O(d₁+d₂), exact LLL) ⇄ conjugate ψ₁·ψ̄₂ (O(d₁−d₂), excited Landau levels)">χ⁽²⁾ ⊗</button>
+               <button data-shact="projLLL" style="font-size:9px;padding:1px 6px;background:#2e1f16;color:#f0883e;border:1px solid #7a4722;border-radius:3px;cursor:pointer;" title="Toggle live Dolbeault LLL projection Π_LLL on P3 in Mode 4 conjugate channel: annihilates vortex–antivortex pairs and drives n_LL → 0">Π_LLL</button>
+               <button data-shact="opS" style="font-size:9px;padding:1px 6px;background:#13233a;color:#79c0ff;border:1px solid #2b5485;border-radius:3px;cursor:pointer;" title="Exact GPU Fourier–Mukai transform S: line-bundle 2D DFT or rank-changing U(r)→U(|d|) Mukai isogeny E(r,d) → E(|d|, −sgn(d)·r) across P1–P3">S (Mukai)</button>
+               <button data-shact="opT" style="font-size:9px;padding:1px 6px;background:#13233a;color:#79c0ff;border:1px solid #2b5485;border-radius:3px;cursor:pointer;" title="Exact GPU tensoring T = ⊗𝒪(1): Fresnel chirp in Modes 0–2 or θ₁,₀ pointwise bundle tensoring E(r,d) → E(r, d + r) in Mode 3">T (⊗𝒪(1))</button>
+               <button data-shact="opTi" style="font-size:9px;padding:1px 6px;background:#13233a;color:#79c0ff;border:1px solid #2b5485;border-radius:3px;cursor:pointer;" title="Inverse tensoring T⁻¹ = ⊗𝒪(−1): Chern vector (r, d) → (r, d − r)">T⁻¹</button>
+               <button data-shact="opST3" style="font-size:9px;padding:1px 6px;background:#17291e;color:#7ee787;border:1px solid #2e6b44;border-radius:3px;cursor:pointer;" title="Verify exact SL(2,ℤ) modular relation (S·T)³ live on GPU: closed 6-step rank-changing orbit in Mode 3 (measuring |⟨Ψ₀|Ψ₆⟩|) or (ST)³ = i·𝒫_inv in Modes 0–2">(ST)³ = −I</button>
+               <button data-shact="reseed" style="font-size:9px;padding:1px 6px;background:#262118;color:#ffa657;border:1px solid #6e5225;border-radius:3px;cursor:pointer;" title="Reseed generic band-limited random noise across active fiber slots (or skyscraper 𝒪_p in SL(2,ℤ) mode) to sample a fresh holomorphic section">↻ reseed</button>
+               <button data-shact="toAlgCircuit" style="font-size:9px;padding:1px 6px;background:#13302b;color:#56d3c8;border:1px solid #2b857c;border-radius:3px;cursor:pointer;" title="Phase 3 Act 68 → Act 67 Bridge: carry the current line bundle 𝒪_E(d; θ) into Act 67 Preset 11 (FM-SHEAF CIRCUIT) — zero-CPU parabolic skyscraper quote O_D → P1 prints a Chern-exact vortex crystal deg D(P2) = d">❝ → λ-circuit (㊺‴)</button></div>
              <div data-qbecv style="color:#7ee787;white-space:pre-wrap;"></div>
              <canvas data-qbeccv width="384" height="120" style="display:none;width:384px;max-width:100%;background:#05070a;border:1px solid #21262d;border-radius:3px;margin-top:2px;" title="⚛ left: |ψ|² of the low-pass field with its vortices (+ red, − cyan) · middle: the time-of-flight image ⟨|ψ̂(k)|²⟩, log (k 0 at the centre) — bimodal once it condenses · right: N₀/N (white), the vortex count (orange), the temperature (gold) against the beat"></canvas>
              <canvas data-qbecwv width="384" height="120" style="display:none;width:384px;max-width:100%;background:#05070a;border:1px solid #21262d;border-radius:3px;margin-top:2px;" title="⚛ WIGNER–VILLE ON THE TIME SERIES — the two wells' relative phasor e^{iΔφ(t)} (④ / ⑤), its pseudo-Wigner–Ville distribution: time across (the beats), frequency up (rad/beat, 0 in the middle); the white line its first moment, the INSTANTANEOUS Josephson frequency. A steady winding: flat · the Josephson swing: oscillating · a chirp: a slope. Blue = negative (the cross terms of a multi-component signal)."></canvas>
@@ -20606,6 +21858,38 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       //   (Is 1000, U 0.15): an 8-cell wall — the relative phase swings 1.45 → 1.94 → 0.31 while forming (a Josephson oscillation), then the bath damps it into the double
       //   well's symmetric ground state: Δφ 0.03, window coherence 1.000, W's cross term −0.03 (MEASURED in the browser)
       bec: [
+        { n: "⚛ ㊸→㊺ meta-part CLONE (1 → 2 → 4 rings, ℓ +1 · native wave-optics + IFS terrain)", q: _topoScalePreset(G, { bcDm: 1, bcDg: 12, nDiv128: 1680, nBind128: 1250, nCap128: 6400, bcVt: 0.02 }), s: [["bec62", 0], ["bec64", { settle: true, afterBeats: 330 }]] },
+        { n: "⚛ ㊸→㊺ meta-part DIPOLE (mirror heredity: +1 → +1, −1 → +1, −1, −1, +1 · native optics)", q: _topoScalePreset(G, { bcDm: 2, bcDg: 12, nDiv128: 1680, nBind128: 1250, nCap128: 6400, bcVt: 0.02 }), s: [["bec62", 0], ["bec64", { settle: true, afterBeats: 330 }]] },
+        { n: "⚛ ㊸→㊺ meta-genome parting ⇆ (GEN_X[12] lifted to cloud axis · native optics + IFS terrain)", q: _topoScalePreset(G, { bcDm: 3, bcDg: 12, bcGb: 6.6, nDiv128: 1780, nBind128: 1250, nCap128: 6800, bcVt: 0.02 }), s: [["bec62", 0], ["bec64", { settle: true, afterBeats: 330 }]] },
+        { n: "⚛ ㊸→㊺ ecological carrying capacity (n_cap arrests naturally at 2 intact rings)", q: _topoScalePreset(G, { bcDm: 1, bcDg: 12, nDiv128: 1500, nBind128: 1250, nCap128: 3700, bcVt: 0 }), s: [["bec62", 0], ["bec64", { settle: true, afterBeats: 330 }]] },
+        { n: "⚛ ㊸→㊺ CAVITY 4-CLONE (Z₂×Z₂ · 1 → 4 rings ℓ +1 · 100% GPU continuous, 0 divisions)", q: _topoScalePreset(G, { bcDm: 6, bcDg: 12, nDiv128: 0, nCap128: 6400, bcVt: 0.06, bcKc: 1.5 }), s: [["bec62", 0], ["bec64", { settle: true, afterBeats: 330 }]] },
+        { n: "⚛ ㊸→㊺ CAVITY 4-DIPOLE (Z₂×Z₂ mirror · +1 → +1, −1, −1, +1 · 100% GPU continuous)", q: _topoScalePreset(G, { bcDm: 7, bcDg: 12, nDiv128: 0, nCap128: 6400, bcVt: 0.06, bcKc: 1.5 }), s: [["bec62", 0], ["bec64", { settle: true, afterBeats: 330 }]] },
+        { n: "⚛ ㊸→㊺ CAVITY 3-RING TRIANGLE (Z₃ · 1 → 3 rings ℓ +1 · 100% GPU continuous)", q: _topoScalePreset(G, { bcDm: 8, bcDg: 12, nDiv128: 0, nCap128: 4800, bcVt: 0.06, bcKc: 1.2 }), s: [["bec62", 0], ["bec64", { settle: true, afterBeats: 330 }]] },
+        { n: "⚛ ㊺′ MULTIVERSE SPECIATION (◇ d_s: P2 3.5 fertile · P1 2.1 classical · V 4.2 compact · matched c_K)", q: _topoScalePreset(G, { bcDm: 6, bcDg: 12, nDiv128: 0, nCap128: 6400, bcVt: 0.06, bcKc: 1.5, bcMv: 1 }), s: [["bec65", 0]] },
+        { n: "⚛ ㊺′ MULTIVERSE DREAM + ◐EYE (P2 d_s 3.5 crystal ⇀ V F^½ dream & P1 classical + live ◐holo)", q: _topoScalePreset(G, { bcDm: 6, bcDg: 12, nDiv128: 0, nCap128: 6400, bcVt: 0.06, bcKc: 1.5, bcMv: 2 }), s: [["bec65", 0]] },
+        { n: "⚛ ㊺″ VON NEUMANN QUINE (4-CLONE · P1 Gabor plate · tag +1 · zero global maps)", q: { ..._topoScalePreset(G, { bcDm: 6, bcDg: 12, nDiv128: 0, nCap128: 6800, bcVt: 0.08, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcVn: 2, bcVtg: 1 }, s: [["bec66", 0]] },
+        { n: "⚛ ㊺″ VON NEUMANN QUINE (4-DIPOLE · P1 closure-phase mirror · tag +2 · kill-parent ready)", q: { ..._topoScalePreset(G, { bcDm: 7, bcDg: 12, nDiv128: 0, nCap128: 6800, bcVt: 0.08, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcVn: 3, bcVtg: 2 }, s: [["bec66", 0]] },
+        { n: "⚛ ㊺″ VON NEUMANN QUINE (Z₃ TRIANGLE · P1 (8,8) plate · tag −1 · zero global maps)", q: { ..._topoScalePreset(G, { bcDm: 8, bcDg: 12, nDiv128: 0, nCap128: 5100, bcVt: 0.08, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcVn: 4, bcVtg: -1 }, s: [["bec66", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: Z₂×Z₂ 4-CLONE (P1 φ₊ · zero-CPU GPU FFT Eval · deg +4)", q: { ..._topoScalePreset(G, { bcDm: 6, bcDg: 12, nDiv128: 0, nCap128: 6800, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 0, bcAgB: 1 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: Z₂×Z₂ 4-DIPOLE (P1 φ₊ + V φ₋ mirror · zero-CPU FFT · deg 0)", q: { ..._topoScalePreset(G, { bcDm: 7, bcDg: 12, nDiv128: 0, nCap128: 6800, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 1, bcAgB: 1 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: Z₃ GROUP ALGEBRA (P1 φ₊ triad · zero-CPU FFT · deg +3)", q: { ..._topoScalePreset(G, { bcDm: 8, bcDg: 12, nDiv128: 0, nCap128: 5100, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 2, bcAgB: 1 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: COMPOSE DIPOLE_x ∘ DIPOLE_y (starts 2-mode · click λ: ∘ compose Y)", q: { ..._topoScalePreset(G, { bcDm: 5, bcDg: 12, nDiv128: 0, nCap128: 3800, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 3, bcAgB: 1 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: DIVISOR FUSION GATE (+1,+1 → ℓ+1 · click ⊕ port B for +1,−1 → ℓ0)", q: { ..._topoScalePreset(G, { bcDm: 6, bcDg: 12, nDiv128: 0, nCap128: 5600, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 4, bcAgB: 1 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: D₃ ≅ S₃ NON-ABELIAN ⟨r, s⟩ (r=⅓x, s=M_x+½y · [r,s]≠0 · 6 rings deg 0)", q: { ..._topoScalePreset(G, { bcDm: 7, bcDg: 12, sigma128: 6, nDiv128: 0, nCap128: 2450, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 5, bcAgB: 1, bcAgA: 0, bcAgQ: 0 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: WAVE QUINE D₃ (f⊛f · {r,s} → 6-elem S₃ · click ✂ Kill P1+P2)", q: { ..._topoScalePreset(G, { bcDm: 7, bcDg: 12, sigma128: 6, nDiv128: 0, nCap128: 2450, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 6, bcAgB: 1, bcAgK: 1, bcAgA: 0, bcAgQ: 1 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: METAPLECTIC F^{½} (Eval_a = F^{−a}·Eval·F^{+a} · a=½ 45° · click F^a / F^{½}·ψ)", q: { ..._topoScalePreset(G, { bcDm: 7, bcDg: 12, sigma128: 6, nDiv128: 0, nCap128: 1700, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 7, bcAgB: 1, bcAgK: 1, bcAgA: 0.5, bcAgQ: 0 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: HOMOICONIC IF (P2 Fusion ❝ → V gate → P3 Z₃ vs DIPOLE · click ⊕ port B)", q: { ..._topoScalePreset(G, { bcDm: 6, bcDg: 12, nDiv128: 0, nCap128: 5600, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 8, bcAgB: 1, bcAgK: 1, bcAgA: 0, bcAgQ: 0, bcAgS: 0 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: C₄ CHIRAL TETRAD (p4 spin-1 · 90° k-space + T_{½,½} · 4 rings deg +4)", q: { ..._topoScalePreset(G, { bcDm: 6, bcDg: 12, nDiv128: 0, nCap128: 6800, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 9, bcAgB: 1, bcAgK: 1, bcAgA: 0, bcAgQ: 0, bcAgS: 1 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: p4g / D₄ WALLPAPER (non-Abelian order-8 · [R₉₀′,Mₓ]≠0 · checkerboard deg 0)", q: { ..._topoScalePreset(G, { bcDm: 7, bcDg: 12, nDiv128: 0, nCap128: 6800, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 10, bcAgB: 1, bcAgK: 1, bcAgA: 0, bcAgQ: 0, bcAgS: 2 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊺‴ λ-CALC: FM-SHEAF ㊻→㊺‴ CIRCUIT (P3 O(d;θ) → ❝ sky → P1 → P2 crystal · click FM d)", q: { ..._topoScalePreset(G, { bcDm: 8, bcDg: 12, sigma128: 10, nDiv128: 0, nCap128: 4500, bcVt: 0, bcKc: 1.5, bcMv: 0 }), bcGg: 0.028, bcAg: 11, bcAgB: 1, bcAgK: 1, bcAgA: 0, bcAgQ: 0, bcAgS: 0, bcShD: 3, bcShTx: 0, bcShTy: 0 }, s: [["bec67", 0]] },
+        { n: "⚛ ㊻ COHERENT SHEAF: RIEMANN–ROCH H⁰(E, O(+3)) (noise → 3 holomorphic zeros + V skyscraper coker)", q: { bcSh: 0, bcShD: 3, bcShTx: 0, bcShTy: 0 }, s: [["bec68", 0]] },
+        { n: "⚛ ㊻ COHERENT SHEAF: SERRE DUAL H¹(E, O(−3)) (opposite flux → 3 antivortex zeros + P1 Mukai dual)", q: { bcSh: 1, bcShD: -3, bcShTx: 0, bcShTy: 0 }, s: [["bec68", 0]] },
+        { n: "⚛ ㊻ COHERENT SHEAF: SL(2,ℤ) FOURIER–MUKAI LAB (O_p → S, T, T⁻¹, (ST)³ = −I exact on GPU)", q: { bcSh: 2, bcShD: 1, bcShTx: 0, bcShTy: 0 }, s: [["bec68", 0]] },
+        { n: "⚛ ㊻ COHERENT SHEAF: MAPPING CONE & HODGE H⁰ ⊕ H¹ (P1=H⁰ survives · P2=H¹ Kodaira vanishes · V=O_D)", q: { bcSh: 3, bcShD: 3, bcShTx: 0, bcShTy: 0 }, s: [["bec68", 0]] },
+        { n: "⚛ ㊻ VECTOR BUNDLE: RANK-2 E(2, +1) (U(2) 't Hooft P1⊕P2 · μ=+½ · S→O(−2), T→E(2,+3), (ST)³)", q: { bcSh: 4, bcShR: 2, bcShD: 1, bcShTx: 0, bcShTy: 0 }, s: [["bec68", 0]] },
+        { n: "⚛ ㊻ VECTOR BUNDLE: RANK-3 E(3, −1) & CLOSED (ST)³ ORBIT (P1⊕P2⊕P3 · μ=−⅓ · true SL(2,ℤ) Mukai)", q: { bcSh: 5, bcShR: 3, bcShD: -1, bcShTx: 0, bcShTy: 0 }, s: [["bec68", 0]] },
+        { n: "⚛ ㊻ χ⁽²⁾ TENSOR PRODUCT: O(+2) ⊗ O(+1) → O(+3) (holomorphic ψ₁·ψ₂ · exact LLL · AJ additive)", q: { bcSh: 6, bcShD: 2, bcShD2: 1, bcShC: 0, bcShTx: 0, bcShTy: 0 }, s: [["bec68", 0]] },
+        { n: "⚛ ㊻ χ⁽²⁾ CONJUGATE & Π_LLL: O(+2) ⊗ O(−1) → O(+1) (raw ψ₁·ψ̄₂ excited LLs · click Π_LLL to project)", q: { bcSh: 7, bcShD: 2, bcShD2: 1, bcShC: 1, bcShTx: 0, bcShTy: 0 }, s: [["bec68", 0]] },
         { n: "⚡ show · box condenses in ~45 s (γd 0.2, T 12 → 0.01 over 400 beats)", q: { bcTr: 0, bcR: 16, bcV: 6, bcU: 0.15, bcH: 1.08, bcC: -2, bcQ: 400, bcGd: 0.2 }, s: [["bec1", 0], ["bec2", 4000]] },
         { n: "⚡ show · quench — vortices freeze in and annihilate (γd 0.2)", q: { bcTr: 0, bcR: 16, bcV: 6, bcU: 0.15, bcH: 1.08, bcC: -2, bcF: 20, bcGd: 0.2 }, s: [["bec1", 0], ["bec3", 4000]] },
         { n: "⚡ show · two condensates, an 8-cell wall, settled, then release (γd 0.2)", q: { bcTr: 0, bcR: 16, bcS: 40, bcV: 6, bcU: 0.15, bcH: 1.08, bcC: -2, bcQ: 600, bcGd: 0.2 }, s: [["bec4", 0], ["bec5", { settle: true, maxBeats: 4000 }]] },   /* (2026-11-09, user: the fast pair still did not settle — a ms timer is not beats: at a slower beat rate 95 s ended inside the ramp. The release now WAITS ON THE PHYSICS: the ramp over (the register's beat) and the pair settled on two reads running — window coherence ≥ 0.995, |winding| ≤ 0.6 mrad/beat — or 4000 beats) */
@@ -20835,9 +22119,9 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
     //   INSTANTANEOUS (no lag — the lag expels a vortex, MEASURED), and the medium's per-beat flicker of λ(1) (±15 %, its noisiest number) no longer rescales its range.
     //   The kinetic stays the medium's own breathing band (the lab: that alone leaves the ring intact)
     const _nlcMeanC = new Map();
-    const _nlcMeanK = (i, st, S0, M, sig) => { const key = i + "|" + S0 + "|" + M + "|" + sig; const hit = _nlcMeanC.get(key); if (hit) return hit; const acc = new Float64Array(N), seen = new Map(); let nb = 0;
+    const _nlcMeanK = (i, st, S0, M, sig) => { const key = i + "|" + S0 + "|" + M + "|" + sig + "|" + (st.pot?.mko || ""); const hit = _nlcMeanC.get(key); if (hit) return hit; const acc = new Float64Array(N), seen = new Map(); let nb = 0;
       for (let b = Math.max(1, S0); b < Math.max(1, S0) + M; b++) { const o = _genOpOf(_genOpR, _opOfBeatR(i, st, b), st.fieldTilt, st.pot, _gtOfBeatR(st, b)), k1 = o.n + "|" + (o.gkey || ""); let L = seen.get(k1); if (!L) { L = o.lam.re; seen.set(k1, L); } for (let q = 0; q < N; q++) acc[q] += +L[q]; nb++; }
-      for (let q = 0; q < N; q++) acc[q] /= nb || 1; const v = { key, K: _nlocKhat(acc, G, sig), ops: seen.size }; _nlcMeanC.set(key, v); while (_nlcMeanC.size > 4) _nlcMeanC.delete(_nlcMeanC.keys().next().value); return v; };
+      for (let q = 0; q < N; q++) acc[q] /= nb || 1; const v = { key, K: _nlocKhat(acc, G, sig), ops: seen.size }; _nlcMeanC.set(key, v); while (_nlcMeanC.size > 8) _nlcMeanC.delete(_nlcMeanC.keys().next().value); return v; };
     const _medLC = new Map();
     const _medLTex = (o) => { const k = o.n + "|" + (o.gkey || ""); let v = _medLC.get(k); if (v) return v; const L = o.lam.re, k1 = 2 * Math.PI / G, c = Math.max(1e-12, (L[0] - L[1]) / (k1 * k1)), f = new Float32Array(N); for (let q = 0; q < N; q++) f[q] = Math.max(0, L[0] - L[q]); v = { t: _gpu.makePhaseTex(f), c }; _medLC.set(k, v); while (_medLC.size > 6) { const [k0, v0] = _medLC.entries().next().value; _medLC.delete(k0); _gpu.freePhaseTex(v0.t); } return v; };   /* (㊸ the mediator's L_k = λ(0) − λ(k) of the beat's operator, and its curvature c: s2 = σ²/c — the same screened Green's function as _nlocKhat, now the steady state of a field with memory) */
     const _hutMaps = (st, S, gen, mir) => { try { const D = _genDMk(_gtOfBeatR(st, S)), ms = D.gm(Math.max(0, Math.min(GEN_N - 1, gen)), G), c = (G - 1) / 2, out = []; ms.forEach((m, j) => { if (m.cf || m.cj || !Array.isArray(m.A)) return; let A = m.A, b = [m.tx + c - (A[0] * c + A[1] * c), m.ty + c - (A[2] * c + A[3] * c)]; if (j === mir) { b = [b[0] + 2 * A[0] * c, b[1] + 2 * A[2] * c]; A = [-A[0], A[1], -A[2], A[3]]; } const det = A[0] * A[3] - A[1] * A[2]; if (Math.abs(det) < 1e-9) return; out.push({ inv: [A[3] / det, -A[1] / det, -A[2] / det, A[0] / det], t: b, det, A, o: [b[0] + A[0] * c + A[1] * c - c, b[1] + A[2] * c + A[3] * c - c] }); }); return out; } catch (e) { return []; } };   /* (A, o — for ㊺: the map about the plate's centre, w(y) − c = A(y − c) + o) */
@@ -20848,34 +22132,344 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
         return { gn, tpb, vc, cs, csB: cs * tpb, map, vg: (m) => (Ex(m + 1) - Ex(m - 1)) / (2 * h), kF, kT: (w) => Math.sqrt(((-2 * gn + Math.sqrt(4 * gn * gn + w * w)) / 2) / inv2m), lF: (w, a) => { const k = kF(w); if (k == null) return null; const m = k / h, m0 = Math.floor(m), t = m - m0, e = Ex(m0) * (1 - t) + Ex(m0 + 1) * t; return a * gn * e / w; } }; } catch (e) { return null; } };
     //   ⚛ ㊷ ㊶ ㊸ THE TORUS ACTS' READOUT (peer-local, once a beat): the slot's field read — the momentum per atom ⟨k_x⟩ (spectral) and what the act handed the fluid since
     //   it began (the drag), the density spectrum's peak (the Faraday pattern's k), the cloud's radius, its peak/centre and L_z per atom (the ring); with the native lines beside
-    const _becTor = { B: -1, s: "" };
+    const _becTor = { B: -1, s: "", t: 0, rd: null, _vk: "", _via: null };
+    const _becMv = { by: {}, via: {}, idx: 0 };
+    let _slotMkoMatchCk = true;
+    const _slotDsCache = new Map();
+    const _slotDsRead = (mk, slot) => { const key = mk + "|" + G; if (_slotDsCache.has(key)) return _slotDsCache.get(key); try { const op = _fopForR(mk).at(0), dm = _topoSpecDim(op.lam.re, G); const txt = dm ? dm.dsPeak.toFixed(1) : null; _slotDsCache.set(key, txt); if (_slotDsCache.size > 32) _slotDsCache.delete(_slotDsCache.keys().next().value); return txt; } catch (e) { return null; } };
     const _becPx = () => { const i = _BEC.slot; if (!_gpu?.readEyePsi) return 0; _gpu.selectEyeSlot(i); const F = _gpu.readEyePsi(); _gpu.selectEyeSlot(null); const re = new Float64Array(N), im = new Float64Array(N); for (let c = 0; c < N; c++) { re[c] = F[2 * c]; im[c] = F[2 * c + 1]; } mixedRadix2d(re, im, G, false); let P = 0, n = 0, best = 0, bk = 0; for (let c = 0; c < N; c++) { const w = re[c] * re[c] + im[c] * im[c], m = (((c % G) + G / 2) % G) - G / 2; P += w * m; n += w; if (w > best && ((c / G) | 0) === 0) { best = w; bk = m; } } return { P: P / (n || 1), m0: bk, f0: best / (n || 1) }; };   /* (the field's momentum in torus steps, its strongest k_y = 0 mode and that mode's share — the condensate in its own moving frame) */
-    const _becTorLine = (n, q) => { const i = _BEC.slot, st = world.getNodeState("slot_" + i); if (!st || !_gpu?.readEyePsi) return null; const B = st.step | 0; if (B === _becTor.B) return _becTor.s; _becTor.B = B;
-      _gpu.selectEyeSlot(i); const F = _gpu.readEyePsi(); _gpu.selectEyeSlot(null); const h = 2 * Math.PI / G, re = new Float64Array(N), im = new Float64Array(N), dr = new Float64Array(N), di = new Float64Array(N); let nn = 0, sx = 0, sy = 0;
+    const _becTorCompute = (F, n, q, i, st, B, viewSlot = i) => {
+      const h = 2 * Math.PI / G, re = new Float64Array(N), im = new Float64Array(N), dr = new Float64Array(N), di = new Float64Array(N); let nn = 0, sx = 0, sy = 0;
       for (let c = 0; c < N; c++) { re[c] = F[2 * c]; im[c] = F[2 * c + 1]; dr[c] = re[c] * re[c] + im[c] * im[c]; nn += dr[c]; sx += dr[c] * (c % G); sy += dr[c] * ((c / G) | 0); }
-      const fr = Float64Array.from(re), fi = Float64Array.from(im); mixedRadix2d(fr, fi, G, false); let P = 0, Pn = 0; const kx = (c) => h * ((((c % G) + G / 2) % G) - G / 2), ky = (c) => h * (((((c / G) | 0) + G / 2) % G) - G / 2); for (let c = 0; c < N; c++) { const w = fr[c] * fr[c] + fi[c] * fi[c]; P += w * kx(c); Pn += w; } P /= Pn || 1;
-      let best = 0, bm = 0; for (let c = 0; c < N; c++) { const w = fr[c] * fr[c] + fi[c] * fi[c]; if (w > best) { best = w; bm = c; } } const f0 = best / (Pn || 1), m0x = Math.round(kx(bm) / h), m0y = Math.round(ky(bm) / h);
-      const nat = _becNat(q), tpb = nat?.tpb || 1; if (!_bec.p0 || (_bec.p0.wait != null && B >= _bec.p0.wait)) _bec.p0 = { B, P }; const dB = _bec.p0.P == null ? 0 : B - _bec.p0.B, dP = _bec.p0.P == null ? 0 : P - _bec.p0.P; let out = "";   /* (㊷ 59: the baseline AFTER the kick has landed — p0.wait) */
-      if (n === 58 || n === 59 || n === 61 || n === 57) out = `the condensate in its own frame: the mode (${m0x}, ${m0y}) holds ${f0.toFixed(3)} of the atoms · momentum per atom ⟨k_x⟩ ${P.toFixed(5)} rad/cell · handed to the fluid since beat ${_bec.p0.B}: ${dP >= 0 ? "+" : ""}${dP.toExponential(2)}${dB > 0 ? ` (${(dP / (dB * tpb)).toExponential(2)} a unit time — the drag)` : ""}${nat ? ` · native v_c ${nat.vc.toFixed(4)}, c_s ${nat.cs.toFixed(4)} a unit time, gn ${nat.gn.toFixed(4)}` : ""}`;
-      if (n === 60 || n === 61) { mixedRadix2d(dr, di, G, false); const rad = new Float64Array(G / 2); for (let c = 1; c < N; c++) { const r = Math.round(Math.hypot(kx(c), ky(c)) / h); if (r > 0 && r < G / 2) rad[r] += (dr[c] * dr[c] + di[c] * di[c]) / (N * N); } let b = 1; for (let r = 2; r < G / 2; r++) if (rad[r] > rad[b]) b = r; let tot = 0; for (let r = 1; r < G / 2; r++) tot += rad[r];
-        out += (out ? "\n" : "") + `density spectrum: peak k ${(h * b).toFixed(4)} (share ${(rad[b] / (tot || 1)).toFixed(3)}, |δn|² ${tot.toExponential(2)})${nat ? ` · the band's ω(k) = Ω_d/2 at k ${nat.kF(+q.bcFw)?.toFixed(4) ?? "—"} (textbook ${nat.kT(+q.bcFw).toFixed(4)})` : ""}`; }
-      if (n === 62 || n === 63 || n === 64) { let mx = 0; for (let c = 0; c < N; c++) mx = Math.max(mx, dr[c]); const fl = 0.02 * mx, wr = (u) => u - 2 * Math.PI * Math.round(u / (2 * Math.PI)), ph = (c) => Math.atan2(im[c], re[c]); let vp = 0, vm = 0; const pos = [];
-        for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const a = y * G + x, b = y * G + (x + 1) % G, cc = ((y + 1) % G) * G + (x + 1) % G, d = ((y + 1) % G) * G + x; if (Math.max(dr[a], dr[b], dr[cc], dr[d]) < fl || Math.min(dr[a], dr[b], dr[cc], dr[d]) < 1e-9 * mx) continue; const w = Math.round((wr(ph(b) - ph(a)) + wr(ph(cc) - ph(b)) + wr(ph(d) - ph(cc)) + wr(ph(a) - ph(d))) / (2 * Math.PI)); if (w > 0) { vp += w; pos.push([x + 0.5, y + 0.5, w]); } else if (w < 0) { vm -= w; pos.push([x + 0.5, y + 0.5, w]); } }
-        { const th = 0.1 * mx, lab = new Int32Array(N).fill(-1), cl = []; for (let c0 = 0; c0 < N; c0++) { if (lab[c0] >= 0 || dr[c0] < th) continue; const id = cl.length, st2 = [c0]; lab[c0] = id; let m = 0, sxc = 0, syc = 0, cells = 0; const x0 = c0 % G, y0 = (c0 / G) | 0;
-            while (st2.length) { const c = st2.pop(), x = c % G, y = (c / G) | 0; m += dr[c]; cells++; let dx = x - x0, dy = y - y0; dx -= G * Math.round(dx / G); dy -= G * Math.round(dy / G); sxc += dr[c] * dx; syc += dr[c] * dy; for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const q2 = (((y + v) % G + G) % G) * G + (((x + u) % G + G) % G); if (lab[q2] < 0 && dr[q2] >= th) { lab[q2] = id; st2.push(q2); } } }
-            cl.push({ m, cells, cx: x0 + sxc / (m || 1), cy: y0 + syc / (m || 1), w: 0 }); }
-          for (const [x, y, w] of pos) { let best = -1, bd = 1e9; cl.forEach((k, j) => { let dx = x - k.cx, dy = y - k.cy; dx -= G * Math.round(dx / G); dy -= G * Math.round(dy / G); const d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = j; } }); if (best >= 0 && bd < 2 * Math.sqrt(cl[best].cells / Math.PI) + 2) cl[best].w += w; }
-          const big = cl.filter((k) => k.cells >= 9).sort((a2, b2) => b2.m - a2.m); _becTor.clouds = big; out += `clouds ${big.length} (above 10 % of the peak): ${big.slice(0, 8).map((k) => `${k.m.toFixed(0)} atoms ℓ ${k.w >= 0 ? "+" : ""}${k.w}`).join(", ")}${big.length > 8 ? ", …" : ""} · total ${nn.toFixed(0)} atoms · `; }   /* (⚛ ㊸ ㊹ the clouds, each with its own winding — replication counted by generations) */
-        _becTor.full = { vp, vm, pos }; out += `full-resolution vortices +${vp} −${vm} (net ${vp - vm >= 0 ? "+" : ""}${vp - vm}; every plaquette where the cloud is ≥ 2 % of its peak)`; if (n === 63 || n === 64) { if (n === 64) out += ` · divisions so far ${_metaStat.rep | 0}`; _becTor.s = out; return out; } out += " · "; }   /* (⚛ ㊸ ㊹: the panel's vortex counter reads a coarse grid — it misses a ring's small core; here every cell) */
-      if (n === 62) { const cx = sx / nn, cy = sy / nn; { const gdB = +world.getNodeState("register")?.bath?.gd || 0; const rotB = world.getNodeState("slot_" + _BEC.slot)?.pot?.rot; out += gdB > 0 ? (Array.isArray(rotB) && +rotB[1] ? `a CO-ROTATING reservoir (Ω ${(+rotB[1]).toFixed(4)} rad/beat, damping γd ${gdB}, T 0 — the medium's own H − Ω·L_z) · ` : `relaxing in the medium's own imaginary time (damping γd ${gdB}, T 0, the norm kept) · `) : `closed — the medium alone · `; } let r2 = 0, pk = 0, cen = 0, cc = 0; for (let c = 0; c < N; c++) { const X = (c % G) - cx, Y = ((c / G) | 0) - cy, R2 = X * X + Y * Y; r2 += dr[c] * R2; pk = Math.max(pk, dr[c]); if (R2 < 4) { cen += dr[c]; cc++; } }
+      const kx = (c) => h * ((((c % G) + G / 2) % G) - G / 2), ky = (c) => h * (((((c / G) | 0) + G / 2) % G) - G / 2);
+      let out = "";
+      if (n !== 63 && n !== 64 && n !== 65) {
+        const fr = Float64Array.from(re), fi = Float64Array.from(im); mixedRadix2d(fr, fi, G, false); let P = 0, Pn = 0; for (let c = 0; c < N; c++) { const w = fr[c] * fr[c] + fi[c] * fi[c]; P += w * kx(c); Pn += w; } P /= Pn || 1;
+        let best = 0, bm = 0; for (let c = 0; c < N; c++) { const w = fr[c] * fr[c] + fi[c] * fi[c]; if (w > best) { best = w; bm = c; } } const f0 = best / (Pn || 1), m0x = Math.round(kx(bm) / h), m0y = Math.round(ky(bm) / h);
+        const nat = _becNat(q), tpb = nat?.tpb || 1; if (!_bec.p0 || (_bec.p0.wait != null && B >= _bec.p0.wait)) _bec.p0 = { B, P }; const dB = _bec.p0.P == null ? 0 : B - _bec.p0.B, dP = _bec.p0.P == null ? 0 : P - _bec.p0.P;   /* (㊷ 59: the baseline AFTER the kick has landed — p0.wait) */
+        if (n === 58 || n === 59 || n === 61 || n === 57) out = `the condensate in its own frame: the mode (${m0x}, ${m0y}) holds ${f0.toFixed(3)} of the atoms · momentum per atom ⟨k_x⟩ ${P.toFixed(5)} rad/cell · handed to the fluid since beat ${_bec.p0.B}: ${dP >= 0 ? "+" : ""}${dP.toExponential(2)}${dB > 0 ? ` (${(dP / (dB * tpb)).toExponential(2)} a unit time — the drag)` : ""}${nat ? ` · native v_c ${nat.vc.toFixed(4)}, c_s ${nat.cs.toFixed(4)} a unit time, gn ${nat.gn.toFixed(4)}` : ""}`;
+        if (n === 60 || n === 61) { mixedRadix2d(dr, di, G, false); const rad = new Float64Array(G / 2); for (let c = 1; c < N; c++) { const r = Math.round(Math.hypot(kx(c), ky(c)) / h); if (r > 0 && r < G / 2) rad[r] += (dr[c] * dr[c] + di[c] * di[c]) / (N * N); } let b = 1; for (let r = 2; r < G / 2; r++) if (rad[r] > rad[b]) b = r; let tot = 0; for (let r = 1; r < G / 2; r++) tot += rad[r];
+          out += (out ? "\n" : "") + `density spectrum: peak k ${(h * b).toFixed(4)} (share ${(rad[b] / (tot || 1)).toFixed(3)}, |δn|² ${tot.toExponential(2)})${nat ? ` · the band's ω(k) = Ω_d/2 at k ${nat.kF(+q.bcFw)?.toFixed(4) ?? "—"} (textbook ${nat.kT(+q.bcFw).toFixed(4)})` : ""}`; }
+        if (n === 62) { _becTor._fr = fr; _becTor._fi = fi; }
+      }
+      if (n === 68) {
+        const shP = Math.max(0, Math.min(7, q.bcSh | 0));
+        const shMode = shP >= 6 ? 4 : shP >= 4 ? 3 : (shP === 2 ? 1 : shP === 3 ? 2 : 0);
+        const shD = Number.isFinite(+q.bcShD) ? Math.max(-4, Math.min(4, +q.bcShD | 0)) : ([3, -3, 1, 3, 1, -1, 2, 2][shP] ?? 3);
+        const shD2 = Number.isFinite(+q.bcShD2) ? Math.max(-4, Math.min(4, +q.bcShD2 | 0)) : 1;
+        const shC = shMode === 4 ? (q.bcShC !== undefined ? ((+q.bcShC | 0) ? 1 : 0) : (shP === 7 ? 1 : 0)) : 0;
+        const shTx = _cohR.sweep?.active ? _cohR.sweep.tx : (Number.isFinite(+q.bcShTx) ? +q.bcShTx : 0);
+        const shTy = _cohR.sweep?.active ? _cohR.sweep.ty : (Number.isFinite(+q.bcShTy) ? +q.bcShTy : 0);
+        const hasTw = Math.abs(shTx) > 1e-4 || Math.abs(shTy) > 1e-4;
+        const twTag = hasTw ? ` · θ=(${(shTx / Math.PI).toFixed(2)}π,${(shTy / Math.PI).toFixed(2)}π)` : "";
+        const fmtBerry = (b) => {
+          if (!b) return "";
+          if (b.flat) return `\n  Pic⁰ holonomy: d = 0 flat bundle has no Landau gap — adjust d ± 1 first`;
+          if (b.active) {
+            return b.kind === "berry"
+              ? `\n  ∮ Berry [live ${b.step}/${b.total} · θ=(${(b.tx / Math.PI).toFixed(2)}π,${(b.ty / Math.PI).toFixed(2)}π)]: γ_acc ${b.gammaDeg >= 0 ? "+" : ""}${b.gammaDeg.toFixed(2)}° (zeros gliding on GPU…)`
+              : `\n  ↻ Z_${b.r} monodromy [live ${b.step}/${b.total} · θx=${(b.tx / Math.PI).toFixed(2)}π]: parallel-transporting sheets on GPU…`;
+          }
+          if (b.done) {
+            if (b.kind === "berry") {
+              const dS = b.dMeas != null ? `${b.dMeas >= 0 ? "+" : ""}${b.dMeas.toFixed(3)}` : "—";
+              const cS = b.cPic != null ? `${b.cPic >= 0 ? "+" : ""}${b.cPic.toFixed(3)}` : "—";
+              return `\n  ∮ Berry [Pic⁰ [0,π]²]: γ = ${b.gammaDeg >= 0 ? "+" : ""}${b.gammaDeg.toFixed(2)}° · d_Berry = ${dS} (exact ${b.d >= 0 ? "+" : ""}${b.d}) · C_Pic = ${cS} (r/d=${(b.r / b.d).toFixed(3)}) · |⟨Ψ₀|Ψ_end⟩|=${b.closeOv.toFixed(4)}`;
+            }
+            const phS = (b.sheetRelDeg || []).map((v) => `${v.toFixed(1)}°`).join(", ");
+            const exS = (b.expectedDeg || []).map((v) => `${v.toFixed(0)}°`).join(", ");
+            return b.degenerate
+              ? `\n  ↻ Wilczek–Zee [θx: 0→2π · dim H=${Math.abs(b.d)}]: sheet Δφ [${phS}] · rawOv ${b.rawOv.toFixed(3)} · W_x† ov ${b.clockOv.toFixed(4)} (U(${Math.abs(b.d)}) holonomy)`
+              : `\n  ↻ Z_${b.r} monodromy [θx: 0→2π]: sheet Δφ [${phS}] (exact [${exS}], err ${b.maxPhaseErrDeg.toFixed(2)}°) · rawOv ${b.rawOv.toFixed(3)} → W_x† clockOv ${b.clockOv.toFixed(4)}`;
+          }
+          return "";
+        };
+        const p1s = Math.min(2, NS - 1), p2s = Math.min(3, NS - 1), p3s = Math.min(4, NS - 1);
+        const bunAll = [...new Set([p1s, p2s, p3s])];
+        const shR = shMode === 3 ? Math.max(1, Math.min(bunAll.length, Number.isFinite(+q.bcShR) ? (+q.bcShR | 0) : (shP === 5 ? 3 : 2))) : 1;
+        const tN = 0.25 * G;
+        if (shMode === 4) {
+          const spots = i === 1 ? _topoKernelSpots(re, im, G, { relThresh: 0.25 }) : null;
+          _becMv.by[i] = { slot: i, re: Float32Array.from(re), im: Float32Array.from(im), norm: Math.sqrt(nn), spots, B };
+          if (i !== viewSlot && _becTor.s) return _becTor.s;
+          const b1 = _becMv.by[p1s], b2 = _becMv.by[p2s], b3 = _becMv.by[p3s], vb = _becMv.by[1];
+          const ch = _metaStat.coh || _cohR;
+          const dOut = Math.max(-4, Math.min(4, shC ? (shD - shD2) : (shD + shD2)));
+          const c2 = (b1?.re && b2?.re && b3?.re)
+            ? _topoAnalyzeChi2(b1.re, b1.im, b2.re, b2.im, b3.re, b3.im, G, shD, shD2, { conj: !!shC, tx1: shTx, ty1: shTy, tx2: 0, ty2: 0 })
+            : null;
+          if (c2) {
+            const vbSlot = viewSlot === p1s ? c2.b1 : viewSlot === p2s ? c2.b2 : c2.out;
+            if (vbSlot) _becTor.full = { slot: viewSlot, vp: vbSlot.nPlus, vm: vbSlot.nMinus, pos: [] };
+          }
+          const fmtC = (bn) => {
+            if (!bn) return "sampling…";
+            const rn = bn.norm / tN;
+            if (rn < 0.015) return `VANISHED (‖ψ‖/‖ψ₀‖ = ${rn.toFixed(4)} → 0)`;
+            const aj = bn.abelJacobi ? ` · AJ [${bn.abelJacobi.x.toFixed(1)},${bn.abelJacobi.y.toFixed(1)}] (Δ${bn.abelJacobi.err.toFixed(2)})` : "";
+            return `deg ${bn.deg >= 0 ? "+" : ""}${bn.deg} (+${bn.nPlus} −${bn.nMinus}) · n_LL ${bn.nLL.toFixed(3)} · ∂̄-res ${bn.h0Err.toFixed(3)}${aj}`;
+          };
+          const spV = vb?.spots || [];
+          const fmtSpV = (sp) => sp.slice(0, 6).map((s) => `[${Math.round(s.x ?? (s.fx * G))},${Math.round(s.y ?? (s.fy * G))}]`).join(" ");
+          const vStr = vb ? ((vb.norm / tN) < 0.005 ? "∅ (0 — empty divisor / flat section)" : `${spV.length} skyscraper spike${spV.length === 1 ? "" : "s"} ${fmtSpV(spV)}`) : "sampling…";
+          const outTag = !shC ? "ψ₁·ψ₂ [holo LLL]" : (ch.proj ? "Π_LLL(ψ₁·ψ̄₂) [cooled]" : "ψ₁·ψ̄₂ [raw excited]");
+          const addStr = (c2 && c2.ajAddErr != null) ? ` · AJ add Δ=${c2.ajAddErr.toFixed(2)}` : "";
+          _becTor.s = `χ⁽²⁾ graded-ring tensor product (100% GPU · O(${shD >= 0 ? "+" : ""}${shD}) ⊗ O(${shC ? "−" : "+"}${shD2}) → O(${dOut >= 0 ? "+" : ""}${dOut})${twTag} · ${outTag}):\n` +
+            `  ${viewSlot === p1s ? "▶" : " "} P1 [ψ₁ ∈ O(${shD >= 0 ? "+" : ""}${shD}${hasTw ? ";θ" : ""})]: ${fmtC(c2?.b1)}\n` +
+            `  ${viewSlot === p2s ? "▶" : " "} P2 [ψ₂ ∈ O(${shD2 >= 0 ? "+" : ""}${shD2})]:    ${fmtC(c2?.b2)}\n` +
+            `  ${viewSlot === p3s ? "▶" : " "} P3 [${outTag}]: ${fmtC(c2?.out)}${addStr}\n` +
+            `  ${viewSlot === 1 ? "▶" : " "} V  [coker O_D]: ${vStr}${fmtBerry(_cohR.berry || ch.berry)}`;
+          return _becTor.s;
+        }
+        if (shMode === 3) {
+          const spots = i === 1 ? _topoKernelSpots(re, im, G, { relThresh: 0.25 }) : null;
+          _becMv.by[i] = { slot: i, re: Float32Array.from(re), im: Float32Array.from(im), norm: Math.sqrt(nn), spots, B };
+          if (i !== viewSlot && _becTor.s) return _becTor.s;
+          const activeIds = bunAll.slice(0, shR);
+          const haveAll = activeIds.every((sl) => _becMv.by[sl]?.re);
+          const rb = haveAll ? _topoAnalyzeRankBundle(activeIds.map((sl) => ({ re: _becMv.by[sl].re, im: _becMv.by[sl].im })), G, shR, shD, shTx, shTy) : null;
+          if (rb) _becTor.full = { slot: viewSlot, vp: rb.nPlus, vm: rb.nMinus, pos: [] };
+          const ch = _metaStat.coh || _cohR;
+          const vb = _becMv.by[1];
+          const spV = vb?.spots || [];
+          const fmtSpV = (sp) => sp.slice(0, 6).map((s) => `[${Math.round(s.x ?? (s.fx * G))},${Math.round(s.y ?? (s.fy * G))}]`).join(" ");
+          const vStr = vb ? ((vb.norm / tN) < 0.005 ? "∅ (0 — empty divisor / flat section)" : `${spV.length} skyscraper spike${spV.length === 1 ? "" : "s"} ${fmtSpV(spV)}`) : "sampling…";
+          const wStr = (ch.word && ch.word.length) ? ch.word.join(" · ") : `E(${shR},${shD >= 0 ? "+" : ""}${shD})`;
+          const st3Str = ch.st3Err != null ? ` · (ST)³ |⟨Ψ₀|Ψ₆⟩| = ${(1 - ch.st3Err).toFixed(4)}` : "";
+          const sect = shD < 0 ? "H¹ [anti-holomorphic]" : shD === 0 ? "H⁰ [flat]" : "H⁰ [holomorphic]";
+          let measLine = "sampling multi-slot fiber…";
+          let sheetLine = activeIds.map((sl, a) => `${viewSlot === sl ? "▶" : " "}${SLOTS[sl]}`).join("  ");
+          if (rb) {
+            const rn = rb.norm / tN;
+            const shareStr = rb.slotShares.map((p, a) => `${SLOTS[activeIds[a]]}:${(100 * p).toFixed(0)}%`).join(" ");
+            const zStr = rb.zeros.slice(0, 6).map((z) => `${z.l > 0 ? "+" : "−"}[${z.x},${z.y}]@${SLOTS[activeIds[z.sheet]]}`).join(" ");
+            measLine = rn < 0.015
+              ? `VANISHED (‖Ψ‖/‖Ψ₀‖ = ${rn.toFixed(4)} → 0)`
+              : `r_eff ${rb.effRank.toFixed(2)} (${rb.activeSlots} live · ${shareStr}) · deg ${rb.deg >= 0 ? "+" : ""}${rb.deg} (+${rb.nPlus} −${rb.nMinus}) · μ=${rb.slope >= 0 ? "+" : ""}${rb.slope.toFixed(3)} · ‖Ψ‖/‖Ψ₀‖ ${rn.toFixed(3)} · ∂̄-res ${rb.h0Err.toFixed(3)} · ∂-res ${rb.h1Err.toFixed(3)}`;
+            sheetLine = bunAll.map((sl, a) => `${viewSlot === sl ? "▶" : " "}${SLOTS[sl]}${a < shR ? `[${(100 * (rb.slotShares[a] || 0)).toFixed(0)}%]` : "[off]"}`).join("  ") + (zStr ? ` · zeros: ${zStr}` : " · zeros: none");
+          }
+          const orbLine = ch.orbit ? `\n  (ST)³ orbit: ${ch.orbit}` : "";
+          _becTor.s = `vector bundle E(${shR}, ${shD >= 0 ? "+" : ""}${shD}) (100% GPU U(${shR}) 't Hooft Dolbeault · ${sect}${twTag} · word: ${wStr}${st3Str}):\n` +
+            `  bundle [meas]: ${measLine}\n` +
+            `  sheets:        ${sheetLine}\n` +
+            `  ${viewSlot === 1 ? "▶" : " "} V [coker O_D]: ${vStr}${orbLine}${fmtBerry(_cohR.berry || ch.berry)}`;
+          return _becTor.s;
+        }
+        const bunD = (shMode === 1 && i === 3) ? (_cohR.chD | 0) : (i === 1 ? 0 : (shMode === 0 && i === 2 ? 0 : shD));
+        const useTw = (shMode === 0 && i === 3) || (shMode === 2 && (i === 2 || i === 3));
+        const bun = _topoAnalyzeMagBundle(re, im, G, bunD, useTw ? shTx : 0, useTw ? shTy : 0);
+        const weil = (shMode === 1 && (i === 3 || i === 2)) ? _topoMeasureWeil(re, im, G) : null;
+        const spots = i === 1 ? _topoKernelSpots(re, im, G, { relThresh: 0.25 }) : null;
+        if (i === viewSlot) _becTor.full = { slot: i, vp: bun.nPlus, vm: bun.nMinus, pos: [] };
+        _becMv.by[i] = { slot: i, bun, weil, spots, B };
+        if (i !== viewSlot && _becTor.s) return _becTor.s;
+        const relNorm = (b) => b ? (b.bun.norm / tN) : 0;
+        const p2b = _becMv.by[3], p1b = _becMv.by[2], vb = _becMv.by[1];
+        const ch = _metaStat.coh || _cohR;
+        const fmtB = (b, tag) => {
+          if (!b) return "sampling…";
+          const rn = relNorm(b), bn = b.bun;
+          if (rn < 0.015) return `VANISHED (‖ψ‖/‖ψ₀‖ = ${rn.toFixed(4)} → 0, ${bn.d === 0 && hasTw ? "H⁰(P_θ) = 0 flat twist" : "Kodaira vanishing"})`;
+          const zStr = bn.zeros.slice(0, 6).map((z) => `${z.l > 0 ? "+" : "−"}[${z.x},${z.y}]`).join(" ");
+          const ajStr = bn.abelJacobi ? ` · AJ Σz=[${bn.abelJacobi.x.toFixed(1)},${bn.abelJacobi.y.toFixed(1)}] (Δ${bn.abelJacobi.err.toFixed(2)} vs [${bn.abelJacobi.targetX.toFixed(1)},${bn.abelJacobi.targetY.toFixed(1)}])` : "";
+          const nllStr = bn.d !== 0 ? ` · n_LL ${bn.nLL.toFixed(3)}` : "";
+          return `‖ψ‖/‖ψ₀‖ ${rn.toFixed(3)} · zeros +${bn.nPlus} −${bn.nMinus} (deg ${bn.deg >= 0 ? "+" : ""}${bn.deg})${nllStr} · ∂̄-res ${bn.h0Err.toFixed(3)} · ∂-res ${bn.h1Err.toFixed(3)}${ajStr}${zStr ? ` · ${zStr}` : ""}`;
+        };
+        const fmtW = (b) => {
+          if (!b) return "sampling…";
+          const w = b.weil;
+          const base = `‖ψ‖/‖ψ₀‖ ${relNorm(b).toFixed(3)} · peak ${Math.sqrt(b.bun.peak).toFixed(2)}`;
+          if (!w) return base;
+          return `${base} · meas: ${w.kind} · loc_x/k ${w.locX.toFixed(3)}/${w.locK.toFixed(3)} · Weil q ${w.chirpQ >= 0 ? "+" : ""}${w.chirpQ.toFixed(2)} (coh ${w.chirpCoh.toFixed(2)})`;
+        };
+        const spV = vb?.spots || [];
+        const fmtSpV = (sp) => sp.slice(0, 6).map((s) => `[${Math.round(s.x ?? (s.fx * G))},${Math.round(s.y ?? (s.fy * G))}]`).join(" ");
+        const vStr = vb ? (relNorm(vb) < 0.005 ? "∅ (0 — empty divisor / flat section)" : `${spV.length} skyscraper spike${spV.length === 1 ? "" : "s"} ${fmtSpV(spV)}`) : "sampling…";
+        let sLine = "";
+        if (shMode === 0) {
+          const sect = shD < 0 ? "H¹(E, O_E(d)) [Serre dual]" : shD === 0 ? (hasTw ? "H⁰(E, P_θ) = 0 [twisted flat]" : "H⁰(E, O_E) = ℂ [flat]") : "H⁰(E, O_E(d)) [holomorphic]";
+          sLine = `coherent sheaf engine (100% GPU Landau-gauge Dolbeault · E = ℂ/(ℤ+iℤ) · d = ${shD >= 0 ? "+" : ""}${shD}${twTag} · ${sect} · click V / P1 / P2):\n` +
+            `  ${viewSlot === 3 ? "▶" : " "} P2 [bundle section s]:   ${fmtB(p2b)}\n` +
+            `  ${viewSlot === 2 ? "▶" : " "} P1 [Mukai dual Φ_P(s)]:  ${p1b ? `‖S(s)‖/‖ψ₀‖ ${relNorm(p1b).toFixed(3)} · centered unitary 2D DFT (tracked v → (${shD},−1))` : "sampling…"}\n` +
+            `  ${viewSlot === 1 ? "▶" : " "} V  [cokernel O_D]:       ${vStr}${fmtBerry(_cohR.berry || ch.berry)}`;
+        } else if (shMode === 1) {
+          const wStr = (ch.word && ch.word.length) ? ch.word.join(" · ") : "O_p";
+          const st3Str = ch.st3Err != null ? ` · |(ST)³ − i·P_inv| = ${ch.st3Err.toExponential(2)} (EXACT GPU)` : "";
+          const vTag = (ch.r | 0) === 0 ? "skyscraper support" : (ch.chD | 0) === 0 ? "flat bundle (0)" : "cokernel O_D";
+          sLine = `SL(2,ℤ) discrete Weil / Fourier–Mukai lab (100% GPU exact S & periodic chirp T · word: ${wStr}${st3Str}):\n` +
+            `  ${viewSlot === 3 ? "▶" : " "} P2 [tracked v=(${ch.r},${ch.chD})]: ${fmtW(p2b)}${p2b ? ` · last: ${ch.lastOp}` : ""}\n` +
+            `  ${viewSlot === 2 ? "▶" : " "} P1 [S-dual v=(${ch.chD},${(-(ch.r | 0)) || 0})]: ${fmtW(p1b)}\n` +
+            `  ${viewSlot === 1 ? "▶" : " "} V  [${vTag}]: ${vStr}`;
+        } else {
+          const h0Alive = p1b ? (relNorm(p1b) >= 0.05 ? 1 : 0) : null;
+          const h1Alive = p2b ? (relNorm(p2b) >= 0.05 ? 1 : 0) : null;
+          const rrPred = shD > 0 ? `h⁰=${shD}, h¹=0, χ=+${shD}` : shD < 0 ? `h⁰=0, h¹=${-shD}, χ=${shD}` : (hasTw ? "h⁰=0, h¹=0, χ=0" : "h⁰=1, h¹=1, χ=0");
+          const rrLive = (h0Alive != null && h1Alive != null) ? `H⁰ ${h0Alive ? "ALIVE" : "0"} · H¹ ${h1Alive ? "ALIVE" : "0"}` : "cooling…";
+          sLine = `mapping cone & Hodge cohomology (E = T² · d = ${shD >= 0 ? "+" : ""}${shD}${twTag} · Riemann–Roch: ${rrPred} · live: ${rrLive} · click V / P1 / P2):\n` +
+            `  ${viewSlot === 2 ? "▶" : " "} P1 [H⁰(E, O(${shD >= 0 ? "+" : ""}${shD}))]: ${fmtB(p1b)}\n` +
+            `  ${viewSlot === 3 ? "▶" : " "} P2 [H¹(E, O(${shD >= 0 ? "+" : ""}${shD}))]: ${fmtB(p2b)}\n` +
+            `  ${viewSlot === 1 ? "▶" : " "} V  [coker O_D]:      ${vStr}${fmtBerry(_cohR.berry || ch.berry)}`;
+        }
+        _becTor.s = sLine;
+        return _becTor.s;
+      }
+      if (n === 62 || n === 63 || n === 64 || n === 65 || n === 66 || n === 67) {
+        const _tc = _topoAnalyzeClouds(re, im, G), big = _tc.clouds, vp = _tc.vortices.plus, vm = _tc.vortices.minus;
+        const _rMean = big.length ? (big.reduce((a, c) => a + c.R, 0) / big.length) : 0;
+        if (i === viewSlot) { _becTor.clouds = big; _becTor.full = { slot: i, vp, vm, pos: [] }; }
+        const _mkStr = String(st.pot?.mko || _mkOfBeatR(st, (st.step | 0) + 1) || "");
+        const _mkP = _mkParse(_mkStr), _alV = Number.isFinite(_mkP.alpha) ? _mkP.alpha : (MEDIUM_K.alpha ?? 0.03);
+        const _slotTag = (n === 65 || n === 66 || n === 67) ? `[${SLOTS[i]} α ${_alV.toFixed(2)}] ` : "";
+        out += `${_slotTag}clouds ${big.length} (above 10 % of the peak): ${big.slice(0, 8).map((k) => `${k.m.toFixed(0)} atoms ℓ ${k.w >= 0 ? "+" : ""}${k.w}`).join(", ")}${big.length > 8 ? ", …" : ""} · total ${nn.toFixed(0)} atoms · `;
+        out += `vortices +${vp} −${vm} (net ${vp - vm >= 0 ? "+" : ""}${vp - vm})`;
+        if (n === 64 || n === 65) out += `${Array.isArray(st.pot?.cavc) && +st.pot.cavc[1] > 0 ? ` · cavity κ ${(+st.pot.cavc[1]).toFixed(2)} (GPU dual-res Rayleigh)` : n === 64 ? ` · divisions ${_metaStat.rep | 0}` : (i === 1 && (q.bcMv | 0) === 2 ? " · ⇀ F^½ dream from P2" : i === 2 && (q.bcMv | 0) === 2 ? " · ⇀ classical dream from P2" : "")}${Array.isArray(st.pot?.terr) && +st.pot.terr[1] > 0 ? ` · V_ifs ${(+st.pot.terr[1]).toFixed(3)}` : ""}${Array.isArray(st.pot?.sg) && +st.pot.sg[3] > 0 ? ` · n_cap ${(+st.pot.sg[3]).toFixed(0)}` : ""}`;
+        if (n === 66) out += `${Array.isArray(st.pot?.vn) ? ` · quine κ ${(+st.pot.vn[1]).toFixed(2)} (GPU Rayleigh) · V_opt ${(+st.pot.vn[4]).toFixed(3)} (live from ${SLOTS[st.pot.vn[0] | 0]})` : i === 2 ? " · held photorefractive crystal (linkrate 0)" : " · relaxing parent ring"}${Array.isArray(st.pot?.sg) && +st.pot.sg[3] > 0 ? ` · n_cap ${(+st.pot.sg[3]).toFixed(0)}` : ""}`;
+        if (n === 67) out += `${Array.isArray(st.pot?.alg) ? ((st.pot.alg[0] | 0) === -2 ? ` · optical IF mux κ ${(+st.pot.alg[2]).toFixed(2)} (100% GPU · 0 CPU if)` : ` · λ-eval κ ${(+st.pot.alg[2]).toFixed(2)} (100% GPU FFT · 0 CPU readback)`) : i === 2 ? ((q.bcAg | 0) === 11 ? " · GPU-quoted sheaf divisor φ₊ (from P3)" : " · held φ₊ shift crystal (linkrate 0)") : i === 1 ? ((q.bcAg | 0) === 8 ? " · live GPU-quoted Q₊(P2) optical gate" : (q.bcAg | 0) === 11 ? " · live skyscraper cokernel O_D (from P3)" : " · held φ₋ mirror crystal (linkrate 0)") : i === 4 && (q.bcAg | 0) === 11 ? " · live Act 68 Dolbeault sheaf O(d;θ)" : " · relaxing input divisor"}${Array.isArray(st.pot?.sg) && +st.pot.sg[3] > 0 ? ` · n_cap ${(+st.pot.sg[3]).toFixed(0)}` : ""}`;
+        // Live Fourier–Mukai duality viability line (fast O(G²) diagnostic; cached per-slot in Act 65)
+        let _dLine = "", _viaRec = null;
+        try {
+          const _ulV = (n === 65 && Number.isFinite(+st._dop?.gamma) && +st._dop.gamma < 0) ? -(+st._dop.gamma) : Math.max(0, +q.bcU || 0);
+          const _nlV = Array.isArray(st.pot?.nlc) ? +st.pot.nlc[0] : Math.max(0, +q.bcNl || 0), _sgV = Array.isArray(st.pot?.nlc) ? +st.pot.nlc[1] : Math.max(1, +q.bcNs || 12);
+          const _nowV = typeof performance !== "undefined" ? performance.now() : Date.now();
+          const _vc = (n === 65 || n === 66 || n === 67) ? (_becMv.via[i] || (_becMv.via[i] = {})) : _becTor;
+          const _vkHard = `${i}|${_mkStr}|${_ulV.toFixed(4)}|${_nlV.toFixed(4)}|${_sgV}|${_metaStat.rep | 0}`;
+          const _vkSoft = `${_vkHard}|${Math.min(big.length, 8)}|${Math.floor(B / 240)}`;
+          if ((n !== 66 && n !== 67) || i === 3 || (n === 67 && (q.bcAg | 0) === 8 && i === 4)) {
+            if (!_vc._via || _vc._vkh !== _vkHard || (_vc._vk !== _vkSoft && _nowV - (_vc._vt || 0) >= 2000)) {
+              const _Sv = (st.step | 0) + 1, _opV = _opOfBeatR(i, st, _Sv), _dtV = _dtOfBeatR(i, st, _Sv) || DT_BEAT;
+              const _epsV = _topoModeDisp(_opV.lam, G, _dtV), _KV = _topoScreenK(_opV.lam.re, G, _sgV), _dimV = _topoSpecDim(_opV.lam.re, G);
+              _vc._via = { dim: _dimV, v: _topoViability(re, im, G, _epsV, _KV, { Ul: _ulV, Unl: _nlV, r: 0.7071, sigma: _sgV, bisectSteps: big.length <= 4 ? 4 : 0, fast: true, clouds: big }) };
+              _vc._vkh = _vkHard; _vc._vk = _vkSoft; _vc._vt = _nowV;
+            }
+            _viaRec = _vc._via;
+            const { dim: _dm, v: _vv } = _viaRec;
+            const _rl = n === 64 && _metaStat.repLast ? ` · last div b${_metaStat.repLast.beat}: r ${_metaStat.repLast.ev?.r ?? "—"}, θ ${_metaStat.repLast.ev?.angle ?? "—"}, k-fringe ${_metaStat.repLast.kFringe}×` : "";
+            _dLine = `\nduality (d_s ${_dm.dsLow.toFixed(1)}–${_dm.dsPeak.toFixed(1)}, β_eff ${_vv.betaEff.toFixed(2)}): E_p ${_vv.parentE.tot.toFixed(4)} → E(0.71) ${_vv.childE.tot.toFixed(4)} · r_min ${_vv.rMin != null ? _vv.rMin.toFixed(3) : "—"} · ${_vv.uvSafe ? (_vv.bound ? "VIABLE" : "unbound@0.71") : "UV risk"}${_rl}`;
+          }
+        } catch (e) {}
+        if (n === 67) {
+          const agP = Math.max(0, Math.min(11, q.bcAg | 0)), agB = (+q.bcAgB | 0) < 0 ? -1 : 1, agK = (+q.bcAgK | 0) ? "ramp" : "gauss";
+          const agA = Number.isFinite(+q.bcAgA) ? +q.bcAgA : 0, agQ = (+q.bcAgQ | 0) ? 1 : 0;
+          const agSym = Math.max(0, Math.min(2, q.bcAgS !== undefined ? (q.bcAgS | 0) : (_ALG_PRESETS[agP]?.sym | 0)));
+          const fmD = Number.isFinite(+q.bcShD) && (+q.bcShD | 0) !== 0 ? Math.max(-3, Math.min(3, +q.bcShD | 0)) : 3;
+          const div = (i === 3 || (agP === 8 && i === 4)) ? _topoAnalyzeDivisor(re, im, G, (i === 3 && (agP === 4 || agP === 8)) ? { portX: G / 2, portY: G / 2, portR: Math.round(0.18 * G) } : {}) : null;
+          const spots = (i === 1 || i === 2) ? _topoKernelSpots(re, im, G) : null;
+          const fmSh = (agP === 11 && i === 4) ? _topoAnalyzeMagBundle(re, im, G, fmD) : null;
+          let gateVal = null;
+          if (agP === 8 && i === 1) {
+            const uPk = _algR.unitPeak || (((G - 1) * (G - 1)) / (G * G)), rG = Math.max(4, Math.min(24, Math.round(10 * G / 128)));
+            let mG = 0;
+            for (let dy = -rG; dy <= rG; dy++) { const yy = ((dy % G) + G) % G; for (let dx = -rG; dx <= rG; dx++) { const xx = ((dx % G) + G) % G; const v0 = re[yy * G + xx]; if (v0 > mG) mG = v0; } }
+            gateVal = Math.max(0, Math.min(1, mG / Math.max(1e-12, uPk)));
+          }
+          _becMv.by[i] = { slot: i, clouds: big.length, atoms: nn, rMean: _rMean, vp, vm, div, spots, gateVal, fmSh, B };
+          if (i !== viewSlot && _becTor.s) return _becTor.s;
+          const ag = _metaStat.alg, p2b = _becMv.by[3], p1b = _becMv.by[2], vb = _becMv.by[1], p3b = _becMv.by[4];
+          const fmtSp = (sp) => (sp && sp.length) ? sp.map((s) => `(${s.fx >= 0 ? "+" : ""}${s.fx.toFixed(2)},${s.fy >= 0 ? "+" : ""}${s.fy.toFixed(2)})`).join(" ") : "∅ (0)";
+          const liveSp = ((_algR.quineSteps | 0) > 0 || (_algR.ablateCount | 0) > 0 || (_algR.quoteCount | 0) > 0 || agP === 11);
+          const spP = (p1b?.spots && (liveSp || !ag?.spotsP)) ? p1b.spots : (ag?.spotsP || p1b?.spots || []);
+          const spM = (vb?.spots && (liveSp || agP === 8 || !ag?.spotsM)) ? vb.spots : (ag?.spotsM || vb?.spots || []);
+          const grpStr = agSym === 2 ? "Z² ⋊ D₄ (p4g · NON-ABELIAN · order 8)" : agSym === 1 ? "C[T²] ⋊ C₄ (p4 spin-1 · 90°)" : "C[T²] ⋊ Z₂";
+          const commStr = agSym === 2 ? " · ‖[R₉₀′,Mₓ]‖ √2 (NON-ABELIAN)" : (ag?.comm?.active ? ` · ‖[φ₊,φ₋]‖ ${ag.comm.norm.toFixed(3)} (${ag.comm.nonAbelian ? "NON-ABELIAN" : "abelian"})` : "");
+          const kModeNow = ag?.kernel || agK;
+          const psfDisp = Math.min(_topoAlgSigma(G), 0.15 * (Number.isFinite(+q.bcNs) && +q.bcNs > 0 ? +q.bcNs : 12 * (G / 128)));
+          const flatStr = ag?.flat ? (kModeNow === "ramp" ? ` [flat ${ag.flat.hiKRatio.toFixed(2)} · relay PSF σ ${psfDisp.toFixed(1)}]` : ` [hi-k ${ag.flat.hiKRatio.toFixed(2)}]`) : "";
+          const kStr = kModeNow === "ramp" ? `e^{−2πik·a/G}${flatStr}` : `Gauss${flatStr}`;
+          const qStr = ` · quine ${agQ ? `ON (f⊛f ×${_algR.quineSteps | 0})` : "off"}${(_algR.quoteCount | 0) > 0 ? ` · quoted ×${_algR.quoteCount} (@b${_algR.lastQuoteBeat | 0} → P1:${spP.length}+ ${agP === 11 ? `from V:${spM.length} O_D` : `V:${spM.length}−`})` : ""}${(_algR.ablateCount | 0) > 0 ? ` · ablated ×${_algR.ablateCount}` : ""}`;
+          const mStr = (Math.abs(agA) > 1e-6 || (_algR.metaPulses | 0) > 0) ? ` · Mp(2,ℝ) F^${agA.toFixed(2)} (${Math.round(agA * 90)}°)${(_algR.metaPulses | 0) > 0 ? ` · pulses ×${_algR.metaPulses}` : ""}` : "";
+          const divStr = p2b?.div ? `${p2b.div.terms.length} rings · deg D = ${p2b.div.deg >= 0 ? "+" : ""}${p2b.div.deg} (+${p2b.div.plus} −${p2b.div.minus}) · ${p2b.atoms.toFixed(0)} atoms${p2b.div.formula ? ` · D = ${p2b.div.formula}` : ""}${(agP === 4 || agP === 8) && p2b.div.port ? ` · port C: ℓ=${p2b.div.port.winding >= 0 ? "+" : ""}${p2b.div.port.winding} (A=+1, B=${agB > 0 ? "+1" : "−1"} → ${p2b.div.port.winding === 0 ? "ANNIHILATED" : `FUSED ${p2b.div.port.winding > 0 ? "+1" : "−1"}`})` : ""}` : "sampling…";
+          const vLine = agP === 8
+            ? `  ${viewSlot === 1 ? "▶" : " "} V  [Q₊(P2) optical gate]:  ${vb?.gateVal != null ? `g = ${vb.gateVal.toFixed(2)} → ${vb.gateVal >= 0.5 ? "THEN: Z₃ (+3 −0)" : "ELSE: DIPOLE_y (+1 −1)"} · ${spM.length} spot${spM.length === 1 ? "" : "s"} ${fmtSp(spM)}` : "quoting P2…"}`
+            : agP === 11
+              ? `  ${viewSlot === 1 ? "▶" : " "} V  [O_D skyscraper coker]:  ${spM.length} peak${spM.length === 1 ? "" : "s"} ${fmtSp(spM)} (live from P3)`
+              : `  ${viewSlot === 1 ? "▶" : " "} V  [φ₋ mirror M_x flips]:  ${spM.length} spot${spM.length === 1 ? "" : "s"} ${fmtSp(spM)}`;
+          const p3Line = agP === 8
+            ? `\n  ${viewSlot === 4 ? "▶" : " "} P3 [IF branched target]:   ${p3b?.div ? `${p3b.div.terms.length} rings · deg D = ${p3b.div.deg >= 0 ? "+" : ""}${p3b.div.deg} (+${p3b.div.plus} −${p3b.div.minus}) · ${p3b.atoms.toFixed(0)} atoms${p3b.div.formula ? ` · D = ${p3b.div.formula}` : ""}` : "sampling…"}`
+            : agP === 11
+              ? `\n  ${viewSlot === 4 ? "▶" : " "} P3 [Act 68 O(${fmD > 0 ? "+" : ""}${fmD};θ)]:     ${p3b?.fmSh ? `zeros +${p3b.fmSh.nPlus} −${p3b.fmSh.nMinus} (deg ${p3b.fmSh.deg >= 0 ? "+" : ""}${p3b.fmSh.deg}) · n_LL ${p3b.fmSh.nLL.toFixed(4)} → ❝ sky → P1 → P2` : "cooling Dolbeault sheaf…"}`
+              : "";
+          const aLine = `compact-closed linear λ-calculus (100% GPU FFT · ${grpStr} · kernel: ${kStr} · op: ${ag?.op || (_ALG_PRESETS[agP]?.name || "init")}${commStr}${qStr}${mStr} · click ${agP === 8 || agP === 11 ? "V / P1 / P2 / P3" : "V / P1 / P2"}):\n` +
+            `  ${viewSlot === 2 ? "▶" : " "} P1 [φ₊ holomorphic shifts]: ${spP.length} spot${spP.length === 1 ? "" : "s"} ${fmtSp(spP)}\n` +
+            `${vLine}\n` +
+            `  ${viewSlot === 3 ? "▶" : " "} P2 [divisor D(ψ)]:        ${divStr}${p3Line}`;
+          _becTor.s = out + _dLine + "\n" + aLine;
+          return _becTor.s;
+        }
+        if (n === 66) {
+          _becMv.by[i] = { slot: i, clouds: big.length, atoms: nn, rMean: _rMean, vp, vm, B };
+          if (i !== viewSlot && _becTor.s) return _becTor.s;
+          const vn = _metaStat.vn, p2b = _becMv.by[3];
+          const pkTxt = vn && vn.peaks?.length ? vn.peaks.map((pk) => `(${pk.qx},${pk.qy})${pk.mirror ? "±mirror" : "+clone"}`).join(" ") : "none";
+          const tgTxt = vn && vn.tags?.length ? `[${vn.tags.map((t) => (t >= 0 ? "+" : "") + t).join(", ")}]` : "—";
+          const abTxt = vn && vn.ablateCount > 0 ? ` · parent ablated ×${vn.ablateCount} (kept daughter @ ${vn.lastKept ? vn.lastKept.join(",") : "?"})` : "";
+          const qLine = `von neumann wave quine (ZERO global maps · P1 crystal ⇄ P2 soma · click P1 / P2):\n` +
+            `  ${viewSlot === 2 ? "▶" : " "} P1 [genome plate]: ${vn ? `${vn.plates} plates · Bragg ${pkTxt} · OAM tag ${vn.tag >= 0 ? "+" : ""}${vn.tag} (all ${tgTxt})${abTxt}` : "imprinting localized Gabor micro-plate…"}\n` +
+            `  ${viewSlot === 3 ? "▶" : " "} P2 [soma rings]: ${p2b ? `${p2b.clouds} rings (R ${p2b.rMean.toFixed(1)}) · vortices +${p2b.vp} −${p2b.vm} · ${p2b.atoms.toFixed(0)} atoms` : "sampling…"}`;
+          _becTor.s = out + _dLine + "\n" + qLine;
+          return _becTor.s;
+        }
+        if (n === 65) {
+          _becMv.by[i] = { slot: i, alpha: _alV, clouds: big.length, atoms: nn, rMean: _rMean, vp, vm, dsLow: _viaRec?.dim?.dsLow ?? 2, dsPeak: _viaRec?.dim?.dsPeak ?? 2, betaEff: _viaRec?.v?.betaEff ?? 2, viable: !!(_viaRec?.v?.uvSafe && _viaRec?.v?.bound), B };
+          if (i !== viewSlot && _becTor.s) return _becTor.s;
+          const mvMode = q.bcMv | 0 || 1;
+          const hdr = mvMode === 2 ? "multiverse dream + ◐eye (P2 fractal crystal ⇀ V F^½ dream & P1 classical · click V / P1 / P2):" : "multiverse branches (◇ d_s · matched c_K · synchronized clock · click V / P1 / P2):";
+          const rows = [3, 2, 1].filter((s) => s < NS).map((s) => {
+            const b = _becMv.by[s], mark = s === viewSlot ? "▶" : " ";
+            if (!b) return `  ${mark} ${SLOTS[s]} · sampling…`;
+            const tag = mvMode === 2 ? (s === 3 ? "crystal" : s === 1 ? "⇀ F^½ dream" : "⇀ classical") : (s === 3 ? "fractal" : s === 2 ? "classical" : "deep fractal");
+            return `  ${mark} ${SLOTS[s]} [${tag}, d_s ${b.dsLow.toFixed(1)}–${b.dsPeak.toFixed(1)}, α ${b.alpha.toFixed(2)}] · ${b.clouds} clouds (R ${b.rMean.toFixed(1)}) · +${b.vp} −${b.vm} · β_eff ${b.betaEff.toFixed(2)} · ${b.viable ? "VIABLE" : "unbound"}`;
+          });
+          _becTor.s = out + _dLine + "\n" + hdr + "\n" + rows.join("\n");
+          return _becTor.s;
+        }
+        if (n === 63 || n === 64) { _becTor.s = out + _dLine; return _becTor.s; }
+        out += " · ";
+        const cx = sx / (nn || 1), cy = sy / (nn || 1); { const gdB = +world.getNodeState("register")?.bath?.gd || 0; const rotB = world.getNodeState("slot_" + _BEC.slot)?.pot?.rot; out += gdB > 0 ? (Array.isArray(rotB) && +rotB[1] ? `a CO-ROTATING reservoir (Ω ${(+rotB[1]).toFixed(4)} rad/beat, damping γd ${gdB}, T 0 — the medium's own H − Ω·L_z) · ` : `relaxing in the medium's own imaginary time (damping γd ${gdB}, T 0, the norm kept) · `) : `closed — the medium alone · `; } let r2 = 0, pk = 0, cen = 0, cc = 0; for (let c = 0; c < N; c++) { const X = (c % G) - cx, Y = ((c / G) | 0) - cy, R2 = X * X + Y * Y; r2 += dr[c] * R2; pk = Math.max(pk, dr[c]); if (R2 < 4) { cen += dr[c]; cc++; } }
+        const fr = _becTor._fr, fi = _becTor._fi; _becTor._fr = null; _becTor._fi = null;
         const gx = [new Float64Array(N), new Float64Array(N)], gy = [new Float64Array(N), new Float64Array(N)]; for (let c = 0; c < N; c++) { gx[0][c] = -kx(c) * fi[c]; gx[1][c] = kx(c) * fr[c]; gy[0][c] = -ky(c) * fi[c]; gy[1][c] = ky(c) * fr[c]; } mixedRadix2d(gx[0], gx[1], G, true); mixedRadix2d(gy[0], gy[1], G, true);
         let lz = 0; for (let c = 0; c < N; c++) { const X = (c % G) - cx, Y = ((c / G) | 0) - cy; lz += X * (re[c] * gy[1][c] - im[c] * gy[0][c]) - Y * (re[c] * gx[1][c] - im[c] * gx[0][c]); }
-        { let dv = null; for (const v of _becTor.full?.pos || []) { const d = Math.hypot(v[0] - cx, v[1] - cy); if (dv == null || d < dv) dv = d; } if (dv != null) out += `the vortex ${dv.toFixed(2)} cells from the cloud's centre (off-centre it propels the droplet) · `; }   /* (from the full-resolution count) */
-        out += `the cloud: rms radius ${Math.sqrt(r2 / nn).toFixed(2)} cells, centre (${(cx - (G - 1) / 2).toFixed(1)}, ${(cy - (G - 1) / 2).toFixed(1)}), peak n ${pk.toFixed(3)}, at its centre ${(cen / Math.max(1, cc) / (pk || 1)).toFixed(3)} of the peak (a ring: ≈ 0) · L_z per atom ${(lz / nn).toFixed(4)} (the winding ℓ ${q.bcL | 0 || 1}: a persistent current holds it)`; }
-      _becTor.s = out; return out; };
+        out += `the cloud: rms radius ${Math.sqrt(r2 / (nn || 1)).toFixed(2)} cells, centre (${(cx - (G - 1) / 2).toFixed(1)}, ${(cy - (G - 1) / 2).toFixed(1)}), peak n ${pk.toFixed(3)}, at its centre ${(cen / Math.max(1, cc) / (pk || 1)).toFixed(3)} of the peak (a ring: ≈ 0) · L_z per atom ${(lz / (nn || 1)).toFixed(4)} (the winding ℓ ${q.bcL | 0 || 1}: a persistent current holds it)` + _dLine; }
+      _becTor.s = out; return out;
+    };
+    const _becTorLine = (n, q) => { const viewI = (((n === 65) && [1, 2, 3].includes(_viewSlot) && _viewSlot < NS) || ((n === 67 || n === 68) && [1, 2, 3, 4].includes(_viewSlot) && _viewSlot < NS) || (n === 66 && [2, 3].includes(_viewSlot) && _viewSlot < NS)) ? _viewSlot : _BEC.slot;
+      let i = viewI;
+      if (n === 65 || n === 66 || n === 67 || n === 68) {
+        const pool = n === 66 ? [3, 2] : ((n === 68 && (q.bcSh | 0) >= 4) || (n === 67 && ((q.bcAg | 0) === 8 || (q.bcAg | 0) === 11)) ? [3, 4, 2, 1] : [3, 2, 1]);
+        const others = pool.filter((s) => s < NS && s !== viewI);
+        if (others.length && (_becMv.idx & 1) === 1) i = others[((_becMv.idx >> 1) % others.length)];
+      }
+      const st = world.getNodeState("slot_" + i); if (!st || !_gpu?.readEyePsi) return null; const B = st.step | 0;
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now(), actChg = n !== _becTor.n || ((n === 65 || n === 66 || n === 67 || n === 68) && viewI !== _becTor.vs);
+      // Async PBO readback (zero WebGL readPixels stall, peer-local display readout only, throttled to ~4 Hz; round-robins branches in Acts 65/66/67/68)
+      if (_gpu.readEyePsiStart) {
+        if (_becTor.rd) {
+          let ready = false;
+          try { ready = _gpu.readEyePsiReady(_becTor.rd.h); } catch (e) { ready = true; }
+          if (ready) {
+            const rd = _becTor.rd; _becTor.rd = null;
+            try { const F = _gpu.readEyePsiFinish(rd.h); const stRd = world.getNodeState("slot_" + rd.slot) || st; _becTor.B = rd.B; _becTor.n = n; _becTor.vs = viewI; _becTorCompute(F, n, q, rd.slot, stRd, rd.B, viewI); } catch (e) {}
+          }
+          return _becTor.s || null;
+        }
+        if ((B !== _becTor.B || actChg || n === 65 || n === 66 || n === 67 || n === 68) && (now - _becTor.t >= ((n === 65 || n === 66 || n === 67 || n === 68) ? 320 : 250) || !_becTor.s || actChg)) {
+          try {
+            const pick = actChg ? viewI : i;
+            _gpu.selectEyeSlot(pick); const h = _gpu.readEyePsiStart(); _gpu.selectEyeSlot(null);
+            _becTor.rd = { h, B: (world.getNodeState("slot_" + pick)?.step | 0), slot: pick }; _becTor.t = now;
+            if (n === 65 || n === 66 || n === 67 || n === 68) _becMv.idx = (_becMv.idx + 1) & 1023;
+          } catch (e) { _gpu.selectEyeSlot(null); }
+        }
+        return _becTor.s || null;
+      }
+      if (!actChg && (B === _becTor.B || (now - _becTor.t < 250 && _becTor.s))) return _becTor.s;
+      _becTor.B = B; _becTor.n = n; _becTor.vs = viewI; _becTor.t = now;
+      if (n === 65 || n === 66 || n === 67 || n === 68) _becMv.idx = (_becMv.idx + 1) & 1023;
+      _gpu.selectEyeSlot(i); const F = _gpu.readEyePsi(); _gpu.selectEyeSlot(null);
+      return _becTorCompute(F, n, q, i, st, B, viewI);
+    };
     const _becD = (q, lt) => 2 * Math.max(0.005, +q.bcGd || 0.05) * Math.pow(10, lt);   // a temperature t = T/ē → the bath's D
     const _becAct = (n, qo = null) => { const i = _BEC.slot, q = qo || _qK(), A = window.ahc, st = world.getNodeState("slot_" + i), hot = _becD(q, +q.bcH), cold = _becD(q, +q.bcC), gd = Math.max(0.005, +q.bcGd || 0.05), sd = Math.max(1, q.bcSd | 0);
-      if (!n) { inj(0, "quant", { bcOn: 0, bcN: 0 }); inj(0, "bath", { D: 0, gd: 0, rp: null, sl: 0 }); inj(0, "setgamma", { slot: i, clear: true }); inj(0, "setisat", { slot: i, clear: true }); if (st?.pot?.stir || st?.pot?.rot || st?.pot?.fp || st?.pot?.fq || st?.pot?.rel || st?.pot?.rm) inj(i, "setpot", { patch: { stir: null, rot: null, fp: null, fq: null, rel: null, rm: null, lk: null } }); if (st?.guide) inj(i, "setguide", { on: false }); return "⚛ the condensate off — the slot's bath, γ and trap released"; }
+      if (!n) { const wasMv = (q.bcN | 0) === 65 || (q.bcN | 0) === 66 || (q.bcN | 0) === 67 || (q.bcN | 0) === 68; inj(0, "quant", { bcOn: 0, bcN: 0, bcMv: 0 }); inj(0, "bath", { D: 0, gd: 0, rp: null, sl: 0 }); if (wasMv) { inj(0, "coupler", { clear: true }); inj(0, "hololive", { on: false }); for (const sl of [1, 2, 3, 4]) if (sl < NS) { inj(sl, "linkrate", { s: 1 }); inj(0, "setgamma", { slot: sl, clear: true }); inj(0, "setisat", { slot: sl, clear: true }); inj(sl, "setpot", { patch: { mko: null, stir: null, rot: null, nlc: null, sg: null, terr: null, cavc: null, vn: null, alg: null, coh: null, fm: null } }); } } else { inj(0, "setgamma", { slot: i, clear: true }); inj(0, "setisat", { slot: i, clear: true }); if (st?.pot?.stir || st?.pot?.rot || st?.pot?.fp || st?.pot?.fq || st?.pot?.rel || st?.pot?.rm || st?.pot?.mko || st?.pot?.vn || st?.pot?.alg || st?.pot?.coh) inj(i, "setpot", { patch: { stir: null, rot: null, fp: null, fq: null, rel: null, rm: null, lk: null, vn: null, alg: null, coh: null, mko: null } }); } if (st?.guide) inj(i, "setguide", { on: false }); return "⚛ the condensate off — the slot's bath, γ and trap released"; }
       if (n === 1 || n === 4) { const nb = !st?.born; if (nb) { A.obj("blob", i); inj(i, "start", {}); } A.stream(0); _viewSlot = i; _cpuImg = null;
         inj(0, "quant", { bcOn: (+q.bcOn | 0) + 1, bcN: n, pdOn: 0, hmOn: 0, pcC: 0 }); inj(0, "setgamma", { slot: i, gamma: -Math.max(0, +q.bcU || 0) }); inj(0, "setisat", { slot: i, isat: _BEC.Is });   /* (Is ≫ the condensate's density: γ·I/(1 + I/Is) ≈ γ·I — a CONTACT interaction, not a saturated shift) */
         _later(() => { inj(i, "itemclr", { kind: "glass" });
@@ -21284,13 +22878,28 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       //   repulsion γ, the trap off, a vortex ℓ imprinted in an annulus; a gentle damping first (T 0), then closed. The readouts: the momentum handed to the fluid, the
       //   density spectrum's peak, the vortices; the native predictions from the slot's own Ω table (_becNat)
       //   ⚛ ㊷–㊹: the act is ONLY its trigger (module note at the register's runAct) — here, this peer's own view and its own readout text; the predictions are a local readout
-      if (n >= 57 && n <= 64) { inj(0, "act", { kind: "bec", n, slot: i }); _bec.p0 = n === 59 ? { wait: (st?.step | 0) + 8 } : null; if (n === 57 || n === 62) { A.stream(0); _viewSlot = i; _cpuImg = null; }
+      if (n >= 57 && n <= 68) { inj(0, "act", { kind: "bec", n, slot: i }); _bec.p0 = n === 59 ? { wait: (st?.step | 0) + 8 } : null; if (n === 57 || n === 62 || n === 65 || n === 66 || n === 67 || n === 68) { A.stream(0); _viewSlot = (n === 68 && (q.bcSh | 0) >= 6 && Math.min(4, NS - 1) < NS) ? Math.min(4, NS - 1) : (n === 68 && ((q.bcSh | 0) === 3 || (q.bcSh | 0) >= 4) && Math.min(2, NS - 1) < NS) ? Math.min(2, NS - 1) : i; _cpuImg = null; if (n === 62 || n === 65 || n === 66 || n === 67 || n === 68) { _metaStat.rep = 0; _metaStat.repLast = null; _metaStat.vn = null; _metaStat.alg = null; _metaStat.coh = null; _becTor._vk = ""; _becTor.s = ""; _becMv.by = {}; _becMv.via = {}; _becMv.idx = 0; } }
         const nat = _becNat(q), f4 = (x) => (x == null ? "—" : (+x).toFixed(4));
         if (n === 57) return `⚛ ㊷ THE TORUS CONDENSATE on ${SLOTS[i]}: no trap — hot for 300 beats, then cooled over ${q.bcQ | 0} beats to T ${_becTs(Math.pow(10, +q.bcC))}. Then ㊷ 58 / 59 or ㊶ 60`;
         if (n === 61) return "⚛ the obstacle and the carrier off — what the fluid keeps";
-        if (n === 62) return `⚛ ㊸ THE RING WELL on ${SLOTS[i]}: no trap — the nonlocal attraction U_nl ${(+q.bcNl).toFixed(3)} (σ ${(+q.bcNs).toFixed(1)}) against the local repulsion γ −${(+q.bcU).toFixed(2)}; a ring seed of charge ℓ ${q.bcL | 0 || 1} on a pinning post, relaxed by the medium's own damping for 12 s, then the post gone and the medium alone`;
-        if (n === 64) return +q.bcDn > 0 ? `⚛ ㊺ REPLICATION BY FEEDBACK: every ${q.bcDp | 0} beats each cloud that holds ≥ ${(+q.bcDn).toFixed(0)} atoms divides by ${GEN_NAMES[Math.max(0, Math.min(GEN_N - 1, +q.lbP | 0))]}${+q.lbQ >= 0 ? " (map " + (q.lbQ | 0) + " mirrored)" : ""} about its OWN centre (the plate on ${(+q.bcDf || 3).toFixed(1)}× its radius); ㊸'s gain grows the children back — then they divide again` : "⚛ ㊺ replication off (n_div 0)";
-        if (n === 63) return `⚛ ㊹ THE HUTCHINSON COPY: ${GEN_NAMES[Math.max(0, Math.min(GEN_N - 1, +q.lbP | 0))]}${+q.lbQ >= 0 ? ", map " + (q.lbQ | 0) + " mirrored" : ""} — the field pulled through each of the genome's maps once (a copy inherits q·sign det), then the medium carries the copies on`;
+        if (n === 62) return `⚛ ㊸ THE RING WELL on ${SLOTS[i]}: no trap — the nonlocal attraction U_nl ${(+q.bcNl).toFixed(3)} (σ ${(+q.bcNs).toFixed(1)}) against the local repulsion γ −${(+q.bcU).toFixed(2)}; a ring seed of charge ℓ ${q.bcL | 0 || 1} on a pinning post, relaxed by the medium's own damping (${q.bcRt | 0} beats), then ${+q.bcGg > 0 ? `fed by stimulated gain g ${(+q.bcGg).toFixed(4)} (n_b ${(+q.bcGb).toFixed(1)}${+q.bcGn > 0 ? ", cap " + (q.bcGn | 0) : ""})` : "the post gone and the medium alone"}`;
+        if (n === 64) { const dm = Math.max(0, Math.min(8, q.bcDm | 0)), dg = Math.max(0, Math.min(GEN_N - 1, Number.isFinite(+q.bcDg) ? (+q.bcDg | 0) : 12)), terrTxt = +q.bcVt > 0 ? ` · IFS terrain V ${(+q.bcVt).toFixed(2)}` : "";
+          if (dm >= 4) { const cavNames = { 4: "Z₂ 2-CLONE", 5: "Z₂ 2-DIPOLE", 6: "Z₂×Z₂ 4-CLONE", 7: "Z₂×Z₂ 4-DIPOLE", 8: "Z₃ 3-RING TRIANGLE" };
+            return +q.bcKc > 0 ? `⚛ ㊺ CONTINUOUS GPU CAVITY-CONDENSATE (${cavNames[dm] || "Z₂×Z₂"}, κ_cav ${(+q.bcKc).toFixed(2)}): One Fractal A = W(A) ∪ C nucleates and holds child rings continuously on GPU (zero discrete divisions${+q.bcGn > 0 ? `, n_cap ${(+q.bcGn).toFixed(0)}` : ""}${terrTxt})` : "⚛ ㊺ continuous cavity off (κ_cav 0)"; }
+          const modeTxt = dm === 0 ? `fixed genome ${GEN_NAMES[dg]}${+q.lbQ >= 0 ? " (map " + (q.lbQ | 0) + " mirrored)" : ""}` : dm === 1 ? "NATIVE WAVE-OPTICS W[ψ] clone (Dirichlet zoom + Fourier hologram, both det > 0)" : dm === 2 ? "NATIVE WAVE-OPTICS W[ψ] dipole (mirror heredity: +1 → +1, −1)" : `NATIVE META-GENOME (${GEN_NAMES[dg]} aligned to cloud axis)`;
+          return +q.bcDn > 0 ? `⚛ ㊺ REPLICATION BY FEEDBACK (${modeTxt}): every ${q.bcDp | 0} beats each cloud ≥ ${(+q.bcDn).toFixed(0)} atoms divides via band-limited wave optics${+q.bcGn > 0 ? ` · ecological n_cap ${(+q.bcGn).toFixed(0)}` : ""}${terrTxt}; stimulated gain regrows the children` : "⚛ ㊺ replication off (n_div 0)"; }
+        if (n === 65) { const mv = Math.max(1, Math.min(2, q.bcMv | 0 || 1));
+          return mv === 2
+            ? "⚛ ㊺′ MULTIVERSE DREAM + ◐EYE: P2 (d_s 3.5 fractal crystal) drives V (d_s 4.2 via one-way F^½ arrow ⇀) & P1 (d_s 2.1 classical Euclidean ⇀) with live ◐holo active — click V / P1 / P2 to compare universes"
+            : "⚛ ㊺′ MULTIVERSE SPECIATION (◇ d_s · matched c_K · synchronized clock): P2 (α 0.03, d_s 3.5 fertile) vs P1 (α 0, d_s 2.1 classical Euclidean) vs V (α 0.06, d_s 4.2 compact fractal) — click V / P1 / P2 to inspect each universe"; }
+        if (n === 66) { const vp = Math.max(0, Math.min(5, q.bcVn | 0)), vt = Math.max(-2, Math.min(2, q.bcVtg | 0));
+          return `⚛ ㊺″ VON NEUMANN WAVE QUINE (${_VN_PRESETS[vp]?.name || "plate"} · tag ${vt >= 0 ? "+" : ""}${vt}): P1 holds a localized Gabor holographic micro-plate (linkrate 0); P2 has ZERO global maps — decodes P1 live via FFT + closure phase, builds rings + optical dipole wells, and blindly copies P1 to every daughter site. Click P1 / P2 or use 🧬 P1:* & ✂ kill parent`; }
+        if (n === 67) { const ap = Math.max(0, Math.min(11, q.bcAg | 0)), ab = (+q.bcAgB | 0) < 0 ? -1 : 1, ak = (+q.bcAgK | 0) ? "Fourier ramp" : "Gaussian", aa = Number.isFinite(+q.bcAgA) ? +q.bcAgA : 0, aq = (+q.bcAgQ | 0) ? 1 : 0, aSym = Math.max(0, Math.min(2, q.bcAgS !== undefined ? (q.bcAgS | 0) : (_ALG_PRESETS[ap]?.sym | 0))), fmD = (+q.bcShD | 0) || 3;
+          const grpLbl = aSym === 2 ? " · p4g/D₄ (order 8)" : aSym === 1 ? " · C₄/p4 (spin-1)" : "";
+          return `⚛ ㊺‴ ALGEBRAIC-GEOMETRIC λ-CALCULUS (${_ALG_PRESETS[ap]?.name || "λ-term"} · ${ak}${grpLbl}${aq ? " · Quine f⊛f ON" : ""}${Math.abs(aa) > 1e-6 ? ` · Mp(2,ℝ) F^${aa.toFixed(2)}` : ""}${ap === 4 || ap === 8 ? ` · port B ℓ=${ab > 0 ? "+1" : "−1"}` : ""}${ap === 11 ? ` · O(${fmD > 0 ? "+" : ""}${fmD};θ)` : ""}): ${ap === 8 ? "P1 holds Fusion Gate φ₊; P2 evaluates Fusion Gate; V displays live GPU Poincaré–Lelong Quote Q₊(P2); P3 runs zero-CPU optical IF mux g·Z₃ + (1−g)·DIPOLE_y. Click V / P1 / P2 / P3 or flip ⊕ port B" : ap === 11 ? "P3 cools live Act 68 magnetic Dolbeault sheaf O(d;θ); V displays live skyscraper cokernel O_D; P1 holds zero-CPU GPU parabolic skyscraper quote φ₊; P2 locks to exact deg D(ψ) = d. Click V / P1 / P2 / P3 or cycle FM d" : "P1 holds φ₊ shifts & V holds φ₋ mirror flips (linkrate 0); P2 evaluates Eval_a((φ₊, φ₋), ψ) via 100% zero-CPU GPU FFT (Z₂ / C₄ / p4g·D₄). Click V / P1 / P2 or use λ combinators / G: Z₂·C₄·p4g / FM d"}`; }
+        if (n === 68) { const sp = Math.max(0, Math.min(7, q.bcSh | 0)), sd2 = Number.isFinite(+q.bcShD) ? Math.max(-4, Math.min(4, +q.bcShD | 0)) : ([3, -3, 1, 3, 1, -1, 2, 2][sp] ?? 3), sr2 = (sp === 4 || sp === 5) ? Math.max(1, Math.min(3, Number.isFinite(+q.bcShR) ? (+q.bcShR | 0) : (sp === 5 ? 3 : 2))) : 1;
+          return `⚛ ㊻ COHERENT SHEAF, PIC⁰(E) TWIST & χ⁽²⁾ ENGINE (${_COH_PRESETS[sp]?.name || "sheaf"} · r = ${sr2}, d = ${sd2 >= 0 ? "+" : ""}${sd2}): 100% matrix-free WebGL2 on E = ℂ/(ℤ+iℤ). Click V / P1 / P2 / P3 or use r: 1/2/3, d±1, Serre, θx/θy, χ⁽²⁾ ⊗, Π_LLL, S, T, (ST)³`; }
+        if (n === 63) { const dg = Math.max(0, Math.min(GEN_N - 1, Number.isFinite(+q.bcDg) ? (+q.bcDg | 0) : 12)); return `⚛ ㊹ THE HUTCHINSON COPY: ${GEN_NAMES[dg]}${+q.lbQ >= 0 ? ", map " + (q.lbQ | 0) + " mirrored" : ""} — the field pulled through each of the genome's maps once (a copy inherits q·sign det), then the medium carries the copies on`; }
         if (!nat) return `⚛ ${({ 58: "㊷ 58", 59: "㊷ 59", 60: "㊶ 60" })[n]} declared — it acts on the torus condensate (㊷ 57 first)`;
         if (n === 58) return `⚛ ㊷ THE OBSTACLE MOVING: height ${(+q.bcSv).toFixed(2)} μ, straight along x at ${(+q.bcSs).toFixed(2)} c_s (each peer's step derives gn and c_s from its own slot) — the band's own Landau v_c ${f4(nat.vc)} = ${(nat.vc / nat.cs).toFixed(3)} c_s: below it no drag`;
         if (n === 59) { const m = q.bcFk | 0; return `⚛ ㊷ THE FLUID MOVING: kicked TO k₀ ${m} steps (each peer from its own field's mode at the stamped beat) past a still obstacle ${(+q.bcSv).toFixed(2)} μ — the band's map here: ${({ S: "S superfluid", D: "D unstable by itself (the concave window)", L: "L Landau-dissipative" })[nat.map[Math.abs(m)]] || "?"} · by k₀ step ${nat.map.slice(0, 24)}`; }
@@ -23893,6 +25502,8 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       if (k === "bcV") { if (st?.guide && !st.guide.off) inj(i, "setguide", { V0: Math.max(0.5, +v || 6) }); return; }
       if (k === "bcR" || k === "bcTr" || k === "bcS") { if (!st?.guide || st.guide.off || n === 5) return; const tr = q.bcTr | 0; inj(i, "setguide", { on: true, shape: ["box", "grin", "kern"][tr] || "box", ...(tr === 1 ? { clip: true } : {}), R: Math.max(4, q.bcR | 0), V0: Math.max(0.5, +q.bcV || 6), ...(st.guide.sep || n === 4 ? { sep: Math.max(8, q.bcS | 0) } : {}) }); if (tr === 1 && !st.pot?.fm) inj(i, "setpot", { patch: { fm: [1, -1] } });   /* (the live cloud into the own frame with its bowl: module note at the trap's setup) */ return; }
       if (k === "bcSd") { if (b) inj(0, "bath", { seed: Math.max(1, v | 0) }); return; }
+      if ((k === "bcVt" || k === "bcKc") && (n === 64 || n === 65)) { const dm = Math.max(0, Math.min(8, q.bcDm | 0)), patch = k === "bcVt" ? { terr: +v > 0 ? [dm, Math.min(1, +v), 0] : null } : { cavc: (+v > 0 && dm >= 4) ? [dm, Math.min(10, +v), Math.max(0.01, +q.bcGb || 6.0), Math.max(0, +q.bcGn || 0), 1] : null }; inj(i, "setpot", { patch }); return; }   /* ⚛ ㊺ live V_ifs / κ_cav toggle — lets you drop V_ifs → 0 on a mature crystal to test Persistent Crystal Memory without resetting */
+      if ((k === "bcVt" || k === "bcKc") && n === 66 && Array.isArray(st?.pot?.vn)) { const vn = st.pot.vn.slice(); if (k === "bcVt") vn[4] = Math.max(0, Math.min(1, +v || 0)); else vn[1] = Math.max(0, Math.min(10, +v || 0)); inj(i, "setpot", { patch: { vn } }); return; }   /* ⚛ ㊺″ live V_opt / κ toggle for Act 66 Von Neumann Quine */
       if ((k === "bcSv" || k === "bcSr" || k === "bcSs") && n === 8) { _becAct(8, q); return; }
       if ((k === "bcRo" || k === "bcRe") && (n === 10 || world.getNodeState("slot_" + i)?.pot?.rot)) { _becAct(10, q); return; }   /* (the rotation re-declared at the new Ω / ε — the bath kept) */   /* (the stirrer re-declared at the new height / radius / speed) */
       if (!b || n === 5 || n === 6) return; const hot = _becD(q, +q.bcH), cold = _becD(q, +q.bcC), kN = rg?.kstep | 0, r = b.rp, cur = r ? +r.D0 + (+r.D1 - +r.D0) * ((+r.tau > 0) ? Math.max(0, Math.min(1, (kN - (r.at | 0)) / +r.tau)) : 1) : +b.D || 0;
@@ -23900,7 +25511,8 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       if (k === "bcH") { if (n === 1 && !r) inj(0, "bath", { D: hot }); else if (r && kN < (r.at | 0)) inj(0, "bath", { rp: { D0: hot, D1: +r.D1, hold: (r.at | 0) - kN, tau: +r.tau } }); return; }
       if ((k === "bcC" || k === "bcQ" || k === "bcF") && r) { const full = n === 3 ? Math.max(1, q.bcF | 0) : Math.max(10, q.bcQ | 0), left = (r.at | 0) > kN ? 1 : Math.max(0.02, (cur - cold) / Math.max(1e-12, hot - cold)); inj(0, "bath", { rp: { D0: (r.at | 0) > kN ? +r.D0 : cur, D1: cold, hold: Math.max(0, (r.at | 0) - kN), tau: Math.max(1, Math.round(full * left)) } }); } };
     //   the due beat: every K-th beat after the last read (a stop in _tbAdvance, as the screens')
-    const _becDueB = (i, st) => { if (i !== _BEC.slot || !_bec.key || !_becIsOn()) return null; return _bec.mlast >= 0 ? (Math.floor(_bec.mlast / _BEC.K) + 1) * _BEC.K : null; };
+    const _becSlot = (q = _qK()) => ((((q.bcN | 0) === 65) && [1, 2, 3].includes(_viewSlot) && _viewSlot < NS) || (((q.bcN | 0) === 67 || (q.bcN | 0) === 68) && [1, 2, 3, 4].includes(_viewSlot) && _viewSlot < NS) || ((q.bcN | 0) === 66 && [2, 3].includes(_viewSlot) && _viewSlot < NS)) ? _viewSlot : _BEC.slot;
+    const _becDueB = (i, st) => { if (i !== _becSlot() || !_bec.key || !_becIsOn()) return null; return _bec.mlast >= 0 ? (Math.floor(_bec.mlast / _BEC.K) + 1) * _BEC.K : null; };
     const _becSampleAt = (i, st) => { const B = _becDueB(i, st); if (B == null || !_gpu?.readEyePsiStart || !(_tbStep[i] >= 0) || _tbStep[i] !== (B - (st.descStep0 ?? 0)) * (_tbSub() || 1)) return;
       //   THE BEAT's TERMS TAKEN HERE (2026-11-08, MEASURED: under a slow GPU a read landed > DOP_HIST steps late, its beat had left the history and the
       //   readout took the CURRENT bath key — a T column flickering 10 → 0.01 → 10 that faked a crossing): the bath key and the guide in force at B, looked up
@@ -24002,7 +25614,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       { const r = _bec.ser[_bec.ser.length - 1]; if (r && r[0] === B) r.push(wneg == null ? -1 : +wneg.toPrecision(5), wph == null ? 0 : +wph.toPrecision(5), roy ? +roy.phi.toPrecision(5) : 0, roy ? 1 : 0); }   /* [13] φ_R the Royer probe's phase, [14] its presence */
       _bec.last = { B, g, dn, vort, lz: lzS ?? lzv, lzCd: lzv, r2: _r2v, rel: relv, f0, floor, M, S, nd: ndm / nm, vp, vm, vh: vph + vmh, t, fr, zc, zp, zw, wneg, wph, wamp, roy }; };
     const _becHook = () => { const q = _qK(); if (!_becIsOn() || !_gpu?.readEyePsiStart) { if (_bec.key) { for (const r of _bec.rd.values()) { try { _gpu.readEyePsiDrop(r.h); if (r.hw) _gpu.readEyePsiDrop(r.hw); } catch (e) {} } _bec.rd.clear(); _bec.key = ""; } return; }
-      const i = _BEC.slot, st = world.getNodeState("slot_" + i); if (!st) return; const key = "bec" + (q.bcOn | 0) + "|" + (q.bcSd | 0) + "|" + (q.bcR | 0) + "|" + (q.bcTr | 0);
+      const i = _becSlot(q), st = world.getNodeState("slot_" + i); if (!st) return; const key = "bec" + (q.bcOn | 0) + "|" + (q.bcSd | 0) + "|" + (q.bcR | 0) + "|" + (q.bcTr | 0) + ((q.bcN | 0) >= 65 && (q.bcN | 0) <= 68 ? "|s" + i : "");
       if (key !== _bec.key) { const sd = !_bec.key && !_bec.ser.length ? st.becSeed : null; for (const r of _bec.rd.values()) { try { _gpu.readEyePsiDrop(r.h); if (r.hw) _gpu.readEyePsiDrop(r.hw); } catch (e) {} } _bec.rd.clear(); const pk = _bec.key; _bec.key = key;
         if (sd && sd.key === key) { _bec.mlast = sd.lastB | 0; _bec.smp = (sd.smp || []).map((r) => ({ B: r[0], n: r[1], nd: r[2], c: Float64Array.from(r[3]), ...(r[4] ? { z: r[4] } : {}) })); _bec.geo = sd.geo || null; _bec.rel = sd.rel || null; _bec.ser = sd.ser || []; _bec.nk = sd.nk ? Float32Array.from(sd.nk) : null; _bec.dav = sd.dav ? Float32Array.from(sd.dav) : null; _bec.wg = sd.wg ? Float32Array.from(sd.wg) : null; _bec.runs = sd.runs || []; _bec.nS = sd.nS | 0; _bec.phi0 = sd.phi0 ? Float32Array.from(sd.phi0) : null; _bec.lam = sd.lam ?? null; try { if (_gpu?.becGpuReset) { _gpu.becGpuReset(); if (_bec.wg) _gpu.becGpuSetW(_bec.wg, G >> 1); } } catch (e) {} }   // (a JOINER: the leader's window)
         else { if (pk && _bec.rel?.fr && pk.split("|")[0] !== key.split("|")[0]) _bec.runs.push({ seed: +pk.split("|")[1], zp: +_bec.rel.zp.toFixed(3), ph: +_bec.rel.fr.ph.toFixed(3), V: +_bec.rel.fr.V.toFixed(3) }); _bec.rel = null; _bec.mlast = st.step | 0; _bec.smp = []; _bec.ser = []; _bec.nk = null; _bec.dav = null; _bec.wg = null; _bec.last = null; _bec.geo = null; _bec.nS = 0; _bec.phi0 = null; _bec.qdep = null; _bec.lam = null; try { _gpu?.becGpuReset?.(); } catch (e) {} } _bec.n5 = false; }
@@ -24056,21 +25668,24 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
     //   ⚛ ㉚ the two-level REFERENCE (labelled): pulse · free · pulse as unit quaternions — a rotation about (κ cos φ, κ sin φ, δ/2) by 2|·|t each; returns the upper level's share
     const _ramseyRef = (kp, tp, T, d, ph) => { const rot = (ax, ay, az, t) => { const m = Math.hypot(ax, ay, az), c = Math.cos(m * t), sn = m > 0 ? Math.sin(m * t) / m : 0; return [c, -sn * ax, -sn * ay, -sn * az]; }, mul = (p, q) => [p[0] * q[0] - p[1] * q[1] - p[2] * q[2] - p[3] * q[3], p[0] * q[1] + p[1] * q[0] + p[2] * q[3] - p[3] * q[2], p[0] * q[2] - p[1] * q[3] + p[2] * q[0] + p[3] * q[1], p[0] * q[3] + p[1] * q[2] - p[2] * q[1] + p[3] * q[0]];
       const U = mul(rot(kp * Math.cos(ph), kp * Math.sin(ph), d / 2, tp), mul(rot(0, 0, d / 2, T), rot(kp, 0, d / 2, tp))); return U[1] * U[1] + U[2] * U[2]; };   /* (U = c − i(σ·n)s: the off-diagonal element's weight) */
-    const _becLine = () => { if (!_becIsOn()) return null; const L = _bec.last, q = _qK(), n = q.bcN | 0; if (!L) return "⚛ condensate: waiting for the first read…";
-      const nm = ["", "① hot cloud", "② cooling", "③ quench", "④ two condensates", "⑤ released", "⑥ quantum vacuum", "⑦ a quantized vortex", "⑧ stirring", "⑨ stirred, now free", "⑩ the trap rotating", "⑪ rotation stopped", "⑫ ⚛F the pair field (fermions)", "⑬ ⚛F the pair field warming", "⑭ ⚛F the pair (relative field)", "⑮ ⚛F the Cooper pair", "⑩′ rotated by the drive only", "the medium rotating"][n] || ({ 57: "㊷ the torus condensate", 58: "㊷ drag — the obstacle moving", 59: "㊷ drag — the fluid moving", 60: "㊶ Faraday — the parametric carrier", 61: "㊷/㊶ off", 62: "㊸ the ring well", 63: "㊹ the Hutchinson copy", 64: "㊺ replication by feedback" })[n] || "";
-      let s = `⚛ ${nm} · beat ${L.B} · T ${_becTs(L.t)} (ē units, the bath at this beat) · N₀/N ${L.f0 == null ? "—" : L.f0.toFixed(3)} (Penrose–Onsager, ${L.S} reads × ${L.M} low-k modes; no-condensate floor ${L.floor.toFixed(3)}; the low-k share ${L.nd.toFixed(3)}) · vortices +${L.vp} −${L.vm}`;
+    const _becLine = () => { if (!_becIsOn()) return null; const L = _bec.last, q = _qK(), n = q.bcN | 0;
+      const _bsl = _becSlot(q), _mvNm = n === 65 ? ((q.bcMv | 0) === 2 ? `㊺′ multiverse dream + ◐eye [${SLOTS[_bsl]}]` : `㊺′ multiverse speciation [${SLOTS[_bsl]}]`) : n === 66 ? `㊺″ von neumann wave quine [${SLOTS[_bsl]}]` : n === 67 ? `㊺‴ algebraic-geometric λ-calculus [${SLOTS[_bsl]}]` : n === 68 ? `㊻ coherent sheaf & fourier–mukai [${SLOTS[_bsl]}]` : null;
+      if (!L) { if (n >= 65 && n <= 68) { const t0 = _becTorLine(n, q); if (t0) return `⚛ ${_mvNm} · zero / empty field (‖ψ‖ = 0)\n${t0}`; } return "⚛ condensate: waiting for the first read…"; }
+      const nm = _mvNm || ["", "① hot cloud", "② cooling", "③ quench", "④ two condensates", "⑤ released", "⑥ quantum vacuum", "⑦ a quantized vortex", "⑧ stirring", "⑨ stirred, now free", "⑩ the trap rotating", "⑪ rotation stopped", "⑫ ⚛F the pair field (fermions)", "⑬ ⚛F the pair field warming", "⑭ ⚛F the pair (relative field)", "⑮ ⚛F the Cooper pair", "⑩′ rotated by the drive only", "the medium rotating"][n] || ({ 57: "㊷ the torus condensate", 58: "㊷ drag — the obstacle moving", 59: "㊷ drag — the fluid moving", 60: "㊶ Faraday — the parametric carrier", 61: "㊷/㊶ off", 62: "㊸ the ring well", 63: "㊹ the Hutchinson copy", 64: "㊺ replication by feedback", 65: "㊺′ multiverse speciation (◇ d_s × ⇀ × ◐eye)", 66: "㊺″ von neumann wave quine (P1 plate ⇄ P2 soma)", 67: "㊺‴ algebraic-geometric λ-calculus (P1/V → P2)", 68: "㊻ coherent sheaf & fourier–mukai (V / P1 / P2)" })[n] || "";
+      const _useFullV = (n >= 62 && n <= 68 && _becTor.full && _becTor.full.slot === _bsl), _vP = _useFullV ? _becTor.full.vp : L.vp, _vM = _useFullV ? _becTor.full.vm : L.vm;
+      let s = `⚛ ${nm} · beat ${L.B} · T ${_becTs(L.t)} (ē units, the bath at this beat) · N₀/N ${L.f0 == null ? "—" : L.f0.toFixed(3)} (Penrose–Onsager, ${L.S} reads × ${L.M} low-k modes; no-condensate floor ${L.floor.toFixed(3)}; the low-k share ${L.nd.toFixed(3)}) · vortices +${_vP} −${_vM}`;
       if (L.wneg != null) s += `\nphase space W(x, k): negative volume ${L.wneg.toFixed(3)} of the positive (interference)${L.wph != null ? ` · the wells' cross term at the midpoint: phase ${L.wph.toFixed(2)} rad, strength ${L.wamp.toFixed(3)}` : ""}`;
       if (L.roy) s += `\nRoyer probe (reflect about the midpoint · kick 0 and π/2d · interfere — two acts, no transform): φ_R ${L.roy.phi.toFixed(2)} rad (this read; W's φ above is its 16-read average)`;
       if (L.zp != null) s += `\ntwo wells: relative phase ${L.zp.toFixed(2)} rad, winding ${L.zw == null ? "—" : (1000 * L.zw).toFixed(1) + " mrad/beat"} (Δμ: two independent condensates precess; ~0 = locked by tunnelling) · window coherence ${L.zc == null ? "—" : L.zc.toFixed(3)}`;
       if (_bec.rel) s += `\nreleased at beat ${_bec.rel.B} with the relative phase ${_bec.rel.zp.toFixed(2)} rad${_bec.rel.fr ? ` → fringes in the gap ${_bec.rel.fr.dB} beats later: contrast ${_bec.rel.fr.V.toFixed(3)}, period ${_bec.rel.fr.per.toFixed(1)} cells, phase ${_bec.rel.fr.ph.toFixed(2)} rad (0 = bright at the centre)` : " — the clouds have not met yet"}${L.fr && n === 5 ? ` · now: contrast ${L.fr.V.toFixed(3)}, phase ${L.fr.ph.toFixed(2)}` : ""}`;
-      if (((n >= 7 && n <= 17) || (n >= 57 && n <= 64)) && L.vort) { const sc = G / L.g, c0 = (G - 1) / 2, VF = L.vort.filter((v) => !v[3]); let rmin = null; for (const [x, y] of VF) { const d = Math.hypot(x * sc - c0, y * sc - c0); if (rmin == null || d < rmin) rmin = d; }
-        s += `\n${n === 7 ? "the quantized vortex" : "the vortices"}: ${L.vp + L.vm} in the fluid${L.vh ? ` (+ ${L.vh} halo ghosts, dim)` : ""}, net circulation ${L.vp - L.vm >= 0 ? "+" : ""}${L.vp - L.vm} (n₊ − n₋)${rmin != null ? ` · the nearest ${rmin.toFixed(1)} cells from the centre` : " · none left"}`;
+      if (((n >= 7 && n <= 17) || (n >= 57 && n <= 68)) && L.vort) { const sc = G / L.g, c0 = (G - 1) / 2, VF = L.vort.filter((v) => !v[3]); let rmin = null; for (const [x, y] of VF) { const d = Math.hypot(x * sc - c0, y * sc - c0); if (rmin == null || d < rmin) rmin = d; }
+        if (!_useFullV) s += `\n${n === 7 ? "the quantized vortex" : "the vortices"}: ${L.vp + L.vm} in the fluid${L.vh ? ` (+ ${L.vh} halo ghosts, dim)` : ""}, net circulation ${L.vp - L.vm >= 0 ? "+" : ""}${L.vp - L.vm} (n₊ − n₋)${rmin != null ? ` · the nearest ${rmin.toFixed(1)} cells from the centre` : " · none left"}`;
         if (n === 7 || n === 10 || n === 11 || n === 12) { const p = _bec.vpr; if (VF.length === 1) { const th = Math.atan2(VF[0][1] * sc - c0, VF[0][0] * sc - c0);   /* ⟳ the PRECESSION: θ of the one vortex read to read (wrapped), smoothed — the sense is the circulation's own */
             if (p && L.B > p.B && L.B - p.B < 200) { let d = th - p.th; d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); _bec.vom = _bec.vom == null ? d / (L.B - p.B) : 0.7 * _bec.vom + 0.3 * d / (L.B - p.B); }
             if (!p || L.B !== p.B) _bec.vpr = { B: L.B, th }; } else { _bec.vpr = null; _bec.vom = null; }
           if (_bec.vom != null && rmin > 1.5) s += ` · precessing ${_bec.vom > 0 ? "counter-clockwise" : "clockwise"} ${Math.abs(_bec.vom).toFixed(4)} rad/beat (period ${Math.round(2 * Math.PI / Math.max(1e-9, Math.abs(_bec.vom)))} beats)`; if (L.lz != null) s += ` · L_z ${L.lz.toFixed(3)} ħ per atom${L.lzCd != null && L.lzCd !== L.lz ? ` (the medium's own momentum; central differences ${L.lzCd.toFixed(3)})` : ""}${rmin > 1.5 && L.vort.length && n === 7 ? " (off-centre it drains: the medium's IFS rings are not round — L is not its conserved quantity)" : ""}${n === 10 ? ` · the trap rotating at Ω ${(+q.bcRo).toFixed(3)} rad/beat${+q.bcRe > 0 ? ", ε " + (+q.bcRe).toFixed(2) : ""}, the bath co-rotating` : n === 16 ? ` · the DRIVE only: ε ${(+(world.getNodeState("slot_" + _BEC.slot)?.pot?.rot?.[0] ?? 0)).toFixed(2)} at Ω ${(+(world.getNodeState("slot_" + _BEC.slot)?.pot?.rot?.[1] ?? 0)).toFixed(3)} rad/beat, the bath at rest` : n === 17 ? ` · the MEDIUM turning at Ω ${(+(world.getNodeState("slot_" + _BEC.slot)?.pot?.rm?.[0] ?? 0)).toFixed(3)} rad per beat (proper time) — θ ${(_rmTh.th || 0).toFixed(2)} rad` : ""}`; }
         if (n === 8) { const cs = _becCs(q); if (cs) s += ` · stirring at ${(+q.bcSs).toFixed(2)} c_s (c_s ${cs.perBeat.toFixed(4)} cells/beat: below a critical speed no vortices — superfluid)`; } }
-      if (n >= 57 && n <= 64) { const t = _becTorLine(n, q); if (t) s += "\n" + t; }   /* ⚛ ㊷ ㊶ ㊸ the torus acts' own readout */
+      if (n >= 57 && n <= 68) { const t = _becTorLine(n, q); if (t) s += "\n" + t; }   /* ⚛ ㊷ ㊶ ㊸ ㊺ ㊺′ ㊺″ ㊺‴ ㊻ the torus, multiverse, von neumann, λ-calculus & coherent sheaf acts' own readout */
       if (_rs.on && _rs.slot === _BEC.slot) { const r = _rsRead(), kB = world.getNodeState("slot_" + _BEC.slot)?.step | 0;
         s += `\n㊿ the residency (${SLOTS[_BEC.slot]}): ` + (r.active ? `LIVING IN ITS TRAP's MODES since beat ${r.enteredB}${r.prepared ? " (the declared state)" : ` (projected: ${(100 * r.leak0).toFixed(3)} % left outside)`} · the modes in effect from beat ${r.effApplied} (iteration ${r.tracker.iter}, residual ≤ ${r.tracker.hist.length ? r.tracker.hist[r.tracker.hist.length - 1][3] : "—"}) · ${r.rebase} re-projections (max loss ${(+r.rebLoss).toExponential(1)}) · the slot's own sub-steps: none — ${r.writes} beats written from its coefficients`
           + (_rs.lawN ? ` · the condensate's law in the modes: Kerr cutoff ${(100 * (_rs.cut || 0) / Math.max(1, _rs.cutN | 0)).toExponential(1)} % a sub-step (summed ${(100 * (_rs.cut || 0)).toFixed(2)} %)` : "")
@@ -24135,7 +25750,8 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       const nk = _bec.nk, Wk = G >> 1; if (nk) { let km = 0; for (const v of nk) km = Math.max(km, v); const lm = Math.log10(km || 1); img(P + 4, P, P, (x, y) => { const v = nk[Math.min(Wk - 1, (y * Wk / P) | 0) * Wk + Math.min(Wk - 1, (x * Wk / P) | 0)]; return v > 0 ? 1 + (Math.log10(v) - lm) / 4 : 0; }); }
       const x0 = 2 * P + 8, w = W - x0, sr = _bec.ser; if (sr.length > 1) { const B0 = sr[0][0], B1 = sr[sr.length - 1][0], X = (b) => x0 + w * (b - B0) / Math.max(1, B1 - B0), vmx = Math.max(4, ...sr.map((r) => r[2] + r[3])), tmx = Math.max(1e-9, ...sr.map((r) => r[4]));
         c.strokeStyle = "#21262d"; c.strokeRect(x0, 0, w - 1, H - 1); for (const [col, val] of [["#d29922", (r) => r[4] / tmx], ["#f0883e", (r) => (r[2] + r[3]) / vmx], ["#e6edf3", (r) => r[1] < 0 ? null : r[1]]]) { c.strokeStyle = col; c.beginPath(); let st0 = false; for (const r of sr) { const v = val(r); if (v == null) continue; const Y = H - 2 - (H - 4) * v; st0 ? c.lineTo(X(r[0]), Y) : c.moveTo(X(r[0]), Y); st0 = true; } c.stroke(); } }
-      c.fillStyle = "#8b949e"; c.font = "9px ui-monospace,monospace"; c.fillText("|ψ|² · vortices", 3, 10); c.fillText("TOF ⟨|ψ̂(k)|²⟩ (log)", P + 7, 10); c.fillText("N₀/N · vortices · T", x0 + 3, 10); };
+      const _qD = _qK(), _sTag = ((_qD.bcN | 0) >= 65 && (_qD.bcN | 0) <= 68) ? ` [${SLOTS[_becSlot(_qD)]}]` : "";
+      c.fillStyle = "#8b949e"; c.font = "9px ui-monospace,monospace"; c.fillText("|ψ|² · vortices" + _sTag, 3, 10); c.fillText("TOF ⟨|ψ̂(k)|²⟩ (log)", P + 7, 10); c.fillText("N₀/N · vortices · T", x0 + 3, 10); };
     //   ⚛ WIGNER–VILLE ON THE TIME SERIES (2026-11-08, plan item 4b — user: "a chirp of the Josephson frequency would show directly"): the two wells' relative phasor
     //   z(t) = e^{iΔφ(t)} from the beat-named series (a read every K beats), its pseudo-Wigner–Ville W(t, f) = Σ_m h(m)·z(t + m)·z*(t − m)·e^{−2i·f·m·K} (Hann over
     //   ±Mh reads): time across, f (rad/beat) up — a steady winding a flat line, the Josephson swing an oscillating one, a chirp a slope. The first moment of W
@@ -24176,7 +25792,8 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
     const _becDrawW = (cv) => { if (!cv) return; const on = _becIsOn() && !!_bec.wg; cv.style.display = on ? "" : "none"; if (!on) return; const c = cv.getContext("2d"), Wd = cv.width, Hd = cv.height, Q = G >> 1, wg = _bec.wg; let mx = 0; for (const v of wg) mx = Math.max(mx, Math.abs(v)); if (!(mx > 0)) return;
       const id = c.createImageData(Wd, Hd); for (let y = 0; y < Hd; y++) for (let x = 0; x < Wd; x++) { const v = wg[Math.min(G - 1, (x * G / Wd) | 0) * Q + Math.min(Q - 1, Q - 1 - ((y * Q / Hd) | 0))] / mx, a = Math.sqrt(Math.abs(v)), o = 4 * (y * Wd + x);
         if (v >= 0) { id.data[o] = 255 * Math.min(1, 1.5 * a); id.data[o + 1] = 255 * Math.max(0, Math.min(1, 1.5 * a - 0.4)); id.data[o + 2] = 40 * a; } else { id.data[o] = 30 * a; id.data[o + 1] = 160 * a; id.data[o + 2] = 255 * Math.min(1, 1.6 * a); } id.data[o + 3] = 255; }
-      c.putImageData(id, 0, 0); c.fillStyle = "#8b949e"; c.font = "9px ui-monospace,monospace"; c.fillText("W(x, k_x) · x across · k_x up · blue < 0", 3, 10); };
+      const _qW = _qK(), _wTag = ((_qW.bcN | 0) >= 65 && (_qW.bcN | 0) <= 68) ? ` [${SLOTS[_becSlot(_qW)]}]` : "";
+      c.putImageData(id, 0, 0); c.fillStyle = "#8b949e"; c.font = "9px ui-monospace,monospace"; c.fillText("W(x, k_x)" + _wTag + " · x across · k_x up · blue < 0", 3, 10); };
     let _dualLast = null;
     //   ⚛ LIGHT IN CLICKS (2026-11-08, user: "show the duality more visually"): a DECLARED detector screen (the Born rule: the field is a synthetic
     //   wavefunction — the clicks are the screen's, not the field's): every 2nd beat, at the beat's checkpoint (the pulse hook), both members are
@@ -24254,7 +25871,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
       send(() => inj(_viewSlot, "setpot", { patch })); };   /* (send: the drag throttle from the handler, else at once) */
     const _qWalkP = (W, tb, m, t, band = null) => { const tp = W / 4, Eq = (k) => band && band.length === (m >> 1) + 1 ? band[Math.min(k, m - k)] : -2 * tp * Math.cos(2 * Math.PI * k / m), P = []; for (let d = 0; d < m; d++) { let r = 0, i = 0; for (let k = 0; k < m; k++) { const q = 2 * Math.PI * k / m, a = q * d + Eq(k) * t * tb; r += Math.cos(a); i += Math.sin(a); } P.push((r * r + i * i) / (m * m)); } return P; };   /* band: the NATIVE top band from ∿twist (E(q) − E(0)); else the cosine (nearest-minimum hops only) */
     const _qZenoP = (W, tb, m, K, T, band = null) => { let v = new Array(m).fill(0); v[0] = 1; for (let t = 0; t < T; t += K) { const P = _qWalkP(W, tb, m, Math.min(K, T - t), band), u = new Array(m).fill(0); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) u[j] += v[i] * P[(j - i + m) % m]; v = u; } return v[0]; };
-    const _qLab = { mjD: (v) => "d " + (v | 0), mjDr: (v) => "Δ₀ " + (+v).toFixed(2) + " μ", mjN: (v) => (v | 0) + " turn" + ((v | 0) === 1 ? "" : "s"), mjT: (v) => (v | 0) + " beats", mjNs: (v) => (+v > 0 ? "noise " + (+v).toFixed(2) : "noise 0"), bcFk: (v) => "k₀ " + (v | 0) + " steps", bcFw: (v) => "Ω_d " + (+v).toFixed(3) + "/τ", bcFa: (v) => "a " + (+v).toFixed(2), bcNl: (v) => "U_nl " + (+v).toFixed(3), bcNs: (v) => "σ " + (+v).toFixed(1), bcNt: (v) => (+v > 0 ? "τ_r " + (+v).toFixed(0) : "τ_r 0 (instant)"), lbP: (v) => (_labDef()?.p[0] || "p") + " " + v, lbQ: (v) => (_labDef()?.q[0] || "q") + " " + v, bcBf: (v) => "g_BF " + (+v).toFixed(2), eB: (v) => (+v).toFixed(1), en: (v) => String(v | 0), eQ: (v) => String(v | 0), eD: (v) => ["1-D", "radial", "open", "channel", "fractal"][v | 0] || "1-D", eF: (v) => GEN_NAMES[v | 0] || "gen " + (v | 0), eFk: (v) => (+v) > 0 ? (+v).toFixed(2) : "off", dqT: (v) => Math.round(+v) + "°", dqD: (v) => (v | 0) * (G / STREAM_T) + " cells", dqL: (v) => (+v) + " cells", dqSa: (v) => (+v > 0 ? "+" : "") + Math.round(+v) + "°", pdQ: (v) => (+v) > 0 ? String(+v) : "free", pdW: (v) => (+v) + " cells", hmD: (v) => (+v) + " cells", hmQ: (v) => (+v).toFixed(2), bcU: (v) => (+v).toFixed(2), bcV: (v) => (+v).toFixed(1), bcR: (v) => (v | 0) + " cells", bcH: (v) => "T " + _becTs(Math.pow(10, +v)), bcC: (v) => "T " + _becTs(Math.pow(10, +v)), bcQ: (v) => (v | 0) + " beats", bcF: (v) => (v | 0) + " beats", bcS: (v) => (v | 0) ? (v | 0) + " cells" : "one well", bcGd: (v) => (+v).toFixed(3), bcSd: (v) => String(v | 0), bcTr: (v) => ["▭ box", "◠ bowl", "◈ native"][v | 0] || "▭ box", bcNq: (v) => "10^" + (+v).toFixed(1), bcL: (v) => "ℓ " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcOff: (v) => (+v) > 0 ? (+v).toFixed(2) + " R" : "centred", bcLk: (v) => "κ " + (+v).toFixed(3), bcLm: (v) => "kick " + (v | 0), bcLd: (v) => "δ " + (+v).toFixed(2), bcLg: (v) => "g " + (+v).toFixed(3), bcLt: (v) => "eye T " + (v | 0), bcMu: (v) => "μ " + ((+v) >= 0 ? "+" : "") + (+v).toFixed(2), bcIp: (v) => "φ " + (+v / Math.PI).toFixed(2) + "π", bcSb: (v) => ((v | 0) === 1 ? "closed" : "bath rest"), bcMg: (v) => ["the field in vacuum", "in a condensate", "a packet at a slab", "a packet, no slab"][v | 0] || "the field in vacuum", bcW1: (v) => "edge₁ w " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcW2: (v) => "edge₂ w " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcCw: (v) => "ω₀ " + (+v).toFixed(2), bcCd: (v) => "δ " + (+v >= 0 ? "+" : "") + (+v).toFixed(4), bcCt: (v) => "dwell " + (v | 0), bcCg: (v) => "loop " + (+v).toFixed(2), bcCa: (v) => "g " + (+v).toFixed(2), bcCz: (v) => "zone " + (+v).toFixed(1), bcCs: (v) => ["two zones", "zone 1 only", "zone 2 only"][v | 0] || "two zones", bcTm: (v) => (v | 0) === 2 ? "36 live" : (v | 0) ? "21 live" : "off", bcRp: (v) => ["φ₀ + φ₁", "φ₀ + φ₃", "vortex +1", "4 shells", "as it is"][v | 0] || "φ₀ + φ₁", frAuto: (v) => (v | 0) ? "auto" : "by act", bcIk: (v) => ["arm: level", "arm: FORCE (gravimeter)", "arm: ROTATION (gyroscope)"][v | 0] || "arm: level", bcSv: (v) => (+v).toFixed(2) + " μ", bcSr: (v) => (+v).toFixed(2) + " R", bcSs: (v) => (+v).toFixed(2) + " c_s", bcRo: (v) => "Ω " + (+v).toFixed(3) + " rad/beat", bcRe: (v) => (+v) > 0 ? "ε " + (+v).toFixed(2) : "round", fmN: (v) => (v | 0) + " / spin", fmEb: (v) => "E_b " + Math.pow(10, +v).toPrecision(2) + " E_F", fmT: (v) => "T " + (+v).toFixed(3) + " E_F", fmR: (v) => "R " + (v | 0), fmV: (v) => "V₀ " + (+v).toFixed(2), fmQ: (v) => "q " + ((+v) >= 0 ? "+" : "") + (+v).toFixed(2), fmX: (v) => "×" + (+v).toFixed(1), fmU: (v) => "U " + (+v).toFixed(2), fmP: (v) => (v | 0) ? "↑↑ odd" : "↑↓ even", fmI: (v) => (v | 0) ? "P1: one pair's inside" : "P1: off", fmE: (v) => (v | 0) ? "engine: MATRICES (reference)" : "engine: native", fmPk: (v) => "k " + (+v).toFixed(2) + " k_F", fmPw: (v) => "σ " + (+v).toFixed(1), fmPx: (v) => "from x −" + (v | 0), fmTh: (v) => (+v) > 0 ? "edge T " + (+v).toFixed(4) + " E_F" : "edge T 0", fmC: (v) => (v | 0) ? "⇄ loop: P2 → fermions" : "⇄ loop: open", eBk: (v) => (+v) > 0 ? (+v).toFixed(2) : "off", eT: (v) => (v | 0) ? "on" : "off", eK: (v) => (v | 0) ? String(v | 0) : "off", eE: (v) => (+v).toFixed(2), eR: (v) => (+v).toFixed(2), eY: (v) => (v | 0) ? "on" : "off", eG: (v) => (+v).toFixed(2), eV: (v) => (+v).toFixed(2), eN: (v) => String(v | 0), eS: (v) => (v | 0) ? "on" : "off", eL: (v) => (v | 0) ? "on" : "off", eA: (v) => +v < 0 ? "auto" : +v === 0 ? "off" : (+v).toFixed(2), d: (v) => String(v | 0), m: (v) => String(v | 0), ph: (v) => (+v).toFixed(3), eps: (v) => (+v).toFixed(2), seed: (v) => String(v | 0), T: (v) => String(v | 0), K: (v) => String(v | 0), nq: (v) => String(Math.round(v)), dU: (v) => (+v).toFixed(4), M: (v) => String(v | 0), sx: (v) => String(v | 0), kp: (v) => (+v).toFixed(3), sw: (v) => (+v).toFixed(2), st2: (v) => (+v > 0 ? "bosons" : +v < 0 ? "fermions" : "distinct"), U: (v) => (+v).toFixed(2), uw: (v) => (+v).toFixed(2), qq: (v) => String(v | 0), gt: (v) => String(v | 0) };
+    const _qLab = { mjD: (v) => "d " + (v | 0), mjDr: (v) => "Δ₀ " + (+v).toFixed(2) + " μ", mjN: (v) => (v | 0) + " turn" + ((v | 0) === 1 ? "" : "s"), mjT: (v) => (v | 0) + " beats", mjNs: (v) => (+v > 0 ? "noise " + (+v).toFixed(2) : "noise 0"), bcFk: (v) => "k₀ " + (v | 0) + " steps", bcFw: (v) => "Ω_d " + (+v).toFixed(3) + "/τ", bcFa: (v) => "a " + (+v).toFixed(2), bcNl: (v) => "U_nl " + (+v).toFixed(3), bcNs: (v) => "σ " + (+v).toFixed(1), bcNt: (v) => (+v > 0 ? "τ_r " + (+v).toFixed(0) : "τ_r 0 (instant)"), bcDm: (v) => ["genome", "meta clone", "meta dipole", "meta genome", "cav Z2 clone", "cav Z2 dipole", "cav Z2² clone", "cav Z2² dipole", "cav Z3 tri"][v | 0] || "meta clone", bcDg: (v) => GEN_NAMES[Math.max(0, Math.min(GEN_N - 1, v | 0))] || "parting ⇆", bcDn: (v) => (+v > 0 ? "n_div " + (+v).toFixed(0) : "n_div off"), bcDp: (v) => "P " + (v | 0) + " b", bcDf: (v) => "F " + (+v).toFixed(1), bcDb: (v) => (+v > 0 ? "n_b " + (+v).toFixed(0) : "n_b auto"), bcDs: (v) => (+v > 0 ? "sep " + (+v).toFixed(0) : "sep auto"), bcVt: (v) => (+v > 0 ? "V_ifs " + (+v).toFixed(2) : "V_ifs off"), bcKc: (v) => (+v > 0 ? "κ_cav " + (+v).toFixed(2) : "κ_cav off"), bcMv: (v) => ["off", "3-univ d_s", "dream + ◐eye"][v | 0] || "off", bcVn: (v) => _VN_PRESETS[v | 0]?.name || "4-clone", bcVtg: (v) => "tag " + ((v | 0) >= 0 ? "+" : "") + (v | 0), bcAg: (v) => _ALG_PRESETS[v | 0]?.name || "4-dipole", bcAgB: (v) => "port B ℓ " + ((v | 0) < 0 ? "−1" : "+1"), bcAgK: (v) => (v | 0) ? "kernel: e^{−ik·a}" : "kernel: Gaussian", bcAgA: (v) => "F^" + (+v).toFixed(2) + " (" + Math.round(+v * 90) + "°)", bcAgQ: (v) => (v | 0) ? "quine ON" : "quine off", bcAgS: (v) => ["G: Z₂", "G: C₄ (p4)", "G: p4g / D₄"][v | 0] || "G: Z₂", bcSh: (v) => _COH_PRESETS[v | 0]?.name || "H⁰(+3)", bcShD: (v) => "d " + ((v | 0) >= 0 ? "+" : "") + (v | 0), bcShR: (v) => "r " + (v | 0), bcShD2: (v) => "d₂ " + ((v | 0) >= 0 ? "+" : "") + (v | 0), bcShC: (v) => (v | 0) ? "conj ψ₁·ψ̄₂" : "holo ψ₁·ψ₂", bcShTx: (v) => "θx " + (+v / Math.PI).toFixed(2) + "π", bcShTy: (v) => "θy " + (+v / Math.PI).toFixed(2) + "π", bcGg: (v) => (+v > 0 ? "g " + (+v).toFixed(4) : "g 0"), bcGb: (v) => "n_b " + (+v).toFixed(1), bcGk: (v) => "κ " + (+v).toFixed(4), bcGn: (v) => (+v > 0 ? "cap " + (+v).toFixed(0) : "cap ∞"), lbP: (v) => (_labDef()?.p[0] || "p") + " " + v, lbQ: (v) => (_labDef()?.q[0] || "q") + " " + v, bcBf: (v) => "g_BF " + (+v).toFixed(2), eB: (v) => (+v).toFixed(1), en: (v) => String(v | 0), eQ: (v) => String(v | 0), eD: (v) => ["1-D", "radial", "open", "channel", "fractal"][v | 0] || "1-D", eF: (v) => GEN_NAMES[v | 0] || "gen " + (v | 0), eFk: (v) => (+v) > 0 ? (+v).toFixed(2) : "off", dqT: (v) => Math.round(+v) + "°", dqD: (v) => (v | 0) * (G / STREAM_T) + " cells", dqL: (v) => (+v) + " cells", dqSa: (v) => (+v > 0 ? "+" : "") + Math.round(+v) + "°", pdQ: (v) => (+v) > 0 ? String(+v) : "free", pdW: (v) => (+v) + " cells", hmD: (v) => (+v) + " cells", hmQ: (v) => (+v).toFixed(2), bcU: (v) => (+v).toFixed(2), bcV: (v) => (+v).toFixed(1), bcR: (v) => (v | 0) + " cells", bcH: (v) => "T " + _becTs(Math.pow(10, +v)), bcC: (v) => "T " + _becTs(Math.pow(10, +v)), bcQ: (v) => (v | 0) + " beats", bcF: (v) => (v | 0) + " beats", bcS: (v) => (v | 0) ? (v | 0) + " cells" : "one well", bcGd: (v) => (+v).toFixed(3), bcSd: (v) => String(v | 0), bcTr: (v) => ["▭ box", "◠ bowl", "◈ native"][v | 0] || "▭ box", bcNq: (v) => "10^" + (+v).toFixed(1), bcL: (v) => "ℓ " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcOff: (v) => (+v) > 0 ? (+v).toFixed(2) + " R" : "centred", bcLk: (v) => "κ " + (+v).toFixed(3), bcLm: (v) => "kick " + (v | 0), bcLd: (v) => "δ " + (+v).toFixed(2), bcLg: (v) => "g " + (+v).toFixed(3), bcLt: (v) => "eye T " + (v | 0), bcMu: (v) => "μ " + ((+v) >= 0 ? "+" : "") + (+v).toFixed(2), bcIp: (v) => "φ " + (+v / Math.PI).toFixed(2) + "π", bcSb: (v) => ((v | 0) === 1 ? "closed" : "bath rest"), bcMg: (v) => ["the field in vacuum", "in a condensate", "a packet at a slab", "a packet, no slab"][v | 0] || "the field in vacuum", bcW1: (v) => "edge₁ w " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcW2: (v) => "edge₂ w " + ((v | 0) > 0 ? "+" : "") + (v | 0), bcCw: (v) => "ω₀ " + (+v).toFixed(2), bcCd: (v) => "δ " + (+v >= 0 ? "+" : "") + (+v).toFixed(4), bcCt: (v) => "dwell " + (v | 0), bcCg: (v) => "loop " + (+v).toFixed(2), bcCa: (v) => "g " + (+v).toFixed(2), bcCz: (v) => "zone " + (+v).toFixed(1), bcCs: (v) => ["two zones", "zone 1 only", "zone 2 only"][v | 0] || "two zones", bcTm: (v) => (v | 0) === 2 ? "36 live" : (v | 0) ? "21 live" : "off", bcRp: (v) => ["φ₀ + φ₁", "φ₀ + φ₃", "vortex +1", "4 shells", "as it is"][v | 0] || "φ₀ + φ₁", frAuto: (v) => (v | 0) ? "auto" : "by act", bcIk: (v) => ["arm: level", "arm: FORCE (gravimeter)", "arm: ROTATION (gyroscope)"][v | 0] || "arm: level", bcSv: (v) => (+v).toFixed(2) + " μ", bcSr: (v) => (+v).toFixed(2) + " R", bcSs: (v) => (+v).toFixed(2) + " c_s", bcRo: (v) => "Ω " + (+v).toFixed(3) + " rad/beat", bcRe: (v) => (+v) > 0 ? "ε " + (+v).toFixed(2) : "round", fmN: (v) => (v | 0) + " / spin", fmEb: (v) => "E_b " + Math.pow(10, +v).toPrecision(2) + " E_F", fmT: (v) => "T " + (+v).toFixed(3) + " E_F", fmR: (v) => "R " + (v | 0), fmV: (v) => "V₀ " + (+v).toFixed(2), fmQ: (v) => "q " + ((+v) >= 0 ? "+" : "") + (+v).toFixed(2), fmX: (v) => "×" + (+v).toFixed(1), fmU: (v) => "U " + (+v).toFixed(2), fmP: (v) => (v | 0) ? "↑↑ odd" : "↑↓ even", fmI: (v) => (v | 0) ? "P1: one pair's inside" : "P1: off", fmE: (v) => (v | 0) ? "engine: MATRICES (reference)" : "engine: native", fmPk: (v) => "k " + (+v).toFixed(2) + " k_F", fmPw: (v) => "σ " + (+v).toFixed(1), fmPx: (v) => "from x −" + (v | 0), fmTh: (v) => (+v > 0 ? "edge T " + (+v).toFixed(4) + " E_F" : "edge T 0"), fmC: (v) => (v | 0) ? "⇄ loop: P2 → fermions" : "⇄ loop: open", eBk: (v) => (+v) > 0 ? (+v).toFixed(2) : "off", eT: (v) => (v | 0) ? "on" : "off", eK: (v) => (v | 0) ? String(v | 0) : "off", eE: (v) => (+v).toFixed(2), eR: (v) => (+v).toFixed(2), eY: (v) => (v | 0) ? "on" : "off", eG: (v) => (+v).toFixed(2), eV: (v) => (+v).toFixed(2), eN: (v) => String(v | 0), eS: (v) => (v | 0) ? "on" : "off", eL: (v) => (v | 0) ? "on" : "off", eA: (v) => +v < 0 ? "auto" : +v === 0 ? "off" : (+v).toFixed(2), d: (v) => String(v | 0), m: (v) => String(v | 0), ph: (v) => (+v).toFixed(3), eps: (v) => (+v).toFixed(2), seed: (v) => String(v | 0), T: (v) => String(v | 0), K: (v) => String(v | 0), nq: (v) => String(Math.round(v)), dU: (v) => (+v).toFixed(4), M: (v) => String(v | 0), sx: (v) => String(v | 0), kp: (v) => (+v).toFixed(3), sw: (v) => (+v).toFixed(2), st2: (v) => (+v > 0 ? "bosons" : +v < 0 ? "fermions" : "distinct"), U: (v) => (+v).toFixed(2), uw: (v) => (+v).toFixed(2), qq: (v) => String(v | 0), gt: (v) => String(v | 0) };
     const _qIn = (el) => { const s = el.dataset.qn, x = +el.value, k = s === "lgK" ? "K" : s === "lgN" ? "nq" : s, v = s === "lgK" ? Math.round(Math.pow(10, x)) : s === "lgN" ? Math.round(Math.pow(10, x) * 10) / 10 : x; return [k, v, _qLab[k](v)]; };   // slider → [knob, value, label]
     const _qSl = (k, v) => k === "K" ? ["lgK", Math.log10(Math.max(1, v))] : k === "nq" ? ["lgN", Math.log10(Math.max(1, v))] : [k, v];   // knob → [slider, its position]
 
@@ -25226,6 +26843,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
           { const bt = e.target.closest("input[data-bth]"); if (bt) { const l = root.querySelector('[data-bthv="' + bt.dataset.bth + '"]'), lg = bt.dataset.bth === "lgD"; if (l) l.textContent = lg ? Math.pow(10, +bt.value).toExponential(1) : bt.dataset.bth === "gd" ? (+bt.value).toFixed(3) : String(bt.value | 0); _dragSend("bath", () => inj(0, "bath", lg ? { D: Math.pow(10, +bt.value) } : bt.dataset.bth === "gd" ? { gd: +bt.value } : { seed: +bt.value | 0 })); return true; } }   // ◌ the bath (replicated)
           const tp = e.target.closest("input[data-tempo]"); if (tp) { const tv = document.getElementById(containerId + "-tv"); if (tv) tv.textContent = (+tp.value).toFixed(2); _dragSend("tempo", () => inj(_viewSlot, "slottempo", { slot: _viewSlot, s: +tp.value })); return true; }
           const lkr = e.target.closest("input[data-linkrate]"); if (lkr) { const lrv = document.getElementById(containerId + "-lrv"); if (lrv) lrv.textContent = (+lkr.value).toFixed(2); _dragSend("linkrate", () => inj(_viewSlot, "linkrate", { s: +lkr.value })); return true; }
+          const smk = e.target.closest("input[data-slotmko]"); if (smk) { const mv = document.getElementById(containerId + "-mkov"), aV = +smk.value, dsT = _slotDsRead("a" + (Math.round(aV * 1e5) / 1e5), _viewSlot); if (mv) mv.textContent = `→α ${aV.toFixed(3)}${dsT ? " · d_s " + dsT : ""}`; return true; }
           { const em = e.target.closest("input[data-em]"); if (em) { const l = root.querySelector('[data-emv="' + em.dataset.em + '"]'); if (l) l.textContent = _emFmt(em.dataset.em, +em.value); _dragSend("emit", () => { if (em.dataset.em === "k" || em.dataset.em === "θ") _emKick(_viewSlot, false); _emitSend(_viewSlot); }); return true; } }   // ✦ emitter — LIVE on drag, like β (+ the kick when on)
           { const rf = e.target.closest("input[data-r3f]"); if (rf) { const l = root.querySelector("[data-r3fv]"); if (l) l.textContent = String(+rf.value); _dragSend("r3f", () => inj(0, "hololive", { on: true, patch: { view: "field", lensT: +rf.value | 0 } })); return true; } }   // ◎ the eye's focus on the 3D scene (replicated, live)
           { const r3 = e.target.closest("input[data-r3]"); if (r3) { const l = root.querySelector('[data-r3v="' + r3.dataset.r3 + '"]'); if (l) l.textContent = r3.dataset.r3 === "d" ? (+r3.value ? String(+r3.value) : "0 (eye.js)") : (+r3.value) + "°"; _dragSend("obj3d", () => _obj3dSend(_viewSlot)); return true; } }   // ■ ▲ ⌂ ◎ LIVE: a steer (the pin re-targets, the field follows by the lock — no re-seed)
@@ -25491,10 +27109,12 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
               if (P.q) inj(0, "quant", P.q);
               //   ⚛ a step { settle } waits on the PHYSICS, not a clock (pace on beats): polled from the replicated series — the ramp over and the two wells settled
               //   twice running (coherence ≥ 0.98, |winding| ≤ 1.5 mrad/beat), or maxBeats after the preset began; then the step's replicated verbs
-              const _settleRun = (b, o) => { const B0 = world.getNodeState("register")?.kstep | 0; let ok2 = 0; const tick = () => { const rg = world.getNodeState("register"), kN = rg?.kstep | 0, r = rg?.bath?.rp, L = _bec.last, rampOver = !!r && (r.at | 0) > B0 && kN >= (r.at | 0) + (+r.tau || 0) + 40;   /* (THIS run's ramp — begun after the preset — over, + 40 beats: the window's reads all cold) */
+              const _settleRun = (b, o) => { const B0 = world.getNodeState("register")?.kstep | 0; let ok2 = 0; const tick = () => { const rg = world.getNodeState("register"), kN = rg?.kstep | 0;
+                  if (o.afterBeats > 0) { if (kN - B0 >= o.afterBeats) { const rr = [_becAct(+b.slice(3)), ...(Array.isArray(o.then) ? o.then.map((m) => _becAct(m | 0)) : [])].join(" · then "), el = root.querySelector("[data-qbecv]"); if (el) el.textContent = rr; return; } window.__qRowT.push(setTimeout(tick, 400)); return; }
+                  const r = rg?.bath?.rp, L = _bec.last, rampOver = !!r && (r.at | 0) > B0 && kN >= (r.at | 0) + (+r.tau || 0) + 40;   /* (THIS run's ramp — begun after the preset — over, + 40 beats: the window's reads all cold) */
                   const set = o.cond === "cold" ? rampOver && L && L.f0 != null && L.f0 >= 0.8 : rampOver && L && L.zc != null && L.zc >= 0.995 && L.zw != null && Math.abs(L.zw) <= 0.0006;   /* (cold: one condensate — N₀/N ≥ 0.8 after this run's ramp) */   /* (the slow preset's state: coherence 1.000, winding 0.2 mrad/beat — MEASURED; 0.98 / 1.5 released mid-drift) */ ok2 = set ? ok2 + 1 : 0;
                   if (ok2 >= 2 || kN - B0 > (o.maxBeats || 3000)) { const rr = [_becAct(+b.slice(3)), ...(Array.isArray(o.then) ? o.then.map((m) => _becAct(m | 0)) : [])].join(" · then "), el = root.querySelector("[data-qbecv]"); if (el) el.textContent = rr + (ok2 >= 2 ? (o.cond === "cold" ? " (condensed: N₀/N " + L.f0.toFixed(3) + ")" : " (settled: coherence " + L.zc.toFixed(3) + ", winding " + (1000 * L.zw).toFixed(2) + " mrad/beat)") : " (not settled within " + (o.maxBeats || 3000) + " beats)"); return; }
-                  window.__qRowT.push(setTimeout(tick, 500)); }; window.__qRowT.push(setTimeout(tick, 2000)); };
+                  window.__qRowT.push(setTimeout(tick, 500)); }; window.__qRowT.push(setTimeout(tick, o.afterBeats > 0 ? 500 : 2000)); };
               for (const [b, t] of P.s) { if (t && typeof t === "object" && t.settle && /^bec[0-9]{1,2}$/.test(b)) { _settleRun(b, t); continue; } window.__qRowT.push(setTimeout(() => { if (Array.isArray(b)) inj(0, b[0], b[1]); else if (/^bec[0-9]{1,2}$/.test(b)) { const r = _becAct(+b.slice(3)), el = root.querySelector("[data-qbecv]"); if (el) el.textContent = r; } else root.querySelector('button[data-qb="' + b + '"]')?.click(); }, 400 + t)); } return; } }   /* (⚛ bec<n>: the condensate's act n) */
           { const ep = e.target.closest?.("select[data-qescpre]"); if (ep) { const P = _ESC_PRE[+ep.value]; ep.value = ""; if (P) { const r = _escPreset(_viewSlot, P), el = document.getElementById(containerId + "-qesc"); if (el) el.textContent = "⫴ preset " + P.n + " on " + SLOTS[_viewSlot] + ": " + (typeof r === "object" ? JSON.stringify(r).slice(0, 240) : String(r)) + (P.k === "meta" ? " — open ⌖ for Γ, ⫴◐holo for the hologram's Γ" : " — ⫴esolve for the exact Γ"); } return; } }   // ⫴ a tunnelling preset (replicated verbs)
           //   ⊞G: the grid size. The verb only AGREES on the size (a running program cannot resize); the reload
@@ -25646,6 +27266,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
           { const qs = e.target.closest("input[data-qsep]"); if (qs) { inj(0, "quant", { sep: qs.checked ? 1 : 0 }); _qTwoLive("sep", qs.checked ? 1 : 0); return; } const qt = e.target.closest("input[data-qct]"); if (qt) { inj(0, "quant", { qct: String(qt.value) }); return; } }   // ⚇sep · ⊞ the circuit text (replicated)
           const tp = e.target.closest("input[data-tempo]"); if (tp) { inj(s, "slottempo", { slot: s, s: +tp.value }); return; }   // ⧗ this slot's clock tempo → register (replicated, on 'change')
           const lkr = e.target.closest("input[data-linkrate]"); if (lkr) { inj(s, "linkrate", { s: +lkr.value }); return; }   // ⧗k this slot's kinetic linkrate → slot (replicated, on 'change')
+          const smk = e.target.closest("input[data-slotmko]"); if (smk) { const stS = world.getNodeState("slot_" + s), regM = world.getNodeState("register")?.medium, bp = _mkParse(String(stS?.pot?.mko || (regM ? _mkKey(regM) : ""))), mko = _mkKey({ ...(bp.maxBands ? { bands: bp.maxBands } : {}), ...(bp.tilt ? { tilt: bp.tilt } : {}), alpha: +smk.value }); inj(s, "slotmko", { mko, matchCk: _slotMkoMatchCk }); return; }   // ◇ per-slot spectral dimension pot.mko (+ optional =c_K stiffness matching, replicated on release)
           const qs = e.target.closest("input[data-qspin]");   if (qs)  { inj(0, "qspin",   { qspin:   +qs.value  }); return; }   // GLOBAL (via slot 0 → register)
           const qr = e.target.closest("input[data-qrate]");   if (qr)  { inj(0, "qrate",   { qrate:   +qr.value  }); if (_qSheafIs()) window.ahc.qsheaf(0, 1, +qr.value, true, [1, 0, 0]); return; }
           { const _qp = e.target.closest("input[data-qpose]");
@@ -25746,7 +27367,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
           root.querySelectorAll("button[data-cm]").forEach((b) => { const t = _colorMode === "phase" ? "∠phase" : _colorMode === "spectral" ? "◈spectral" : "amp"; if (b.textContent !== t) b.textContent = t; b.style.background = "#2a3f5a"; });
           root.querySelectorAll("button[data-tfpick]").forEach((b) => { b.style.background = _tfPick ? "#3a2a10" : "#1b1b1b"; b.style.color = _tfPick ? "#e3b341" : "#8b949e"; });
           root.querySelectorAll("button[data-vtx]").forEach((b) => { const t = _vtxOn ? "◌ " + (_vtxN ? "+" + _vtxN[0] + " −" + _vtxN[1] : "…") : "◌ vortices"; if (b.textContent !== t) b.textContent = t; b.style.background = _vtxOn ? "#3a1a1a" : "#1b1b1b"; b.style.color = _vtxOn ? "#ff8080" : "#8b949e"; });
-          root.querySelectorAll("button[data-spavg]").forEach((b) => { const sh = (_space === "k" || _space === "phase") && _viewSlot === _BEC.slot && _becIsOn(), t = _spAvg ? "⌛avg" : "⚡live", d = sh ? "" : "none"; if (b.style.display !== d) b.style.display = d; if (b.textContent !== t) b.textContent = t; });
+          root.querySelectorAll("button[data-spavg]").forEach((b) => { const sh = (_space === "k" || _space === "phase") && _viewSlot === _becSlot() && _becIsOn(), t = _spAvg ? "⌛avg" : "⚡live", d = sh ? "" : "none"; if (b.style.display !== d) b.style.display = d; if (b.textContent !== t) b.textContent = t; });
           { const _ov = _tmOv(); if (_ov && _space !== "Tm" && _space !== "Bg" && _ov.style.display !== "none") _ov.style.display = "none"; }   /* (the modes overlay only in its own view) */
           root.querySelectorAll("button[data-space]").forEach((b) => { const t = _space === "k" ? "space k" : _space === "phase" ? "space W(x,k)" : _space === "amb" ? "space A(τ,ν)" : _space === "tf" ? "space t-f" : _space === "T" ? "space T(x,y)" : _space === "F" ? "space F(x,k)" : _space === "Fn" ? "space F(x,y)" : _space === "Fa" ? "space Δ−⟨Δ⟩" : _space === "Fe" ? "space N(x,E)" : _space === "Bg" ? "space normal frame" : _space === "Tm" ? "space modes" : "space x"; if (b.textContent !== t) b.textContent = t; b.style.background = _space === "x" ? "#1b1b1b" : "#3a2a10"; b.style.color = _space === "x" ? "#8b949e" : "#e3b341"; });
           { const sg = root.querySelector('details[data-grp="spec"]'); if (sg) { const d = _colorMode === "spectral" ? "" : "none"; if (sg.style.display !== d) sg.style.display = d; } }
@@ -25777,7 +27398,7 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
                 sv.textContent = `${_shardName} · seam-glue ${g == null ? "—" : g.toFixed(6)} · ${X.ok ? "x-space ∝|R|" : "declaration-only (FLOPs global)"}`; } } } };
         root.addEventListener("click", (e) => {
           { const sa = e.target.closest("button[data-spavg]"); if (sa) { _spAvg = !_spAvg; _hiDisp(); return; } }   // ⚛ k / W: ⚡live ↔ ⌛avg (this peer)
-          { const sp = e.target.closest("button[data-space]"); if (sp) { _space = _space === "x" ? "k" : _space === "k" ? "phase" : _space === "phase" ? "amb" : _space === "amb" ? "tf" : _space === "tf" ? "T" : _space === "T" ? "F" : _space === "F" ? "Fn" : _space === "Fn" ? "Fa" : _space === "Fa" ? "Fe" : _space === "Fe" ? "Tm" : _space === "Tm" ? "Bg" : "x"; if (_space === "tf" && (!_tfP.on || _tfP.slot !== _viewSlot)) _tfReset(_viewSlot);   /* (the recorder runs in the background: t-f opens WITH its history) */ if (_space === "T") _husReset(_viewSlot); else _husP.on = false; _spInfo(_space === "k" ? "space k · |ψ̂(k)|², log, k 0 at the centre" + (_viewSlot === _BEC.slot && _becIsOn() ? (_spAvg ? " — the condensate's time-of-flight average (⌛avg: updated at the read beats)" : " — this frame's (⚡live; ⌛avg: the replicated time-of-flight average)") : "") : _space === "phase" ? "space W(x,k) · the Wigner function: x across, k_x up, orange > 0, blue < 0 (interference)" + (_viewSlot === _BEC.slot && _becIsOn() ? (_spAvg ? " — the condensate's average over the trap's rows (⌛avg)" : " — this frame's, over all rows (⚡live; ⌛avg: the replicated average)") : " — summed over all rows") : _space === "Fn" ? "space F(x,y) · the FERMIONS in real space (⚛F ⑧ ⑨ ⑬, live): the density of both spins on the medium's lattice (violet), the pair field Δ over it (brightness |Δ|, hue its phase) — ⑬: watch the sea fill from noise, then the gap open" : _space === "F" ? "space F(x,k) · the FERMIONS in phase space (⚛F ⑧ the live BdG): the Wigner function of the one-body ρ(x, x′) along the centre row — x across, k_x up (±π/2 ≈ 1.3 k_F: the lattice's integer lags) — orange the sea (blue < 0), green |W| of the pairs κ (the Cooper pairs: a band at |k| ≈ k_F, a blob when bound); redrawn at each iteration, a blue edge when the medium was just re-read — in ⑭ (the native field) the SAME picture from the per-mode FORMULAS: n_k(x) = ½(1 − ξ/E), κ_k(x) = Δ/2E on the medium's own ε(k_x, k_y), summed over k_y — no orbitals" : _space === "Bg" ? "space normal frame · THE CONDENSATE's OWN NORMAL FRAME (the particle–hole boost made a frame): each collective excitation of the slot in view one complex amplitude b_j, a pure turn at its own ω_j — a disc on the ladder of ω (size: |b_j|, log), its hand the phase (it turns at ω_j: the quasi-particle's clock), its kind (dipole, breathing, quadrupole …); below, the four lowest modes' shapes. Kick the cloud (or let the bath stir it) and the hands keep turning while the field itself looks tangled. Needs a condensate in a trap on the slot" : _space === "Tm" ? "space modes · THE TRAP's OWN MODES of the slot in view (the medium's own Ω + its trap, tracked live on the living operator): top — the ladder, each mode at its |ℓ| (across) and its energy (down from the lowest), its disc the field's weight in it (log), its colour the coefficient's phase (in a residency ㊿ the colours turn, each at e^{iE_n·τ}); bottom — the six lowest modes (red +, blue −). Needs a trap on the slot" : _space === "Fe" ? "space N(x,E) · the LOCAL SPECTRUM along the centre row, per mode (⚛F ⑭ the native field; ⑧ ⑨ ⑬ at the live BdG's Δ(x)): x across, E up (μ at the dotted line) — N(x, E) = Σ_k u_k²δ(E − E_k) + v_k²δ(E + E_k) on the medium's own ε: the gap 2|Δ(x)| open at μ, closing toward the cloud's edge (what a tunnelling tip / RF reads); local — a vortex core's bound states are the cells' (ahc.ferCell)" : _space === "amb" ? "space A(τ,ν) · the ambiguity function (W's Fourier transform): the lag τ across, ν up; the auto-terms at the centre, a coherence between parts d apart at τ = ±d" : ""); _hiDisp(); return; } }   // ⚛ space: x → k → phase → A → t-f → T(x,y)
+          { const sp = e.target.closest("button[data-space]"); if (sp) { _space = _space === "x" ? "k" : _space === "k" ? "phase" : _space === "phase" ? "amb" : _space === "amb" ? "tf" : _space === "tf" ? "T" : _space === "T" ? "F" : _space === "F" ? "Fn" : _space === "Fn" ? "Fa" : _space === "Fa" ? "Fe" : _space === "Fe" ? "Tm" : _space === "Tm" ? "Bg" : "x"; if (_space === "tf" && (!_tfP.on || _tfP.slot !== _viewSlot)) _tfReset(_viewSlot);   /* (the recorder runs in the background: t-f opens WITH its history) */ if (_space === "T") _husReset(_viewSlot); else _husP.on = false; _spInfo(_space === "k" ? "space k · |ψ̂(k)|², log, k 0 at the centre" + (_viewSlot === _becSlot() && _becIsOn() ? (_spAvg ? " — the condensate's time-of-flight average (⌛avg: updated at the read beats)" : " — this frame's (⚡live; ⌛avg: the replicated time-of-flight average)") : "") : _space === "phase" ? "space W(x,k) · the Wigner function: x across, k_x up, orange > 0, blue < 0 (interference)" + (_viewSlot === _becSlot() && _becIsOn() ? (_spAvg ? " — the condensate's average over the trap's rows (⌛avg)" : " — this frame's, over all rows (⚡live; ⌛avg: the replicated average)") : " — summed over all rows") : _space === "Fn" ? "space F(x,y) · the FERMIONS in real space (⚛F ⑧ ⑨ ⑬, live): the density of both spins on the medium's lattice (violet), the pair field Δ over it (brightness |Δ|, hue its phase) — ⑬: watch the sea fill from noise, then the gap open" : _space === "F" ? "space F(x,k) · the FERMIONS in phase space (⚛F ⑧ the live BdG): the Wigner function of the one-body ρ(x, x′) along the centre row — x across, k_x up (±π/2 ≈ 1.3 k_F: the lattice's integer lags) — orange the sea (blue < 0), green |W| of the pairs κ (the Cooper pairs: a band at |k| ≈ k_F, a blob when bound); redrawn at each iteration, a blue edge when the medium was just re-read — in ⑭ (the native field) the SAME picture from the per-mode FORMULAS: n_k(x) = ½(1 − ξ/E), κ_k(x) = Δ/2E on the medium's own ε(k_x, k_y), summed over k_y — no orbitals" : _space === "Bg" ? "space normal frame · THE CONDENSATE's OWN NORMAL FRAME (the particle–hole boost made a frame): each collective excitation of the slot in view one complex amplitude b_j, a pure turn at its own ω_j — a disc on the ladder of ω (size: |b_j|, log), its hand the phase (it turns at ω_j: the quasi-particle's clock), its kind (dipole, breathing, quadrupole …); below, the four lowest modes' shapes. Kick the cloud (or let the bath stir it) and the hands keep turning while the field itself looks tangled. Needs a condensate in a trap on the slot" : _space === "Tm" ? "space modes · THE TRAP's OWN MODES of the slot in view (the medium's own Ω + its trap, tracked live on the living operator): top — the ladder, each mode at its |ℓ| (across) and its energy (down from the lowest), its disc the field's weight in it (log), its colour the coefficient's phase (in a residency ㊿ the colours turn, each at e^{iE_n·τ}); bottom — the six lowest modes (red +, blue −). Needs a trap on the slot" : _space === "Fe" ? "space N(x,E) · the LOCAL SPECTRUM along the centre row, per mode (⚛F ⑭ the native field; ⑧ ⑨ ⑬ at the live BdG's Δ(x)): x across, E up (μ at the dotted line) — N(x, E) = Σ_k u_k²δ(E − E_k) + v_k²δ(E + E_k) on the medium's own ε: the gap 2|Δ(x)| open at μ, closing toward the cloud's edge (what a tunnelling tip / RF reads); local — a vortex core's bound states are the cells' (ahc.ferCell)" : _space === "amb" ? "space A(τ,ν) · the ambiguity function (W's Fourier transform): the lag τ across, ν up; the auto-terms at the centre, a coherence between parts d apart at τ = ±d" : ""); _hiDisp(); return; } }   // ⚛ space: x → k → phase → A → t-f → T(x,y)
           { const vb = e.target.closest("button[data-vtx]"); if (vb) { _vtxOn = !_vtxOn; _vtxN = null; _vtxErr = null; if (_vtxOn && _space !== "x") { _space = "x"; _husP.on = false; } _hiDisp(); return; } }   // ◌ the vortex overlay (it draws over the FIELD: space x)
           { const cm0 = e.target.closest("button[data-cm]"); if (cm0 && _space !== "x") { _space = "x"; _husP.on = false; _spInfo(""); _hiDisp(); return; } }   // (a colour click in a space mode: back to the field — x — in the current colour)
           const cm = e.target.closest("button[data-cm]"); if (cm) { _colorMode = _colorMode === "amp" ? "phase" : _colorMode === "phase" ? "spectral" : "amp"; _spcPend.length = 0; _hiDisp(); return; }   // amp → ∠phase → ◈spectral
@@ -25809,6 +27430,21 @@ Set the ⌗ chip back to ⌗a for the exact round trip.">⚠ band ⌗${b === "co
           if (cg) { const r = world.getNodeState("register"); inj(0, "clockgrain", { grain: (r?.clockGrain ?? "mean") === "mean" ? "cycle" : "mean" }); return; }
           const cc = e.target.closest("button[data-coupclk]");   // ⧗ coupling clock: retarded ⇄ lock
           if (cc) { const r = world.getNodeState("register"); inj(0, "setcoup", { coupMode: (r?.coupMode ?? "retarded") === "lock" ? "retarded" : "lock" }); return; }
+          const smck = e.target.closest("button[data-slotmkock]");   // ◇ =c_K matched stiffness toggle for per-slot spectral dimension slider
+          if (smck) { _slotMkoMatchCk = !_slotMkoMatchCk; smck.style.background = _slotMkoMatchCk ? "#132a3a" : "#1b1b1b"; smck.style.color = _slotMkoMatchCk ? "#7ee7c9" : "#8b949e"; return; }
+          const smrs = e.target.closest("button[data-slotmkorst]");   // ◇ clear per-slot pot.mko back to global medium
+          if (smrs) { inj(_viewSlot, "slotmko", { mko: null, matchCk: _slotMkoMatchCk }); return; }
+          const vnb = e.target.closest("button[data-vnact]");   // ⚛ ㊺″ live Von Neumann Quine mutations (P1 only) & Parent Ablation (P2+P1)
+          if (vnb) { const act = vnb.dataset.vnact, p1 = Math.min(2, NS - 1), p2 = Math.min(3, NS - 1);
+            if (act === "flip") inj(p1, "vnplate", { flip: true });
+            else if (act === "sym") inj(p1, "vnplate", { toggleSym: true });
+            else if (act === "tag") inj(p1, "vnplate", { incTag: true });
+            else if (act === "ablate") inj(p2, "vnablate", {});
+            return; }
+          const agb = e.target.closest("button[data-algact]");   // ⚛ ㊺‴ live Algebraic-Geometric λ-Calculus combinators (P1/V) & Fusion Gate port B toggle
+          if (agb) { window.ahc?.algOp?.(agb.dataset.algact); return; }
+          const shb = e.target.closest("button[data-shact]");   // ⚛ ㊻ live Coherent Sheaf & SL(2,ℤ) Fourier–Mukai operations
+          if (shb) { window.ahc?.cohOp?.(shb.dataset.shact); return; }
           const hm = e.target.closest("button[data-homog]");   // homogeneous slots (all → SOURCE's ring/clock) toggle
           if (hm) { const r = world.getNodeState("register"); inj(0, "homog", { on: r?.homog === false }); return; }
             //   NO TEXTURE RETIRE HERE (2026-09-26, user: "on the peer who clicks, the field restarts turbulating like a
@@ -26312,7 +27948,15 @@ CALIBRATION vs mu1 (measured): mu1 injects ψ += (_pinBeta · lensβ)·att with 
           const _j = (_rg?.homog !== false && !(_rg?.ownClk || []).includes(i)) ? SOURCE : i, _c = _rg?.clk, _ck = document.getElementById(containerId + "-clk");
           if (_ck && _c) _ck.textContent = `τ ${(+_c.P[_j] || 0).toFixed(1)} · s ${(+_c.s[_j] || 0).toFixed(2)}${_j !== i ? " (W's)" : ""} · cyc ${FRESNEL.cycleOf(+_c.A[_j] || 0)}`;
           const _gb = root.querySelector("button[data-clkgrain]"); if (_gb) _gb.textContent = (_rg?.clockGrain ?? "mean") === "mean" ? "⧗mean" : "⧗cyc";
-          const _cb = root.querySelector("button[data-coupclk]"); if (_cb) { const lk = (_rg?.coupMode ?? "retarded") === "lock"; _cb.textContent = lk ? "⧗lock" : "⧗ret"; _cb.style.background = lk ? "#2a2413" : "#1b1b1b"; } }
+          const _cb = root.querySelector("button[data-coupclk]"); if (_cb) { const lk = (_rg?.coupMode ?? "retarded") === "lock"; _cb.textContent = lk ? "⧗lock" : "⧗ret"; _cb.style.background = lk ? "#2a2413" : "#1b1b1b"; }
+          const _mkEl = root.querySelector("input[data-slotmko]"), _mkDrag = document.activeElement === _mkEl, _mkv = document.getElementById(containerId + "-mkov");
+          const _ownMk = sst?.pot?.mko ? String(sst.pot.mko) : "", _effMk = _ownMk || String(_rg?.medium ? _mkKey(_rg.medium) : "");
+          const _mkAl = (() => { const mp = _mkParse(_effMk); return Number.isFinite(mp.alpha) ? mp.alpha : (MEDIUM_K.alpha ?? 0.03); })();
+          if (!_mkDrag) { const dsT = _slotDsRead(_effMk, i), lbl = _ownMk ? `α ${_mkAl.toFixed(3)}${dsT ? " · d_s " + dsT : ""}` : `glob (${_mkAl.toFixed(3)}${dsT ? "·" + dsT : ""})`;
+            if (_mkv && _mkv.textContent !== lbl) _mkv.textContent = lbl;
+            if (_mkEl && Math.abs(+_mkEl.value - Math.max(0, Math.min(0.12, _mkAl))) > 1e-6) _mkEl.value = "" + Math.max(0, Math.min(0.12, _mkAl)); }
+          const _ckB = root.querySelector("button[data-slotmkock]"); if (_ckB) { _ckB.style.background = _slotMkoMatchCk ? "#132a3a" : "#1b1b1b"; _ckB.style.color = _slotMkoMatchCk ? "#7ee7c9" : "#8b949e"; }
+          const _rsB = root.querySelector("button[data-slotmkorst]"); if (_rsB) { _rsB.style.color = _ownMk ? "#a371f7" : "#666"; } }
         const av = document.getElementById(containerId + "-av"); if (av) av.textContent = `∠${(ops[i].phase ?? 0).toFixed(2)}`;   // the register ∠ (att+/− rotates it; reflects on other peers)
         const lv = document.getElementById(containerId + "-lv"); if (lv) { const lmv = sst?.linMode ?? 0; lv.textContent = lmv === 1 ? "linear (disperses)" : lmv === 2 ? "sharp trap" : lmv === 3 ? "bootstrap (NO PIN: ✦ pump × β · loss · SPM · ✿ wells)" + ((() => { const rg = world.getNodeState("register"), pumped = (sst?.tileItems || []).some((x) => x.kind === "source") || !!rg?.cav?.[_viewSlot] || (rg?.edge?.[_viewSlot] || []).some((v, j) => j !== _viewSlot && v) || _cgEdges(rg).some((e) => e.a === _viewSlot || e.b === _viewSlot); return pumped ? "" : " — ⚠ NO PUMP: nothing feeds this slot, so the light only DECAYS at the loss (MEASURED energy 152 → 1e-58 in ~800 beats). ◈ fts / bank show the true brightness (black); line rescales every frame to its own peak and ends on the GPU's f32 floor (blocky patches). Add a ✦ emitter (the pump) or a ⟲ cavity"; })()) : lmv === 4 ? "⇋ DS-II exact (integrable, reversible — free: no pin, no cap, no loss)" : "nonlinear";
           const bw = root.querySelector("[data-bootw]"); if (bw) bw.style.display = lmv === 3 ? "inline-flex" : "none"; const bl = root.querySelector("input[data-bootloss]"), blv = root.querySelector("[data-bootlossv]"), L = Number.isFinite(+sst?.bootLoss) ? +sst.bootLoss : 0.01;
@@ -26408,7 +28052,10 @@ CALIBRATION vs mu1 (measured): mu1 injects ψ += (_pinBeta · lensβ)·att with 
                 for (const k of Object.keys(_qLab)) { const [s, x] = _qSl(k, +_q[k]), el = root.querySelector('input[data-qn="' + s + '"]'), lb = root.querySelector('[data-qnv="' + s + '"]'); if (!el || document.activeElement === el) continue; if (Math.abs(+el.value - x) > 1e-6) el.value = String(x); const t = _qLab[k](_q[k]); if (lb && lb.textContent !== t) lb.textContent = t; }
                 _pclkDraw(root.querySelector("canvas[data-qpclk]"), root.querySelector("[data-qpclkv]"));   // ⚛ the ⚇ pair screen
                 _labTick(root, _q);   // 🧪 the labs: the menu's mirror, the legend, a pending run
-                { const bv = root.querySelector("[data-qbecv]"); if (bv) { const t = _becIsOn() ? _becLine() : (bv.textContent && !/^⚛ condensate: off/.test(bv.textContent) ? "⚛ condensate: off (choose an act to run it)" : bv.textContent); if (t != null && bv.textContent !== t) bv.textContent = t; _becDraw(root.querySelector("canvas[data-qbeccv]")); _becDrawW(root.querySelector("canvas[data-qbecw]")); if (performance.now() - (_becWvT || 0) > 1000) { _becWvT = performance.now(); _becDrawWV(root.querySelector("canvas[data-qbecwv]"), root.querySelector("[data-qbecwvv]")); } } }   // ⚛ the condensate (· its Wigner–Ville ≤ 1 Hz)
+                { const vbar = root.querySelector("[data-vnbar]"); if (vbar) { const vd = ((_q.bcN | 0) === 66 && _becIsOn()) ? "flex" : "none"; if (vbar.style.display !== vd) vbar.style.display = vd; }
+                  const abar = root.querySelector("[data-algbar]"); if (abar) { const ad = ((_q.bcN | 0) === 67 && _becIsOn()) ? "flex" : "none"; if (abar.style.display !== ad) abar.style.display = ad; const kb = abar.querySelector('button[data-algact="toggleKernel"]'); if (kb) { const onR = ((_q.bcAgK | 0) === 1); const kt = onR ? "k: e^{−ik·a} ✓" : "k: Gauss ⇄ e^{−ik·a}"; if (kb.textContent !== kt) kb.textContent = kt; kb.style.background = onR ? "#1b4721" : "#162d26"; kb.style.borderColor = onR ? "#56d364" : "#2ea043"; } const qb = abar.querySelector('button[data-algact="toggleQuine"]'); if (qb) { const onQ = ((_q.bcAgQ | 0) === 1); const qt = onQ ? "⟲ Quine: ON ✓" : "⟲ Quine (f⊛f)"; if (qb.textContent !== qt) qb.textContent = qt; qb.style.background = onQ ? "#123842" : "#162538"; qb.style.borderColor = onQ ? "#76e3ea" : "#2d6f7a"; } const mb = abar.querySelector('button[data-algact="metaStep"]'); if (mb) { const ma = Number.isFinite(+_q.bcAgA) ? +_q.bcAgA : 0; const onM = Math.abs(ma) > 1e-6; const mt = onM ? `F^a: ${ma.toFixed(2)} (${Math.round(ma * 90)}°) ✓` : "F^a: 0 (0°)"; if (mb.textContent !== mt) mb.textContent = mt; mb.style.background = onM ? "#382259" : "#241c38"; mb.style.borderColor = onM ? "#d2a8ff" : "#593d87"; } const sb2 = abar.querySelector('button[data-algact="cycleSym"]'); if (sb2) { const sv = Math.max(0, Math.min(2, _q.bcAgS | 0)); const stxt = ["G: Z₂", "G: C₄ (p4) ✓", "G: p4g / D₄ ✓"][sv]; if (sb2.textContent !== stxt) sb2.textContent = stxt; sb2.style.background = sv === 2 ? "#352154" : sv === 1 ? "#1c3352" : "#1a2238"; sb2.style.borderColor = sv === 2 ? "#d2a8ff" : sv === 1 ? "#79c0ff" : "#485496"; } const fmb = abar.querySelector('button[data-algact="cycleFmD"]'); if (fmb) { const isFm = ((_q.bcAg | 0) === 11); const fd = (+_q.bcShD | 0) || 3; const ftxt = `FM d: ${fd > 0 ? "+" : ""}${fd}${isFm ? " ✓" : ""}`; if (fmb.textContent !== ftxt) fmb.textContent = ftxt; fmb.style.background = isFm ? "#123a47" : "#122a33"; fmb.style.borderColor = isFm ? "#58d1eb" : "#24687d"; } }
+                  const sbar = root.querySelector("[data-shbar]"); if (sbar) { const sd3 = ((_q.bcN | 0) === 68 && _becIsOn()) ? "flex" : "none"; if (sbar.style.display !== sd3) sbar.style.display = sd3; }
+                  const bv = root.querySelector("[data-qbecv]"); if (bv) { const t = _becIsOn() ? _becLine() : (bv.textContent && !/^⚛ condensate: off/.test(bv.textContent) ? "⚛ condensate: off (choose an act to run it)" : bv.textContent); if (t != null && bv.textContent !== t) bv.textContent = t; _becDraw(root.querySelector("canvas[data-qbeccv]")); _becDrawW(root.querySelector("canvas[data-qbecw]")); if (performance.now() - (_becWvT || 0) > 1000) { _becWvT = performance.now(); _becDrawWV(root.querySelector("canvas[data-qbecwv]"), root.querySelector("[data-qbecwvv]")); } } }   // ⚛ the condensate (· its Wigner–Ville ≤ 1 Hz · ㊺″ Von Neumann, ㊺‴ λ-calculus & ㊻ Coherent Sheaf bars)
                 { const fv = root.querySelector("[data-qferv]"); if (fv) { _pipGateTick(); const t = _mjLine() || _ferLine(); if (t != null && fv.textContent !== t) fv.textContent = t; _ferDraw(root.querySelector("canvas[data-qfercv]")); } }   // ⚛F the fermions
                 { const hv = root.querySelector("[data-qhomv]"); if (hv) { const t = _hmIsOn() ? _homLine() : (hv.textContent && !/^⚇ splitter: off/.test(hv.textContent) ? "⚇ splitter: off (choose an act to run it)" : hv.textContent); if (t != null && hv.textContent !== t) hv.textContent = t; } }   /* (off: no stale numbers) */   // ⚇ HOM: the live coincidences
                 { const pv = root.querySelector("[data-qpduv]"); if (pv && _pdIsOn() && performance.now() - (_pdLineT || 0) > 1000) { _pdLineT = performance.now(); const t = _pdLine(); if (t && pv.textContent !== t) pv.textContent = t; } else if (pv && !_pdIsOn() && pv.textContent && !/^⚇ which-path: off/.test(pv.textContent)) pv.textContent = "⚇ which-path: off (choose an act to run it)"; }   /* (off: no stale numbers) */   /* (≤ 1 Hz: the trace distance's eigen-solve) */   // ⚇ which-path by a particle: the live V / D

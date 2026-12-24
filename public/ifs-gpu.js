@@ -1757,10 +1757,1315 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
     this._eyePass(this._hutP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.G, this._G); gl.uniform1i(U.K, K); gl.uniform4fv(U.inv, inv); gl.uniform2fv(U.t, tr); }); }
   //   applyEyeStirAmp(s, cx, cy, w) — the stirrer's Gaussian as an AMPLITUDE (optional, 2026-11-22; inert unless called): ψ ← ψ·e^{−s·e^{−|x − c|²/w²}} (torus distance) —
   //   a STATIC post's energy inside a damping (imaginary-time) step; a moving stirrer is a drive and stays out of it
-  //   applyEyeStimGain(g, nb, kap, dt) — A RESERVOIR's GAIN, stimulated and saturating (optional, 2026-11-23; inert unless called): per cell r(n) = g·n·(1 − n/nb) − kap (n = |ψ|²),
-  //   ψ ← ψ·e^{r·dt/2} — empty space and a vortex's core lose (−kap), a cloud above the threshold n ≈ kap/g gains up to its balance nb (gain = loss), denser cells lose
-  applyEyeStimGain(g, nb, kap, dt) { const gl = this._gl; if (!dt) return; if (!this._sgP) { this._sgP = this._compileStep(GLSL_STIM_GAIN); this._sgU = Object.fromEntries(['x', 'g', 'nb', 'k', 'dt'].map((n) => [n, gl.getUniformLocation(this._sgP, 'u_' + n)])); } const U = this._sgU;
-    this._scB(); this._eyePass(this._sgP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1f(U.g, g); gl.uniform1f(U.nb, Math.max(1e-9, nb)); gl.uniform1f(U.k, kap); gl.uniform1f(U.dt, dt); }); this._scE(); }
+  //   applyEyeStimGain(g, nb, kap, dt, nCap = 0) — A RESERVOIR's GAIN, stimulated and saturating (optional, 2026-11-23; inert unless called): per cell r(n) = g_eff·n·(1 − n/nb) − kap (n = |ψ|²),
+  //   ψ ← ψ·e^{r·dt/2} — empty space and a vortex's core lose (−kap), a cloud above the threshold n ≈ kap/g gains up to its balance nb (gain = loss), denser cells lose.
+  //   With nCap > 0 (finite-reservoir carrying capacity): g_eff = g · max(0, 1 − N_tot / nCap), where N_tot = Σ|ψ|² is reduced on-GPU into the 1×1 texture _opSclA (zero CPU readback).
+  //   ⚛ PHASE 1 — SHARED ZERO-CPU GPU CORE REDUCTIONS (_reduceEyeEnergy & reduceRayleigh):
+  //   Reusable across Acts 64, 65, 66, 67 (and Phase 3/5):
+  //     1) _reduceEyeEnergy(srcTex, dst='A'): 2-pass scalar L² norm N = Σ|ψ|² into 1×1 _opSclA/_opSclB.
+  //     2) reduceRayleigh(wTex, zTex, dst='B'): 2-pass Hilbert-space Rayleigh reduction
+  //        (‖w‖₂², Re⟨w, z⟩, Im⟨w, z⟩) → λ* = ⟨w, z⟩ / ‖w‖₂² into 1×1 _opSclB/_opSclA (zero CPU readback).
+  _reduceEyeEnergy(srcTex, dst = 'A') {
+    const gl = this._gl, G = this._G;
+    this.opCycleInit();
+    const ur = this._u.energyRows;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+    gl.useProgram(this._progEnergyRows); gl.uniform1i(ur.a, 0); gl.uniform1i(ur.G, G);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+    this._opColFinish(dst);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return dst === 'B' ? this._opSclB : this._opSclA;
+  }
+  reduceRayleigh(wTex, zTex, dst = 'B') {
+    const gl = this._gl, G = this._G;
+    this.opCycleInit();
+    if (!this._rayS) {
+      const pr = this._compileStep(GLSL_BDG_RAY_ROWS), pc = this._compileStep(GLSL_BDG_RAY_COL);
+      const ur = Object.fromEntries(['w', 'z', 'G'].map((n) => [n, gl.getUniformLocation(pr, 'u_' + n)]));
+      const ucol = Object.fromEntries(['rows', 'G'].map((n) => [n, gl.getUniformLocation(pc, 'u_' + n)]));
+      this._rayS = { pr, pc, ur, ucol };
+    }
+    const R = this._rayS;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+    gl.useProgram(R.pr); gl.uniform1i(R.ur.w, 0); gl.uniform1i(R.ur.z, 1); gl.uniform1i(R.ur.G, G);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wTex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, zTex);
+    gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+    const outFbo = dst === 'A' ? this._opSclAFbo : this._opSclBFbo;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo); gl.viewport(0, 0, 1, 1);
+    gl.useProgram(R.pc); gl.uniform1i(R.ucol.rows, 0); gl.uniform1i(R.ucol.G, G);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+    gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return dst === 'A' ? this._opSclA : this._opSclB;
+  }
+  applyEyeStimGain(g, nb, kap, dt, nCap = 0) { const gl = this._gl; if (!dt) return; if (!this._sgP) { this._sgP = this._compileStep(GLSL_STIM_GAIN); this._sgU = Object.fromEntries(['x', 'e', 'g', 'nb', 'k', 'dt', 'ncap'].map((n) => [n, gl.getUniformLocation(this._sgP, 'u_' + n)])); } const U = this._sgU;
+    const cap = Number.isFinite(+nCap) && +nCap > 0 ? +nCap : 0;
+    const src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+    if (cap > 0) this._reduceEyeEnergy(src, 'A');
+    this._scB(); this._eyePass(this._sgP, [cap > 0 ? this._opSclA : src], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.e, 1); gl.uniform1f(U.g, g); gl.uniform1f(U.nb, Math.max(1e-9, nb)); gl.uniform1f(U.k, kap); gl.uniform1f(U.dt, dt); gl.uniform1f(U.ncap, cap); }); this._scE(); }
+  //   applyEyeCavityCouple(maps, kc, nb, dt, nCap = 0, torus = 1, onlyGrow = 0) — PHASE 1 DUAL-RESOLUTION CAVITY-CONDENSATE COUPLER (zero CPU readback):
+  //   Channel 1 (Nonlinear Hutchinson seeding, res > 0): density-weighted mean w̄ = Σ_k |ψ_k|² ψ_k / (Σ_k |ψ_k|² + ε) nucleates daughter rings.
+  //   Channel 2 (Linear Rayleigh-quotient pinning, !onlyGrow && nCap > 0): GLSL_CAV_RAW evaluates unblurred exact/Lanczos-3 linear mean
+  //   w_raw = (1/K) Σ_k ψ(w_k⁻¹ x) → reduceRayleigh(w_raw, ψ) → L²-contractive linear crystal pinning ψ ← ψ + α_pin·(λ* w_raw − ψ)
+  //   gated smoothly on crystal maturity pinGate = smoothstep(0.58, 0.74, N/nCap), locking chiral crystals even with V_ifs = 0!
+  applyEyeCavityCouple(maps, kc, nb, dt, nCap = 0, torus = 1, onlyGrow = 0) { const gl = this._gl, G = this._G, K = Math.min(16, Array.isArray(maps) ? maps.length : 0); if (!K || !(kc > 0) || !dt) return;
+    if (!this._ccP) {
+      this._ccP = this._compileStep(GLSL_CAV_COUPLE);
+      this._ccU = Object.fromEntries(['x', 'e', 'wr', 'ray', 'G', 'K', 'tor', 'og', 'kc', 'nb', 'dt', 'ncap'].map((n) => [n, gl.getUniformLocation(this._ccP, 'u_' + n)]));
+      this._ccU.inv = gl.getUniformLocation(this._ccP, 'u_inv[0]'); this._ccU.t = gl.getUniformLocation(this._ccP, 'u_t[0]');
+    }
+    const U = this._ccU, cap = Number.isFinite(+nCap) && +nCap > 0 ? +nCap : 0, src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+    const inv = new Float32Array(64), tr = new Float32Array(32); for (let k = 0; k < K; k++) { for (let j = 0; j < 4; j++) inv[4 * k + j] = +maps[k].inv[j]; tr[2 * k] = +maps[k].t[0]; tr[2 * k + 1] = +maps[k].t[1]; }
+    const wantPin = !onlyGrow && cap > 0;
+    let wRawTex = src, rayTex = src;
+    if (cap > 0) this._reduceEyeEnergy(src, 'A');
+    if (wantPin) {
+      if (!this._ccRawS) {
+        const pr = this._compileStep(GLSL_CAV_RAW);
+        const ur = Object.fromEntries(['x', 'G', 'K', 'tor'].map((n) => [n, gl.getUniformLocation(pr, 'u_' + n)]));
+        ur.inv = gl.getUniformLocation(pr, 'u_inv[0]'); ur.t = gl.getUniformLocation(pr, 'u_t[0]');
+        const [tex, fbo] = this._makePsiTex();
+        this._ccRawS = { pr, ur, tex, fbo };
+      }
+      const CR = this._ccRawS;
+      this._nlPass(CR.pr, CR.fbo, [src], () => {
+        gl.uniform1i(CR.ur.x, 0); gl.uniform1i(CR.ur.G, G); gl.uniform1i(CR.ur.K, K); gl.uniform1i(CR.ur.tor, torus ? 1 : 0);
+        gl.uniform4fv(CR.ur.inv, inv); gl.uniform2fv(CR.ur.t, tr);
+      });
+      wRawTex = CR.tex;
+      rayTex = this.reduceRayleigh(wRawTex, src, 'B');
+    }
+    this._scB(); this._eyePass(this._ccP, [cap > 0 ? this._opSclA : src, wRawTex, rayTex], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.e, 1); gl.uniform1i(U.wr, 2); gl.uniform1i(U.ray, 3); gl.uniform1i(U.G, G); gl.uniform1i(U.K, K); gl.uniform1i(U.tor, torus ? 1 : 0); gl.uniform1i(U.og, onlyGrow ? 1 : 0); gl.uniform4fv(U.inv, inv); gl.uniform2fv(U.t, tr); gl.uniform1f(U.kc, kc); gl.uniform1f(U.nb, Math.max(1e-9, nb)); gl.uniform1f(U.dt, dt); gl.uniform1f(U.ncap, cap); }); this._scE(); }
+  //   ⚛ ㊺‴ ZERO-CPU GPU WAVE-OPTICAL λ-CALCULUS EVALUATOR (applyEyeBdgConv — C[T²] ⋊ Z₂ crossed-product FFT convolution):
+  //   Evaluates W = φ₊ * ψ + φ₋ * (M_x ψ) = F⁻¹[ F(φ₊)(kx,ky)·F(ψ)(kx,ky) + F(φ₋)(kx,ky)·F(ψ)(-kx,ky) ]
+  //   reading held crystal slots kpSlot (P1 = φ₊) and kmSlot (V = φ₋) directly on GPU with cached k-space spectra,
+  //   then relaxes ψ ← ψ + α·(W_sat − ψ) with zero CPU coordinate decoding and zero CPU readback per beat.
+  invalidateBdgCache() { if (this._bdgS) this._bdgS.key = ''; }
+  applyEyeBdgConv(kpSlot, kmSlot, kc, nb, dt, nCap = 0, kVersion = 0, psfCoeff = 0, frftFwd = null, frftInv = null, texPair = null, sym = 0) {
+    const gl = this._gl, G = this._G;
+    if (!(kc > 0) || !dt) return;
+    if (!this._bdgS) {
+      const mkPP = () => { const [A, fA] = this._makePsiTex(), [B, fB] = this._makePsiTex(); return { A, fA, B, fB, src: 'A' }; };
+      const pk = this._compileStep(GLSL_BDG_CONV_K), pp = this._compileStep(GLSL_BDG_PSF_K);
+      const pm = this._compileStep(GLSL_BDG_MIX);
+      const uk = Object.fromEntries(['psiK', 'kpK', 'kmK', 'G', 'sym', 'psf'].map((n) => [n, gl.getUniformLocation(pk, 'u_' + n)]));
+      const up = Object.fromEntries(['wK', 'G', 'psf'].map((n) => [n, gl.getUniformLocation(pp, 'u_' + n)]));
+      const um = Object.fromEntries(['x', 'w', 'wr', 'e', 'ray', 'G', 'meta', 'kc', 'nb', 'dt', 'ncap'].map((n) => [n, gl.getUniformLocation(pm, 'u_' + n)]));
+      const uc = gl.getUniformLocation(this._progFilmCopy, 'u_src');
+      this._bdgS = { K: mkPP(), W: mkPP(), kpK: this._makePsiTex(), kmK: this._makePsiTex(), pk, pp, pm, uk, up, um, uc, key: '' };
+    }
+    const B = this._bdgS, sp = texPair ? null : this._slotEye[kpSlot], sm = texPair ? null : this._slotEye[kmSlot];
+    const cap = Number.isFinite(+nCap) && +nCap > 0 ? +nCap : 0;
+    const isMeta = !!(frftFwd && frftInv);
+    const needRaw = !isMeta && cap > 0;
+    const src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+    const key = texPair
+      ? `tex:${texPair.keyTag || kVersion}`
+      : `${kpSlot}:${kmSlot}:${kVersion}:${sp ? sp.src : '-'}:${sm ? sm.src : '-'}`;
+    const keep = this._stkAxes; this._stkAxes = null;
+    let wPsfTex, wRawTex;
+    try {
+      if (B.key !== key) {
+        const fftTexInto = (tSrc, dstFbo) => {
+          if (!tSrc) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo); gl.viewport(0, 0, G, G);
+            gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            return;
+          }
+          B.K.src = 'A';
+          this._nlPass(this._progFilmCopy, B.K.fA, [tSrc], () => gl.uniform1i(B.uc, 0));
+          this._fft2dS(B.K, false);
+          const kTex = B.K.src === 'A' ? B.K.A : B.K.B;
+          this._nlPass(this._progFilmCopy, dstFbo, [kTex], () => gl.uniform1i(B.uc, 0));
+        };
+        const pTex = texPair ? texPair.pTex : (sp ? (sp.src === 'A' ? sp.A : sp.B) : null);
+        const mTex = texPair ? texPair.mTex : (sm ? (sm.src === 'A' ? sm.A : sm.B) : null);
+        fftTexInto(pTex, B.kpK[1]);
+        fftTexInto(mTex, B.kmK[1]);
+        B.key = key;
+      }
+      if (cap > 0) this._reduceEyeEnergy(src, 'A');
+      // Forward FFT of living divisor ψ (active eye), optionally metaplectically conjugated by F^{+a}
+      B.K.src = 'A';
+      this._nlPass(this._progFilmCopy, B.K.fA, [src], () => gl.uniform1i(B.uc, 0));
+      if (frftFwd) this._sepMatS(B.K, frftFwd);
+      this._fft2dS(B.K, false);
+      const psiK = B.K.src === 'A' ? B.K.A : B.K.B;
+      // Spectral crossed-product multiply: Ŵ(kx,ky) = F(φ₊)(kx,ky)·ψ̂(kx,ky) + F(φ₋)(kx,ky)·ψ̂(-kx,ky).
+      // When !isMeta && cap > 0, compute BOTH unblurred wRaw (for strictly linear Rayleigh-quotient crystal pinning)
+      // and Bochner-PSF wPsf (for UV-clean bulk seeding & vacant-basin nucleation) with zero CPU readback.
+      const psf = Number.isFinite(+psfCoeff) && +psfCoeff > 0 ? +psfCoeff : 0;
+      const symMode = (sym | 0) === 2 ? 2 : ((sym | 0) === 1 ? 1 : 0);
+      B.W.src = 'A';
+      this._nlPass(B.pk, B.W.fA, [psiK, B.kpK[0], B.kmK[0]], () => {
+        gl.uniform1i(B.uk.psiK, 0); gl.uniform1i(B.uk.kpK, 1); gl.uniform1i(B.uk.kmK, 2); gl.uniform1i(B.uk.G, G);
+        gl.uniform1i(B.uk.sym, symMode);
+        gl.uniform1f(B.uk.psf, (isMeta || needRaw) ? 0 : psf);
+      });
+      if (needRaw && psf > 0) {
+        B.K.src = 'A';
+        this._nlPass(B.pp, B.K.fA, [B.W.A], () => {
+          gl.uniform1i(B.up.wK, 0); gl.uniform1i(B.up.G, G); gl.uniform1f(B.up.psf, psf);
+        });
+        this._fft2dS(B.K, true);
+        wPsfTex = B.K.src === 'A' ? B.K.A : B.K.B;
+      }
+      this._fft2dS(B.W, true);
+      if (frftInv) this._sepMatS(B.W, frftInv);
+      if (isMeta && psf > 0) {
+        this._fft2dS(B.W, false);
+        const wSrc = B.W.src === 'A' ? B.W.A : B.W.B;
+        const wDstFbo = B.W.src === 'A' ? B.W.fB : B.W.fA;
+        this._nlPass(B.pp, wDstFbo, [wSrc], () => {
+          gl.uniform1i(B.up.wK, 0); gl.uniform1i(B.up.G, G); gl.uniform1f(B.up.psf, psf);
+        });
+        B.W.src = B.W.src === 'A' ? 'B' : 'A';
+        this._fft2dS(B.W, true);
+      }
+      wRawTex = B.W.src === 'A' ? B.W.A : B.W.B;
+      if (!wPsfTex) wPsfTex = wRawTex;
+      if (needRaw) this.reduceRayleigh(wRawTex, src, 'B');
+    } finally { this._stkAxes = keep; }
+    this._scB();
+    this._eyePass(B.pm, [wPsfTex, wRawTex, cap > 0 ? this._opSclA : src, needRaw ? this._opSclB : src], () => {
+      gl.uniform1i(B.um.x, 0); gl.uniform1i(B.um.w, 1); gl.uniform1i(B.um.wr, 2); gl.uniform1i(B.um.e, 3); gl.uniform1i(B.um.ray, 4);
+      gl.uniform1i(B.um.G, G); gl.uniform1i(B.um.meta, isMeta ? 1 : 0);
+      gl.uniform1f(B.um.kc, kc); gl.uniform1f(B.um.nb, Math.max(1e-9, nb)); gl.uniform1f(B.um.dt, dt); gl.uniform1f(B.um.ncap, cap);
+    });
+    this._scE();
+  }
+  //   ⚛ ㊺‴ STEP #2 — 100% ZERO-CPU GPU WAVE QUINE SELF-APPLICATION (applyEyeBdgSelfApp) & DISK ABLATION (ablateEyeDisk):
+  //   Updates (kpSlot = P1, kmSlot = V) in-place on GPU with ZERO coordinate extraction and ZERO CPU readback:
+  //     - ramp mode: 2×2 C[T²] ⋊ Z₂ fiber self-application U = (1−γ)M + γM² + McWeeny purification (1−β)U + β(3U²−2U³)
+  //       + GPU no-sync Parseval Haar-order rescale |H|_eff = unitPeak / (Σ|φ₊|² + Σ|φ₋|²).
+  //     - gauss mode: width-preserving (1−γ)f + γ·S₂(f ∘ f) with GPU no-sync peak normalization.
+  _bdgQuineInit() {
+    if (this._bdgQ) return this._bdgQ;
+    const gl = this._gl;
+    const ul = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, 'u_' + n)]));
+    const mkPP = () => { const [A, fA] = this._makePsiTex(), [B, fB] = this._makePsiTex(); return { A, fA, B, fB, src: 'A' }; };
+    const pSa = this._compileStep(GLSL_BDG_SELFAPP_K);
+    const pRs = this._compileStep(GLSL_BDG_QUINE_RAMP_SCALE);
+    const pLr = this._compileStep(GLSL_BDG_QUINE_LOWK_ROWS);
+    const pLc = this._compileStep(GLSL_BDG_QUINE_LOWK_COL);
+    const pMr = this._compileStep(GLSL_BDG_MAX2_ROWS);
+    const pMc = this._compileStep(GLSL_BDG_MAX2_COL);
+    const pGm = this._compileStep(GLSL_BDG_QUINE_GAUSS_MIX);
+    const pPn = this._compileStep(GLSL_BDG_PEAK_NORM);
+    const pAb = this._compileStep(GLSL_ABLATE_DISK);
+    const uc = gl.getUniformLocation(this._progFilmCopy, 'u_src');
+    this._bdgQ = {
+      P: mkPP(), M: mkPP(), kpK: this._makePsiTex(), kmK: this._makePsiTex(),
+      pSa, uSa: ul(pSa, ['kpK', 'kmK', 'G', 'gamma', 'purify', 'ramp', 'which']),
+      pRs, uRs: ul(pRs, ['x', 'eP', 'eM', 'unitPeak']),
+      pLr, uLr: ul(pLr, ['kp', 'km', 'G']),
+      pLc, uLc: ul(pLc, ['rows', 'G']),
+      pMr, uMr: ul(pMr, ['a', 'b', 'G']),
+      pMc, uMc: ul(pMc, ['rows', 'G']),
+      pGm, uGm: ul(pGm, ['f', 's', 'maxF', 'maxS', 'gamma', 'unitPeak']),
+      pPn, uPn: ul(pPn, ['x', 'maxX', 'unitPeak']),
+      pAb, uAb: ul(pAb, ['x', 'G', 'cx', 'cy', 'rad']),
+      uc,
+    };
+    return this._bdgQ;
+  }
+  applyEyeBdgSelfApp(kpSlot, kmSlot, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const sp = this._slotEye[kpSlot], sm = this._slotEye[kmSlot];
+    if (!sp || !sp.primed) return false;
+    const Q = this._bdgQuineInit();
+    this.opCycleInit();
+    const isGauss = !!opts.isGauss;
+    const gamma = Number.isFinite(+opts.gamma) ? Math.max(0.05, Math.min(0.95, +opts.gamma)) : 0.5;
+    const purify = Number.isFinite(+opts.purify) ? Math.max(0, Math.min(1, +opts.purify)) : 0.5;
+    const unitPeak = Number.isFinite(+opts.unitPeak) && +opts.unitPeak > 0 ? +opts.unitPeak : (((G - 1) * (G - 1)) / (G * G));
+    const pSrc = sp.src === 'A' ? sp.A : sp.B;
+    const mSrc = (sm && sm.primed) ? (sm.src === 'A' ? sm.A : sm.B) : null;
+    const keep = this._stkAxes; this._stkAxes = null;
+    const reduceMax2 = (texA, texB, slotAB) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+      gl.useProgram(Q.pMr);
+      gl.uniform1i(Q.uMr.a, 0); gl.uniform1i(Q.uMr.b, 1); gl.uniform1i(Q.uMr.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texA);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texB || texA);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, slotAB === 'A' ? this._opSclAFbo : this._opSclBFbo);
+      gl.viewport(0, 0, 1, 1);
+      gl.useProgram(Q.pMc);
+      gl.uniform1i(Q.uMc.rows, 0); gl.uniform1i(Q.uMc.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    };
+    const reduceEnergy = (tex, slotAB) => {
+      const ur = this._u.energyRows;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+      gl.useProgram(this._progEnergyRows); gl.uniform1i(ur.a, 0); gl.uniform1i(ur.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      this._opColFinish(slotAB);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    };
+    try {
+      // 1) Forward FFT of φ₊ (P1) and φ₋ (V)
+      Q.P.src = 'A';
+      this._nlPass(this._progFilmCopy, Q.P.fA, [pSrc], () => gl.uniform1i(Q.uc, 0));
+      this._fft2dS(Q.P, false);
+      this._nlPass(this._progFilmCopy, Q.kpK[1], [Q.P.src === 'A' ? Q.P.A : Q.P.B], () => gl.uniform1i(Q.uc, 0));
+
+      if (mSrc) {
+        Q.M.src = 'A';
+        this._nlPass(this._progFilmCopy, Q.M.fA, [mSrc], () => gl.uniform1i(Q.uc, 0));
+        this._fft2dS(Q.M, false);
+        this._nlPass(this._progFilmCopy, Q.kmK[1], [Q.M.src === 'A' ? Q.M.A : Q.M.B], () => gl.uniform1i(Q.uc, 0));
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, Q.kmK[1]); gl.viewport(0, 0, G, G);
+        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+
+      // 2) Crossed-product self-application in k-space (+ McWeeny C*-idempotent purification in ramp mode)
+      const rampFlag = isGauss ? 0 : 1;
+      Q.P.src = 'A';
+      this._nlPass(Q.pSa, Q.P.fA, [Q.kpK[0], Q.kmK[0]], () => {
+        gl.uniform1i(Q.uSa.kpK, 0); gl.uniform1i(Q.uSa.kmK, 1); gl.uniform1i(Q.uSa.G, G);
+        gl.uniform1f(Q.uSa.gamma, gamma); gl.uniform1f(Q.uSa.purify, purify);
+        gl.uniform1i(Q.uSa.ramp, rampFlag); gl.uniform1i(Q.uSa.which, 0);
+      });
+      Q.M.src = 'A';
+      this._nlPass(Q.pSa, Q.M.fA, [Q.kpK[0], Q.kmK[0]], () => {
+        gl.uniform1i(Q.uSa.kpK, 0); gl.uniform1i(Q.uSa.kmK, 1); gl.uniform1i(Q.uSa.G, G);
+        gl.uniform1f(Q.uSa.gamma, gamma); gl.uniform1f(Q.uSa.purify, purify);
+        gl.uniform1i(Q.uSa.ramp, rampFlag); gl.uniform1i(Q.uSa.which, 1);
+      });
+      if (!isGauss) {
+        // Smooth low-k Gaussian Parseval Haar-order estimator (1:1 twin of CPU quineSelfAppStep) -> _opSclA = 0.5 * mean2
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+        gl.useProgram(Q.pLr);
+        gl.uniform1i(Q.uLr.kp, 0); gl.uniform1i(Q.uLr.km, 1); gl.uniform1i(Q.uLr.G, G);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, Q.P.A);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, Q.M.A);
+        gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._opSclAFbo); gl.viewport(0, 0, 1, 1);
+        gl.useProgram(Q.pLc);
+        gl.uniform1i(Q.uLc.rows, 0); gl.uniform1i(Q.uLc.G, G);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+        gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+      this._fft2dS(Q.P, true);
+      const xpTex = Q.P.src === 'A' ? Q.P.A : Q.P.B;
+      this._fft2dS(Q.M, true);
+      const xmTex = Q.M.src === 'A' ? Q.M.A : Q.M.B;
+
+      // 3) Amplitude restoration & write-back directly into P1 & V (zero CPU readback!)
+      const pDstFbo = sp.src === 'A' ? sp.fB : sp.fA;
+      const mDstFbo = (sm && sm.primed) ? (sm.src === 'A' ? sm.fB : sm.fA) : null;
+      if (!isGauss) {
+        this._nlPass(Q.pRs, pDstFbo, [xpTex, this._opSclA, this._opSclA], () => {
+          gl.uniform1i(Q.uRs.x, 0); gl.uniform1i(Q.uRs.eP, 1); gl.uniform1i(Q.uRs.eM, 2); gl.uniform1f(Q.uRs.unitPeak, 1.0);
+        });
+        sp.src = sp.src === 'A' ? 'B' : 'A';
+        if (mDstFbo) {
+          this._nlPass(Q.pRs, mDstFbo, [xmTex, this._opSclA, this._opSclA], () => {
+            gl.uniform1i(Q.uRs.x, 0); gl.uniform1i(Q.uRs.eP, 1); gl.uniform1i(Q.uRs.eM, 2); gl.uniform1f(Q.uRs.unitPeak, 1.0);
+          });
+          sm.src = sm.src === 'A' ? 'B' : 'A';
+        }
+      } else {
+        reduceMax2(pSrc, mSrc, 'A');
+        reduceMax2(xpTex, xmTex, 'B');
+        const pMixFbo = Q.P.src === 'A' ? Q.P.fB : Q.P.fA;
+        const mMixFbo = Q.M.src === 'A' ? Q.M.fB : Q.M.fA;
+        this._nlPass(Q.pGm, pMixFbo, [pSrc, xpTex, this._opSclA, this._opSclB], () => {
+          gl.uniform1i(Q.uGm.f, 0); gl.uniform1i(Q.uGm.s, 1); gl.uniform1i(Q.uGm.maxF, 2); gl.uniform1i(Q.uGm.maxS, 3);
+          gl.uniform1f(Q.uGm.gamma, gamma); gl.uniform1f(Q.uGm.unitPeak, unitPeak);
+        });
+        Q.P.src = Q.P.src === 'A' ? 'B' : 'A';
+        const pMixTex = Q.P.src === 'A' ? Q.P.A : Q.P.B;
+        let mMixTex = null;
+        if (mDstFbo) {
+          this._nlPass(Q.pGm, mMixFbo, [mSrc, xmTex, this._opSclA, this._opSclB], () => {
+            gl.uniform1i(Q.uGm.f, 0); gl.uniform1i(Q.uGm.s, 1); gl.uniform1i(Q.uGm.maxF, 2); gl.uniform1i(Q.uGm.maxS, 3);
+            gl.uniform1f(Q.uGm.gamma, gamma); gl.uniform1f(Q.uGm.unitPeak, unitPeak);
+          });
+          Q.M.src = Q.M.src === 'A' ? 'B' : 'A';
+          mMixTex = Q.M.src === 'A' ? Q.M.A : Q.M.B;
+        }
+        reduceMax2(pMixTex, mMixTex, 'A');
+        this._nlPass(Q.pPn, pDstFbo, [pMixTex, this._opSclA], () => {
+          gl.uniform1i(Q.uPn.x, 0); gl.uniform1i(Q.uPn.maxX, 1); gl.uniform1f(Q.uPn.unitPeak, unitPeak);
+        });
+        sp.src = sp.src === 'A' ? 'B' : 'A';
+        if (mDstFbo && mMixTex) {
+          this._nlPass(Q.pPn, mDstFbo, [mMixTex, this._opSclA], () => {
+            gl.uniform1i(Q.uPn.x, 0); gl.uniform1i(Q.uPn.maxX, 1); gl.uniform1f(Q.uPn.unitPeak, unitPeak);
+          });
+          sm.src = sm.src === 'A' ? 'B' : 'A';
+        }
+      }
+    } finally { this._stkAxes = keep; }
+    this.dropFilm(kpSlot);
+    if (sm && sm.primed) this.dropFilm(kmSlot);
+    this.invalidateBdgCache();
+    return true;
+  }
+  ablateEyeDisk(slotId, cx = 0, cy = 0, radius = 0.16 * this._G) {
+    const gl = this._gl, G = this._G;
+    const Q = this._bdgQuineInit();
+    const rad = Math.max(1, +radius || 0.16 * G);
+    if (slotId == null) {
+      this._scB();
+      this._eyePass(Q.pAb, [], () => {
+        gl.uniform1i(Q.uAb.x, 0); gl.uniform1i(Q.uAb.G, G);
+        gl.uniform1f(Q.uAb.cx, +cx || 0); gl.uniform1f(Q.uAb.cy, +cy || 0); gl.uniform1f(Q.uAb.rad, rad);
+      });
+      this._scE();
+      this.invalidateBdgCache();
+      return true;
+    }
+    const sl = this._slotEye[slotId];
+    if (!sl || !sl.primed) return false;
+    const src = sl.src === 'A' ? sl.A : sl.B;
+    const dst = sl.src === 'A' ? sl.fB : sl.fA;
+    this._nlPass(Q.pAb, dst, [src], () => {
+      gl.uniform1i(Q.uAb.x, 0); gl.uniform1i(Q.uAb.G, G);
+      gl.uniform1f(Q.uAb.cx, +cx || 0); gl.uniform1f(Q.uAb.cy, +cy || 0); gl.uniform1f(Q.uAb.rad, rad);
+    });
+    sl.src = sl.src === 'A' ? 'B' : 'A';
+    this.dropFilm(slotId);
+    this.invalidateBdgCache();
+    return true;
+  }
+  //   ⚛ ㊺‴ PHASE 2 — 100% ZERO-CPU GPU HOMOICONIC WAVE QUOTE (Poincaré–Lelong Fubini–Study Current)
+  //   & OPTICAL IF GATE MUX (applyEyeBdgQuote, setEyeBdgIfBranches, applyEyeBdgIfGate):
+  //   1) applyEyeBdgQuote(srcSlot, plusDstSlot, minusDstSlot, opts):
+  //      Computes spectral low-pass ψ_s and derivatives ∂_x ψ_s, ∂_y ψ_s on GPU, reduces peak density
+  //      n_max = max|ψ_s|² via GLSL_BDG_MAX2_ROWS/COL, evaluates scale- & resolution-invariant
+  //      Poincaré–Lelong divisor current ρ_D = ε·Im(conj(∂_x ψ_s)·∂_y ψ_s)·(G/128)² / (|ψ_s|² + ε)²,
+  //      reduces peak ρ_max, and smoothstep-activates directly into (plusDstSlot, minusDstSlot).
+  //   2) applyEyeBdgIfGate(gateSlot, opts):
+  //      Scans origin aperture [-rGate, rGate]² of quoted holomorphic gateSlot (Q₊) directly on GPU
+  //      and mixes f_mux = g·f_then + (1−g)·f_else into internal textures (muxP, muxM) — zero CPU if!
+  _bdgQuoteInit() {
+    if (this._bdgH) return this._bdgH;
+    const gl = this._gl;
+    const ul = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, 'u_' + n)]));
+    const pQk = this._compileStep(GLSL_BDG_QUOTE_K);
+    const pQc = this._compileStep(GLSL_BDG_QUOTE_CURR);
+    const pQs = this._compileStep(GLSL_BDG_QUOTE_SHARP);
+    const pSp = this._compileStep(GLSL_BDG_QUOTE_SPLAT);
+    const pAr = this._compileStep(GLSL_BDG_QUOTE_ANC_R);
+    const pAc = this._compileStep(GLSL_BDG_QUOTE_ANC_C);
+    const pIs = this._compileStep(GLSL_BDG_IF_SCAN);
+    const pIf = this._compileStep(GLSL_BDG_IF_GATE);
+    const pSky = this._compileStep(GLSL_COH_SKY_CURR);
+    this._bdgH = {
+      S: this._makePsiTex(), Dx: this._makePsiTex(), Dy: this._makePsiTex(), Raw: this._makePsiTex(),
+      thenP: this._makePsiTex(), thenM: this._makePsiTex(),
+      elseP: this._makePsiTex(), elseM: this._makePsiTex(),
+      muxP: this._makePsiTex(), muxM: this._makePsiTex(),
+      pQk, uQk: ul(pQk, ['psiK', 'G', 's2', 'which']),
+      pQc, uQc: ul(pQc, ['s', 'dx', 'dy', 'nmax', 'G', 'ox', 'oy', 'epsFrac', 'nFloor', 'g2']),
+      pQs, uQs: ul(pQs, ['raw', 'peak', 'anc', 'absFloor', 'unitPeak', 'which', 'nms', 'recenter', 'G', 'rNms', 'rCent']),
+      pSp, uSp: ul(pSp, ['peaks', 'anc', 'unitPeak', 'which', 'recenter', 'G']),
+      pAr, uAr: ul(pAr, ['raw', 'peak', 'absFloor', 'G']),
+      pAc, uAc: ul(pAc, ['rows', 'raw', 'peak', 'absFloor', 'G', 'rCent']),
+      pIs, uIs: ul(pIs, ['gate', 'G', 'rGate', 'unitPeak']),
+      pIf, uIf: ul(pIf, ['gate', 'then', 'else']),
+      pSky, uSky: ul(pSky, ['src', 'e', 'G', 'ox', 'oy', 'sign', 'isSky', 'sharp']),
+      hasBranches: false,
+      muxVer: 0,
+    };
+    return this._bdgH;
+  }
+  applyEyeBdgQuote(srcSlot, plusDstSlot, minusDstSlot = null, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const srcSl = srcSlot == null ? null : this._slotEye[srcSlot];
+    if (srcSlot != null && (!srcSl || !srcSl.primed)) return false;
+    const sp = plusDstSlot != null && plusDstSlot >= 0 ? this._slotEye[plusDstSlot] : null;
+    const sm = minusDstSlot != null && minusDstSlot >= 0 ? this._slotEye[minusDstSlot] : null;
+    if (!sp && !sm) return false;
+    const Q = this._bdgQuineInit();
+    const H = this._bdgQuoteInit();
+    this.opCycleInit();
+
+    const gScale = G / 128;
+    const ox = ((Math.round(opts.originX ?? (G >> 1)) % G) + G) % G;
+    const oy = ((Math.round(opts.originY ?? (G >> 1)) % G) + G) % G;
+    const sigmaLP = Number.isFinite(+opts.sigmaLP) && +opts.sigmaLP > 0 ? +opts.sigmaLP : (1.6 * gScale);
+    const s2 = 0.5 * sigmaLP * sigmaLP;
+    const epsFrac = Number.isFinite(+opts.epsFrac) && +opts.epsFrac > 0 ? +opts.epsFrac : 0.06;
+    const nFloor = Number.isFinite(+opts.nFloor) ? Math.max(0, +opts.nFloor) : 1e-6;
+    const absFloor = Number.isFinite(+opts.absFloor) ? Math.max(0, +opts.absFloor) : 0.22;
+    const unitPeak = Number.isFinite(+opts.unitPeak) && +opts.unitPeak > 0 ? +opts.unitPeak : (((G - 1) * (G - 1)) / (G * G));
+    const nms = opts.impulse ? 1 : 0;
+    const recenter = opts.recenter ? 1 : 0;
+    const rNms = Number.isFinite(+opts.rNms) ? Math.max(1, Math.min(8, opts.rNms | 0)) : Math.min(8, Math.max(2, Math.round(4 * gScale)));
+    const rCent = Math.max(1, Math.min(4, Math.round(2 * gScale)));
+    const srcTex = srcSl ? (srcSl.src === 'A' ? srcSl.A : srcSl.B) : (this._eyeSrc === 'A' ? this._eyeA : this._eyeB);
+    const keep = this._stkAxes; this._stkAxes = null;
+
+    const reduceMax = (tex, slotAB) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+      gl.useProgram(Q.pMr);
+      gl.uniform1i(Q.uMr.a, 0); gl.uniform1i(Q.uMr.b, 1); gl.uniform1i(Q.uMr.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, slotAB === 'A' ? this._opSclAFbo : this._opSclBFbo);
+      gl.viewport(0, 0, 1, 1);
+      gl.useProgram(Q.pMc);
+      gl.uniform1i(Q.uMc.rows, 0); gl.uniform1i(Q.uMc.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    };
+
+    try {
+      // 1) Forward FFT of living divisor ψ -> Q.kpK[0]
+      Q.P.src = 'A';
+      this._nlPass(this._progFilmCopy, Q.P.fA, [srcTex], () => gl.uniform1i(Q.uc, 0));
+      this._fft2dS(Q.P, false);
+      this._nlPass(this._progFilmCopy, Q.kpK[1], [Q.P.src === 'A' ? Q.P.A : Q.P.B], () => gl.uniform1i(Q.uc, 0));
+
+      // 2) Low-pass ψ_s and spectral derivatives ∂_x ψ_s, ∂_y ψ_s -> H.S, H.Dx, H.Dy
+      const makeSpec = (which, dstFbo) => {
+        Q.P.src = 'A';
+        this._nlPass(H.pQk, Q.P.fA, [Q.kpK[0]], () => {
+          gl.uniform1i(H.uQk.psiK, 0); gl.uniform1i(H.uQk.G, G);
+          gl.uniform1f(H.uQk.s2, s2); gl.uniform1i(H.uQk.which, which);
+        });
+        this._fft2dS(Q.P, true);
+        this._nlPass(this._progFilmCopy, dstFbo, [Q.P.src === 'A' ? Q.P.A : Q.P.B], () => gl.uniform1i(Q.uc, 0));
+      };
+      makeSpec(0, H.S[1]);
+      makeSpec(1, H.Dx[1]);
+      makeSpec(2, H.Dy[1]);
+
+      // 3) Peak smoothed amplitude |ψ_s|_max -> _opSclA (nMax = amp*amp inside shader)
+      reduceMax(H.S[0], 'A');
+
+      // 4) Poincaré–Lelong Fubini–Study divisor current (pRaw, mRaw) -> H.Raw
+      this._nlPass(H.pQc, H.Raw[1], [H.S[0], H.Dx[0], H.Dy[0], this._opSclA], () => {
+        gl.uniform1i(H.uQc.s, 0); gl.uniform1i(H.uQc.dx, 1); gl.uniform1i(H.uQc.dy, 2); gl.uniform1i(H.uQc.nmax, 3);
+        gl.uniform1i(H.uQc.G, G); gl.uniform1i(H.uQc.ox, ox); gl.uniform1i(H.uQc.oy, oy);
+        gl.uniform1f(H.uQc.epsFrac, epsFrac); gl.uniform1f(H.uQc.nFloor, nFloor); gl.uniform1f(H.uQc.g2, gScale * gScale);
+      });
+
+      // 5) Peak divisor current max(pRaw, mRaw) -> _opSclB (since pRaw*mRaw == 0, length(raw.xy) == max(pRaw, mRaw))
+      reduceMax(H.Raw[0], 'B');
+
+      // 5b) Optional zero-CPU GPU canonical C[T^2] ⋊ Z_2 sub-pixel anchor reduction: closest +1 core centroid -> _opSclA (ax, ay)
+      if (recenter) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+        gl.useProgram(H.pAr);
+        gl.uniform1i(H.uAr.raw, 0); gl.uniform1i(H.uAr.peak, 1);
+        gl.uniform1f(H.uAr.absFloor, absFloor); gl.uniform1i(H.uAr.G, G);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, H.Raw[0]);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this._opSclB);
+        gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._opSclAFbo); gl.viewport(0, 0, 1, 1);
+        gl.useProgram(H.pAc);
+        gl.uniform1i(H.uAc.rows, 0); gl.uniform1i(H.uAc.raw, 1); gl.uniform1i(H.uAc.peak, 2);
+        gl.uniform1f(H.uAc.absFloor, absFloor); gl.uniform1i(H.uAc.G, G); gl.uniform1i(H.uAc.rCent, rCent);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, H.Raw[0]);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this._opSclB);
+        gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+
+      // 6) Smoothstep (or continuous sub-pixel Lanczos-3 impulse splat + optional C[T^2]⋊Z_2 recentering) into plusDstSlot (φ₊) and minusDstSlot (φ₋)
+      const ancTex = recenter ? this._opSclA : this._opSclB;
+      if (nms) {
+        if (sp) {
+          this._nlPass(H.pQs, H.Dx[1], [H.Raw[0], this._opSclB, ancTex], () => {
+            gl.uniform1i(H.uQs.raw, 0); gl.uniform1i(H.uQs.peak, 1); gl.uniform1i(H.uQs.anc, 2);
+            gl.uniform1f(H.uQs.absFloor, absFloor); gl.uniform1f(H.uQs.unitPeak, unitPeak);
+            gl.uniform1i(H.uQs.which, 0); gl.uniform1i(H.uQs.nms, 1); gl.uniform1i(H.uQs.recenter, 0);
+            gl.uniform1i(H.uQs.G, G); gl.uniform1i(H.uQs.rNms, rNms); gl.uniform1i(H.uQs.rCent, rCent);
+          });
+          const pDstFbo = sp.src === 'A' ? sp.fB : sp.fA;
+          this._nlPass(H.pSp, pDstFbo, [H.Dx[0], ancTex], () => {
+            gl.uniform1i(H.uSp.peaks, 0); gl.uniform1i(H.uSp.anc, 1);
+            gl.uniform1f(H.uSp.unitPeak, unitPeak); gl.uniform1i(H.uSp.which, 0);
+            gl.uniform1i(H.uSp.recenter, recenter); gl.uniform1i(H.uSp.G, G);
+          });
+          sp.src = sp.src === 'A' ? 'B' : 'A';
+          this.markEyeSlotPrimed(plusDstSlot);
+          this.dropFilm(plusDstSlot);
+        }
+        if (sm) {
+          this._nlPass(H.pQs, H.Dy[1], [H.Raw[0], this._opSclB, ancTex], () => {
+            gl.uniform1i(H.uQs.raw, 0); gl.uniform1i(H.uQs.peak, 1); gl.uniform1i(H.uQs.anc, 2);
+            gl.uniform1f(H.uQs.absFloor, absFloor); gl.uniform1f(H.uQs.unitPeak, unitPeak);
+            gl.uniform1i(H.uQs.which, 1); gl.uniform1i(H.uQs.nms, 1); gl.uniform1i(H.uQs.recenter, 0);
+            gl.uniform1i(H.uQs.G, G); gl.uniform1i(H.uQs.rNms, rNms); gl.uniform1i(H.uQs.rCent, rCent);
+          });
+          const mDstFbo = sm.src === 'A' ? sm.fB : sm.fA;
+          this._nlPass(H.pSp, mDstFbo, [H.Dy[0], ancTex], () => {
+            gl.uniform1i(H.uSp.peaks, 0); gl.uniform1i(H.uSp.anc, 1);
+            gl.uniform1f(H.uSp.unitPeak, unitPeak); gl.uniform1i(H.uSp.which, 1);
+            gl.uniform1i(H.uSp.recenter, recenter); gl.uniform1i(H.uSp.G, G);
+          });
+          sm.src = sm.src === 'A' ? 'B' : 'A';
+          this.markEyeSlotPrimed(minusDstSlot);
+          this.dropFilm(minusDstSlot);
+        }
+      } else {
+        if (sp) {
+          const pDstFbo = sp.src === 'A' ? sp.fB : sp.fA;
+          this._nlPass(H.pQs, pDstFbo, [H.Raw[0], this._opSclB, ancTex], () => {
+            gl.uniform1i(H.uQs.raw, 0); gl.uniform1i(H.uQs.peak, 1); gl.uniform1i(H.uQs.anc, 2);
+            gl.uniform1f(H.uQs.absFloor, absFloor); gl.uniform1f(H.uQs.unitPeak, unitPeak);
+            gl.uniform1i(H.uQs.which, 0); gl.uniform1i(H.uQs.nms, 0); gl.uniform1i(H.uQs.recenter, recenter);
+            gl.uniform1i(H.uQs.G, G); gl.uniform1i(H.uQs.rNms, rNms); gl.uniform1i(H.uQs.rCent, rCent);
+          });
+          sp.src = sp.src === 'A' ? 'B' : 'A';
+          this.markEyeSlotPrimed(plusDstSlot);
+          this.dropFilm(plusDstSlot);
+        }
+        if (sm) {
+          const mDstFbo = sm.src === 'A' ? sm.fB : sm.fA;
+          this._nlPass(H.pQs, mDstFbo, [H.Raw[0], this._opSclB, ancTex], () => {
+            gl.uniform1i(H.uQs.raw, 0); gl.uniform1i(H.uQs.peak, 1); gl.uniform1i(H.uQs.anc, 2);
+            gl.uniform1f(H.uQs.absFloor, absFloor); gl.uniform1f(H.uQs.unitPeak, unitPeak);
+            gl.uniform1i(H.uQs.which, 1); gl.uniform1i(H.uQs.nms, 0); gl.uniform1i(H.uQs.recenter, recenter);
+            gl.uniform1i(H.uQs.G, G); gl.uniform1i(H.uQs.rNms, rNms); gl.uniform1i(H.uQs.rCent, rCent);
+          });
+          sm.src = sm.src === 'A' ? 'B' : 'A';
+          this.markEyeSlotPrimed(minusDstSlot);
+          this.dropFilm(minusDstSlot);
+        }
+      }
+    } finally { this._stkAxes = keep; }
+    this.invalidateBdgCache();
+    return true;
+  }
+  //   ⚛ PHASE 3 — ZERO-CPU ACT 68 → ACT 67 SKYSCRAPER-TO-KERNEL QUOTE (applyEyeCohSkyQuote):
+  //   Extracts the sub-pixel zero locus D(s) of a live magnetic Dolbeault sheaf section s ∈ H⁰(E, O(d; θ))
+  //   (or pre-computed skyscraper slot when opts.isSkyscraper = true), recenters relative to the closest anchor
+  //   zero using exact 3-point parabolic sub-pixel apex, and splats via Law 5 Lanczos-3 directly into
+  //   (plusDstSlot = φ₊, minusDstSlot = φ₋) with ZERO CPU readback:
+  //     - sign >= 0 (d > 0): holomorphic shifts in φ₊, zero in φ₋ → +d chiral crystal
+  //     - sign < 0  (d < 0): holomorphic shifts in φ₊ + half-cell mirror glide (+½, 0) in φ₋ → 2|d| dipole ladder
+  applyEyeCohSkyQuote(srcSlot, plusDstSlot, minusDstSlot = null, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const srcSl = srcSlot == null ? null : this._slotEye[srcSlot];
+    if (srcSlot != null && (!srcSl || !srcSl.primed)) return false;
+    const sp = plusDstSlot != null && plusDstSlot >= 0 ? this._slotEye[plusDstSlot] : null;
+    const sm = minusDstSlot != null && minusDstSlot >= 0 ? this._slotEye[minusDstSlot] : null;
+    if (!sp && !sm) return false;
+    const Q = this._bdgQuineInit();
+    const H = this._bdgQuoteInit();
+    this.opCycleInit();
+
+    const ox = ((Math.round(opts.originX ?? (G >> 1)) % G) + G) % G;
+    const oy = ((Math.round(opts.originY ?? (G >> 1)) % G) + G) % G;
+    const sign = (opts.sign ?? 1) < 0 ? -1 : 1;
+    const isSky = opts.isSkyscraper ? 1 : 0;
+    const sharp = Number.isFinite(+opts.sharp) && +opts.sharp > 0 ? +opts.sharp : 14;
+    const recenter = opts.recenter !== false ? 1 : 0;
+    const unitPeak = Number.isFinite(+opts.unitPeak) && +opts.unitPeak > 0 ? +opts.unitPeak : (((G - 1) * (G - 1)) / (G * G));
+    const rNms = Number.isFinite(+opts.rNms) ? Math.max(2, Math.min(8, opts.rNms | 0)) : Math.min(8, Math.max(2, Math.round(G / 32)));
+    const absFloor = Number.isFinite(+opts.absFloor) ? Math.max(0, +opts.absFloor) : 0.25;
+    const srcTex = srcSl ? (srcSl.src === 'A' ? srcSl.A : srcSl.B) : (this._eyeSrc === 'A' ? this._eyeA : this._eyeB);
+    const keep = this._stkAxes; this._stkAxes = null;
+
+    const reduceMax = (tex, slotAB) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+      gl.useProgram(Q.pMr);
+      gl.uniform1i(Q.uMr.a, 0); gl.uniform1i(Q.uMr.b, 1); gl.uniform1i(Q.uMr.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, slotAB === 'A' ? this._opSclAFbo : this._opSclBFbo);
+      gl.viewport(0, 0, 1, 1);
+      gl.useProgram(Q.pMc);
+      gl.uniform1i(Q.uMc.rows, 0); gl.uniform1i(Q.uMc.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    };
+
+    try {
+      // 1) Total energy Σ|s|² -> _opSclA (used for scale-invariant skyscraper exp(-2*sharp*|s|²/meanE))
+      const ur = this._u.energyRows;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+      gl.useProgram(this._progEnergyRows); gl.uniform1i(ur.a, 0); gl.uniform1i(ur.G, G);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      this._opColFinish('A');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+      // 2) Gauge-invariant skyscraper density (pRaw = |O_D|², mRaw = sign<0 ? T_{½,0}|O_D|² : 0) -> H.Raw
+      this._nlPass(H.pSky, H.Raw[1], [srcTex, this._opSclA], () => {
+        gl.uniform1i(H.uSky.src, 0); gl.uniform1i(H.uSky.e, 1);
+        gl.uniform1i(H.uSky.G, G); gl.uniform1i(H.uSky.ox, ox); gl.uniform1i(H.uSky.oy, oy);
+        gl.uniform1i(H.uSky.sign, sign); gl.uniform1i(H.uSky.isSky, isSky); gl.uniform1f(H.uSky.sharp, sharp);
+      });
+
+      // 3) Peak skyscraper density -> _opSclB
+      reduceMax(H.Raw[0], 'B');
+
+      // 4) Zero-CPU GPU closest-zero parabolic sub-pixel anchor -> _opSclA (u_rCent = 0 selects exact 3-tap parabola)
+      if (recenter) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+        gl.useProgram(H.pAr);
+        gl.uniform1i(H.uAr.raw, 0); gl.uniform1i(H.uAr.peak, 1);
+        gl.uniform1f(H.uAr.absFloor, absFloor); gl.uniform1i(H.uAr.G, G);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, H.Raw[0]);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this._opSclB);
+        gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._opSclAFbo); gl.viewport(0, 0, 1, 1);
+        gl.useProgram(H.pAc);
+        gl.uniform1i(H.uAc.rows, 0); gl.uniform1i(H.uAc.raw, 1); gl.uniform1i(H.uAc.peak, 2);
+        gl.uniform1f(H.uAc.absFloor, absFloor); gl.uniform1i(H.uAc.G, G); gl.uniform1i(H.uAc.rCent, 0);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, H.Raw[0]);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this._opSclB);
+        gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+
+      // 5) Parabolic NMS peak extraction (u_nms = 2) + Law 5 Lanczos-3 sub-pixel splat into (P1, V)
+      const ancTex = recenter ? this._opSclA : this._opSclB;
+      if (sp) {
+        this._nlPass(H.pQs, H.Dx[1], [H.Raw[0], this._opSclB, ancTex], () => {
+          gl.uniform1i(H.uQs.raw, 0); gl.uniform1i(H.uQs.peak, 1); gl.uniform1i(H.uQs.anc, 2);
+          gl.uniform1f(H.uQs.absFloor, absFloor); gl.uniform1f(H.uQs.unitPeak, unitPeak);
+          gl.uniform1i(H.uQs.which, 0); gl.uniform1i(H.uQs.nms, 2); gl.uniform1i(H.uQs.recenter, 0);
+          gl.uniform1i(H.uQs.G, G); gl.uniform1i(H.uQs.rNms, rNms); gl.uniform1i(H.uQs.rCent, 0);
+        });
+        const pDstFbo = sp.src === 'A' ? sp.fB : sp.fA;
+        this._nlPass(H.pSp, pDstFbo, [H.Dx[0], ancTex], () => {
+          gl.uniform1i(H.uSp.peaks, 0); gl.uniform1i(H.uSp.anc, 1);
+          gl.uniform1f(H.uSp.unitPeak, unitPeak); gl.uniform1i(H.uSp.which, 0);
+          gl.uniform1i(H.uSp.recenter, recenter); gl.uniform1i(H.uSp.G, G);
+        });
+        sp.src = sp.src === 'A' ? 'B' : 'A';
+        this.markEyeSlotPrimed(plusDstSlot);
+        this.dropFilm(plusDstSlot);
+      }
+      if (sm) {
+        this._nlPass(H.pQs, H.Dy[1], [H.Raw[0], this._opSclB, ancTex], () => {
+          gl.uniform1i(H.uQs.raw, 0); gl.uniform1i(H.uQs.peak, 1); gl.uniform1i(H.uQs.anc, 2);
+          gl.uniform1f(H.uQs.absFloor, absFloor); gl.uniform1f(H.uQs.unitPeak, unitPeak);
+          gl.uniform1i(H.uQs.which, 1); gl.uniform1i(H.uQs.nms, 2); gl.uniform1i(H.uQs.recenter, 0);
+          gl.uniform1i(H.uQs.G, G); gl.uniform1i(H.uQs.rNms, rNms); gl.uniform1i(H.uQs.rCent, 0);
+        });
+        const mDstFbo = sm.src === 'A' ? sm.fB : sm.fA;
+        this._nlPass(H.pSp, mDstFbo, [H.Dy[0], ancTex], () => {
+          gl.uniform1i(H.uSp.peaks, 0); gl.uniform1i(H.uSp.anc, 1);
+          gl.uniform1f(H.uSp.unitPeak, unitPeak); gl.uniform1i(H.uSp.which, 0);
+          gl.uniform1i(H.uSp.recenter, recenter); gl.uniform1i(H.uSp.G, G);
+        });
+        sm.src = sm.src === 'A' ? 'B' : 'A';
+        this.markEyeSlotPrimed(minusDstSlot);
+        this.dropFilm(minusDstSlot);
+      }
+    } finally { this._stkAxes = keep; }
+    this.invalidateBdgCache();
+    return true;
+  }
+  setEyeBdgIfBranches(thenP, thenM, elseP, elseM) {
+    const gl = this._gl, G = this._G, N = G * G;
+    const H = this._bdgQuoteInit();
+    const up = (tex, arr) => {
+      const f32 = arr instanceof Float32Array && arr.length === 2 * N ? arr : new Float32Array(2 * N);
+      if (arr && f32 !== arr) for (let j = 0; j < 2 * N; j++) f32[j] = arr[j] || 0;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RG, gl.FLOAT, f32);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    };
+    up(H.thenP[0], thenP); up(H.thenM[0], thenM);
+    up(H.elseP[0], elseP); up(H.elseM[0], elseM);
+    H.hasBranches = true;
+    H.muxVer = (H.muxVer | 0) + 1;
+    this.invalidateBdgCache();
+    return true;
+  }
+  applyEyeBdgIfGate(gateSlot, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const H = this._bdgQuoteInit();
+    this.opCycleInit();
+    if (!H.hasBranches) return null;
+    const sg = this._slotEye[gateSlot];
+    if (!sg || !sg.primed) return null;
+    const gTex = sg.src === 'A' ? sg.A : sg.B;
+    const rGate = Number.isFinite(+opts.rGate) ? Math.max(0, Math.min(24, opts.rGate | 0)) : Math.max(4, Math.min(24, Math.round(10 * G / 128)));
+    const unitPeak = Number.isFinite(+opts.unitPeak) && +opts.unitPeak > 0 ? +opts.unitPeak : (((G - 1) * (G - 1)) / (G * G));
+    const keep = this._stkAxes; this._stkAxes = null;
+    try {
+      // 1-pixel optical aperture scan -> _opSclA (O(1) per output pixel!)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._opSclAFbo); gl.viewport(0, 0, 1, 1);
+      gl.useProgram(H.pIs);
+      gl.uniform1i(H.uIs.gate, 0); gl.uniform1i(H.uIs.G, G);
+      gl.uniform1i(H.uIs.rGate, rGate); gl.uniform1f(H.uIs.unitPeak, unitPeak);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gTex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this._nlPass(H.pIf, H.muxP[1], [this._opSclA, H.thenP[0], H.elseP[0]], () => {
+        gl.uniform1i(H.uIf.gate, 0); gl.uniform1i(H.uIf.then, 1); gl.uniform1i(H.uIf.else, 2);
+      });
+      this._nlPass(H.pIf, H.muxM[1], [this._opSclA, H.thenM[0], H.elseM[0]], () => {
+        gl.uniform1i(H.uIf.gate, 0); gl.uniform1i(H.uIf.then, 1); gl.uniform1i(H.uIf.else, 2);
+      });
+    } finally { this._stkAxes = keep; }
+    H.muxVer = (H.muxVer | 0) + 1;
+    return { pTex: H.muxP[0], mTex: H.muxM[0], keyTag: `if:${H.muxVer}` };
+  }
+  //   ⚛ ㊻ NATIVE ALGEBRAIC COHERENT SHEAVES & FOURIER–MUKAI ENGINE (100% zero-CPU WebGL2):
+  //   - applyEyeCohDolb: Lebedev-paired s-stage Chebyshev cooling of Landau-gauge H_mag(d) ± B + non-amplifying norm cap
+  //   - applyEyeCohChirp: exact periodic Fresnel chirp T^p = exp(i p π (x²+y²)/G) using exact int mod 2G
+  //   - applyEyeCohMukaiS / applyEyeCohMukaiDual: exact unitary 2D DFT S = (1/G) F on GPU
+  //   - applyEyeCohCoker: skyscraper cokernel O_D = coker(·s) pinned at exact zeros of active section slot
+  _cohInit() {
+    if (this._cohS) return this._cohS;
+    const gl = this._gl;
+    const ul = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, 'u_' + n)]));
+    const pd = this._compileStep(GLSL_COH_DOLB);
+    const pn = this._compileStep(GLSL_COH_NORM_CAP);
+    const pc = this._compileStep(GLSL_COH_CHIRP);
+    const ps = this._compileStep(GLSL_COH_SCALE);
+    const pk = this._compileStep(GLSL_COH_COKER);
+    const prd = this._compileStep(GLSL_COH_RANK_DOLB);
+    const prn = this._compileStep(GLSL_COH_RANK_NORM_CAP);
+    const prt = this._compileStep(GLSL_COH_RANK_TENSOR);
+    const prs = this._compileStep(GLSL_COH_RANK_MUKAI_S);
+    const prk = this._compileStep(GLSL_COH_RANK_COKER);
+    const pchi2 = this._compileStep(GLSL_COH_CHI2_PROD);
+    const pgs = this._compileStep(GLSL_COH_GAUGE_SHIFT);
+    const pdr = this._compileStep(GLSL_COH_CDOT_ROWS);
+    const pdf = this._compileStep(GLSL_COH_CDOT_FIN);
+    const mkPP = () => { const [A, fA] = this._makePsiTex(), [B, fB] = this._makePsiTex(); return { A, fA, B, fB, src: 'A' }; };
+    const mk1 = () => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, 1, 1);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return [t, f];
+    };
+    this._cohS = {
+      pd, ud: ul(pd, ['x', 'G', 'd', 'eta', 'shift', 'tx', 'ty']),
+      pn, un: ul(pn, ['x', 'e', 'maxE']),
+      pc, uc: ul(pc, ['x', 'G', 'pow']),
+      ps, us: ul(ps, ['x', 'sc', 'G', 'shift']),
+      pk, uk: ul(pk, ['x', 's', 'e', 'G', 'd', 'sharp', 'rate', 'mode']),
+      prd, urd: ul(prd, ['x', 'xNext', 'xPrev', 'G', 'r', 'd', 'a', 'eta', 'shift', 'tx', 'ty']),
+      prn, urn: ul(prn, ['x', 'e0', 'e1', 'e2', 'r', 'maxE', 'exact']),
+      prt, urt: ul(prt, ['x', 'th', 'conj']),
+      prs, urs: ul(prs, ['s0', 's1', 's2', 'G', 'r', 'd', 'b', 'mPick']),
+      prk, urk: ul(prk, ['x', 's0', 's1', 's2', 'e0', 'e1', 'e2', 'G', 'r', 'd', 'sharp', 'rate']),
+      pchi2, uchi2: ul(pchi2, ['a', 'b', 'conj']),
+      pgs, ugs: ul(pgs, ['x', 'G', 'r', 'dtx', 'dty', 'ph0']),
+      pdr, udr: ul(pdr, ['a', 'b', 'G']),
+      pdf, udf: ul(pdf, ['rows', 'G']),
+      uf: gl.getUniformLocation(this._progFilmCopy, 'u_src'),
+      S: mkPP(),
+      scl: [mk1(), mk1(), mk1()],
+      R: [this._makePsiTex(), this._makePsiTex(), this._makePsiTex()],
+      berryRef: null,
+      berryGuess: null,
+      th1Tex: null,
+      stepsCache: new Map(),
+    };
+    return this._cohS;
+  }
+  _cohEnsureSlot(id) {
+    let s = this._slotEye[id];
+    if (!s) {
+      const [A, fA] = this._makePsiTex(), [B, fB] = this._makePsiTex();
+      s = { A, fA, B, fB, src: 'A', primed: false };
+      this._slotEye[id] = s;
+    }
+    return s;
+  }
+  _cohEnergyInto(tex, sclFbo) {
+    const gl = this._gl, G = this._G;
+    this.opCycleInit();
+    const ur = this._u.energyRows, uf = this._u.colFinish;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+    gl.useProgram(this._progEnergyRows); gl.uniform1i(ur.a, 0); gl.uniform1i(ur.G, G);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sclFbo); gl.viewport(0, 0, 1, 1);
+    gl.useProgram(this._progColFinish); gl.uniform1i(uf.rows, 0); gl.uniform1i(uf.G, G);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+    gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  _cohEnsureTheta1() {
+    const C = this._cohInit();
+    if (C.th1Tex) return C.th1Tex;
+    const gl = this._gl, G = this._G, N = G * G;
+    const data = new Float32Array(2 * N);
+    let n2 = 0;
+    for (let y = 0; y < G; y++) {
+      const v = y / G, row = y * G;
+      for (let x = 0; x < G; x++) {
+        const u = x / G;
+        let sr = 0, si = 0;
+        for (let n = -5; n <= 5; n++) {
+          const w = u - n, env = Math.exp(-Math.PI * w * w);
+          if (env < 1e-16) continue;
+          const ph = 2 * Math.PI * n * v;
+          sr += env * Math.cos(ph); si += env * Math.sin(ph);
+        }
+        const q = row + x;
+        data[2 * q] = sr; data[2 * q + 1] = si;
+        n2 += sr * sr + si * si;
+      }
+    }
+    const inv = n2 > 1e-30 ? Math.sqrt(N / n2) : 1;
+    for (let q = 0; q < 2 * N; q++) data[q] *= inv;
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, G, G);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RG, gl.FLOAT, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    C.th1Tex = t;
+    return t;
+  }
+  _cohChebSteps(stages = 16, damp = 0.75) {
+    const s = Math.max(2, Math.min(32, stages | 0));
+    const C = this._cohInit();
+    let arr = C.stepsCache.get(s);
+    if (arr) return arr;
+    const delta = damp / (s * s), raw = new Float32Array(s);
+    for (let k = 0; k < s; k++) raw[k] = 1 / (4 * (1 + delta - Math.cos(((2 * k + 1) * Math.PI) / (2 * s))));
+    arr = new Float32Array(s);
+    const used = new Uint8Array(s), bits = Math.ceil(Math.log2(s));
+    let p = 0;
+    for (let i = 0; i < (1 << bits); i++) {
+      let r = 0;
+      for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= (1 << (bits - 1 - b));
+      if (r < s && !used[r]) { used[r] = 1; arr[p++] = raw[r]; }
+    }
+    C.stepsCache.set(s, arr);
+    return arr;
+  }
+  applyEyeCohDolb(d = 0, sector = 0, stages = 16, targetNorm = 1.0, rounds = 1, tx = 0, ty = 0) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    const di = d | 0, B = (2 * Math.PI * di) / (G * G);
+    const thx = +tx || 0, thy = +ty || 0;
+    const isTw = (u) => { const m = ((u % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); return m > 1e-5 && (2 * Math.PI - m) > 1e-5; };
+    const hasTwist = isTw(thx) || isTw(thy);
+    const steps = this._cohChebSteps(stages);
+    const maxEta = steps[0] || 1, k1sq = (2 * Math.PI / G) * (2 * Math.PI / G);
+    const mu0 = Math.min(di !== 0 ? 0.45 * Math.abs(B) : (hasTwist ? 0 : 0.2 * k1sq), 0.25 / maxEta);
+    const shift = (sector ? +B : -B) - mu0;
+    const nR = Math.max(1, Math.min(32, rounds | 0));
+    this._scB();
+    for (let r = 0; r < nR; r++) {
+      for (let k = 0; k < steps.length; k++) {
+        const eta = steps[k];
+        this._eyePass(C.pd, [], () => {
+          gl.uniform1i(C.ud.x, 0); gl.uniform1i(C.ud.G, G); gl.uniform1i(C.ud.d, di);
+          gl.uniform1f(C.ud.eta, eta); gl.uniform1f(C.ud.shift, shift);
+          gl.uniform1f(C.ud.tx, thx); gl.uniform1f(C.ud.ty, thy);
+        });
+      }
+      if (targetNorm > 0) {
+        const src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+        this.opCycleInit();
+        const ur = this._u.energyRows;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+        gl.useProgram(this._progEnergyRows); gl.uniform1i(ur.a, 0); gl.uniform1i(ur.G, G);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src);
+        gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+        this._opColFinish('A');
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        this._eyePass(C.pn, [this._opSclA], () => {
+          gl.uniform1i(C.un.x, 0); gl.uniform1i(C.un.e, 1); gl.uniform1f(C.un.maxE, targetNorm * targetNorm);
+        });
+      }
+    }
+    this._scE();
+  }
+  applyEyeCohChirp(power = 1) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    this._scB();
+    this._eyePass(C.pc, [], () => {
+      gl.uniform1i(C.uc.x, 0); gl.uniform1i(C.uc.G, G); gl.uniform1f(C.uc.pow, +power || 0);
+    });
+    this._scE();
+  }
+  applyEyeCohMukaiS(inv = false) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    const src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+    const keep = this._stkAxes; this._stkAxes = null;
+    try {
+      C.S.src = 'A';
+      this._nlPass(this._progFilmCopy, C.S.fA, [src], () => gl.uniform1i(C.uf, 0));
+      this._fft2dS(C.S, !!inv);
+    } finally { this._stkAxes = keep; }
+    const fTex = C.S.src === 'A' ? C.S.A : C.S.B;
+    const sc = inv ? G : (1 / G);
+    this._scB();
+    const dstFbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
+    this._nlPass(C.ps, dstFbo, [fTex], () => { gl.uniform1i(C.us.x, 0); gl.uniform1f(C.us.sc, sc); gl.uniform1i(C.us.G, G); gl.uniform1i(C.us.shift, 0); });
+    this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';
+    this._scE();
+  }
+  applyEyeCohMukaiDual(srcSlot) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    const sl = this._slotEye[srcSlot];
+    if (!sl) return;
+    const tSrc = sl.src === 'A' ? sl.A : sl.B;
+    const keep = this._stkAxes; this._stkAxes = null;
+    try {
+      C.S.src = 'A';
+      this._nlPass(this._progFilmCopy, C.S.fA, [tSrc], () => gl.uniform1i(C.uf, 0));
+      this._fft2dS(C.S, false);
+    } finally { this._stkAxes = keep; }
+    const fTex = C.S.src === 'A' ? C.S.A : C.S.B;
+    this._scB();
+    const dstFbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
+    // Center k=(0,0) in P1 display via exact fftshift (P2 algebra itself stays unshifted for exact (ST)³ = i·P_inv)
+    this._nlPass(C.ps, dstFbo, [fTex], () => { gl.uniform1i(C.us.x, 0); gl.uniform1f(C.us.sc, 1 / G); gl.uniform1i(C.us.G, G); gl.uniform1i(C.us.shift, 1); });
+    this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';
+    this._scE();
+  }
+  copyEyeFromSlot(srcSlot) {
+    const gl = this._gl, C = this._cohInit();
+    const sl = this._slotEye[srcSlot];
+    if (!sl) return;
+    const tSrc = sl.src === 'A' ? sl.A : sl.B;
+    this._scB();
+    const dstFbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
+    this._nlPass(this._progFilmCopy, dstFbo, [tSrc], () => gl.uniform1i(C.uf, 0));
+    this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';
+    this._scE();
+  }
+  applyEyeCohCoker(srcSlot, d = 1, sharp = 14, rate = 0.35, mode = 0) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    const sl = this._slotEye[srcSlot];
+    if (!sl) return;
+    const sTex = sl.src === 'A' ? sl.A : sl.B;
+    this.opCycleInit();
+    const ur = this._u.energyRows;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+    gl.useProgram(this._progEnergyRows); gl.uniform1i(ur.a, 0); gl.uniform1i(ur.G, G);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sTex);
+    gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+    this._opColFinish('A');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this._scB();
+    this._eyePass(C.pk, [sTex, this._opSclA], () => {
+      gl.uniform1i(C.uk.x, 0); gl.uniform1i(C.uk.s, 1); gl.uniform1i(C.uk.e, 2);
+      gl.uniform1i(C.uk.G, G); gl.uniform1i(C.uk.d, d | 0);
+      gl.uniform1f(C.uk.sharp, +sharp || 14); gl.uniform1f(C.uk.rate, +rate || 0.35);
+      gl.uniform1i(C.uk.mode, mode | 0);
+    });
+    this._scE();
+  }
+  applyEyeCohRankDolb(bundleSlots, d = 1, sector = 0, stages = 16, targetNorm = 1.0, rounds = 1, tx = 0, ty = 0) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    const r = Math.max(1, Math.min(3, bundleSlots.length | 0));
+    const sls = [];
+    for (let a = 0; a < r; a++) sls.push(this._cohEnsureSlot(bundleSlots[a]));
+    const di = d | 0, B = (2 * Math.PI * di) / (r * G * G);
+    const thx = +tx || 0, thy = +ty || 0;
+    const isTw = (u) => { const m = ((u % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); return m > 1e-5 && (2 * Math.PI - m) > 1e-5; };
+    const hasTwist = isTw(thx) || isTw(thy);
+    const steps = this._cohChebSteps(stages);
+    const maxEta = steps[0] || 1, k1sq = (2 * Math.PI / (r * G)) * (2 * Math.PI / (r * G));
+    const mu0 = Math.min(di !== 0 ? 0.80 * Math.abs(B) : (hasTwist ? 0 : 0.25 * k1sq), 0.25 / maxEta);
+    const shift = (sector ? +B : -B) - mu0;
+    const nR = Math.max(1, Math.min(32, rounds | 0));
+    this._scB();
+    for (let rd = 0; rd < nR; rd++) {
+      for (let k = 0; k < steps.length; k++) {
+        const eta = steps[k];
+        const srcTex = sls.map((s) => (s.src === 'A' ? s.A : s.B));
+        const dstFbo = sls.map((s) => (s.src === 'A' ? s.fB : s.fA));
+        for (let a = 0; a < r; a++) {
+          const aN = (a + 1) % r, aP = (a - 1 + r) % r;
+          this._nlPass(C.prd, dstFbo[a], [srcTex[a], srcTex[aN], srcTex[aP]], () => {
+            gl.uniform1i(C.urd.x, 0); gl.uniform1i(C.urd.xNext, 1); gl.uniform1i(C.urd.xPrev, 2);
+            gl.uniform1i(C.urd.G, G); gl.uniform1i(C.urd.r, r); gl.uniform1i(C.urd.d, di); gl.uniform1i(C.urd.a, a);
+            gl.uniform1f(C.urd.eta, eta); gl.uniform1f(C.urd.shift, shift);
+            gl.uniform1f(C.urd.tx, thx); gl.uniform1f(C.urd.ty, thy);
+          });
+        }
+        for (let a = 0; a < r; a++) sls[a].src = sls[a].src === 'A' ? 'B' : 'A';
+      }
+      if (targetNorm > 0) {
+        const srcTex = sls.map((s) => (s.src === 'A' ? s.A : s.B));
+        const dstFbo = sls.map((s) => (s.src === 'A' ? s.fB : s.fA));
+        for (let a = 0; a < r; a++) this._cohEnergyInto(srcTex[a], C.scl[a][1]);
+        const e0 = C.scl[0][0], e1 = C.scl[Math.min(1, r - 1)][0], e2 = C.scl[Math.min(2, r - 1)][0];
+        for (let a = 0; a < r; a++) {
+          this._nlPass(C.prn, dstFbo[a], [srcTex[a], e0, e1, e2], () => {
+            gl.uniform1i(C.urn.x, 0); gl.uniform1i(C.urn.e0, 1); gl.uniform1i(C.urn.e1, 2); gl.uniform1i(C.urn.e2, 3);
+            gl.uniform1i(C.urn.r, r); gl.uniform1f(C.urn.maxE, targetNorm * targetNorm); gl.uniform1i(C.urn.exact, 0);
+          });
+        }
+        for (let a = 0; a < r; a++) sls[a].src = sls[a].src === 'A' ? 'B' : 'A';
+      }
+    }
+    for (let a = 0; a < r; a++) {
+      if (this._eyeA === sls[a].A && this._eyeB === sls[a].B) this._eyeSrc = sls[a].src;
+    }
+    this._scE();
+  }
+  applyEyeCohRankTensor(bundleSlots, power = 1, targetNorm = 0) {
+    const gl = this._gl, C = this._cohInit();
+    const r = Math.max(1, Math.min(3, bundleSlots.length | 0));
+    const p = power | 0;
+    if (p === 0) return;
+    const thTex = this._cohEnsureTheta1();
+    const sls = [];
+    for (let a = 0; a < r; a++) sls.push(this._cohEnsureSlot(bundleSlots[a]));
+    const steps = Math.abs(p), conj = p < 0 ? 1 : 0;
+    this._scB();
+    for (let it = 0; it < steps; it++) {
+      for (let a = 0; a < r; a++) {
+        const src = sls[a].src === 'A' ? sls[a].A : sls[a].B;
+        const dst = sls[a].src === 'A' ? sls[a].fB : sls[a].fA;
+        this._nlPass(C.prt, dst, [src, thTex], () => {
+          gl.uniform1i(C.urt.x, 0); gl.uniform1i(C.urt.th, 1); gl.uniform1i(C.urt.conj, conj);
+        });
+        sls[a].src = sls[a].src === 'A' ? 'B' : 'A';
+      }
+    }
+    if (targetNorm > 0) {
+      const srcTex = sls.map((s) => (s.src === 'A' ? s.A : s.B));
+      const dstFbo = sls.map((s) => (s.src === 'A' ? s.fB : s.fA));
+      for (let a = 0; a < r; a++) this._cohEnergyInto(srcTex[a], C.scl[a][1]);
+      const e0 = C.scl[0][0], e1 = C.scl[Math.min(1, r - 1)][0], e2 = C.scl[Math.min(2, r - 1)][0];
+      for (let a = 0; a < r; a++) {
+        this._nlPass(C.prn, dstFbo[a], [srcTex[a], e0, e1, e2], () => {
+          gl.uniform1i(C.urn.x, 0); gl.uniform1i(C.urn.e0, 1); gl.uniform1i(C.urn.e1, 2); gl.uniform1i(C.urn.e2, 3);
+          gl.uniform1i(C.urn.r, r); gl.uniform1f(C.urn.maxE, targetNorm * targetNorm); gl.uniform1i(C.urn.exact, 1);
+        });
+      }
+      for (let a = 0; a < r; a++) sls[a].src = sls[a].src === 'A' ? 'B' : 'A';
+    }
+    for (let a = 0; a < r; a++) {
+      if (this._eyeA === sls[a].A && this._eyeB === sls[a].B) this._eyeSrc = sls[a].src;
+    }
+    this._scE();
+  }
+  applyEyeCohRankMukaiS(srcSlots, dstSlots, r = 1, d = 1, targetNorm = 0) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    const ri = Math.max(1, Math.min(3, r | 0));
+    const di = d | 0;
+    const r2 = Math.max(1, Math.min(3, Math.abs(di) || 1));
+    const srcSls = [];
+    for (let a = 0; a < ri; a++) srcSls.push(this._cohEnsureSlot(srcSlots[a]));
+    const dstSls = [];
+    for (let b = 0; b < dstSlots.length; b++) dstSls.push(this._cohEnsureSlot(dstSlots[b]));
+    const s0 = srcSls[0].src === 'A' ? srcSls[0].A : srcSls[0].B;
+    const s1 = srcSls[Math.min(1, ri - 1)].src === 'A' ? srcSls[Math.min(1, ri - 1)].A : srcSls[Math.min(1, ri - 1)].B;
+    const s2 = srcSls[Math.min(2, ri - 1)].src === 'A' ? srcSls[Math.min(2, ri - 1)].A : srcSls[Math.min(2, ri - 1)].B;
+    this._scB();
+    // Pick dominant torsion sector mPick in 0..r2-1 deterministically via GPU energy reduction
+    let bestM = 0, bestE = -1;
+    const px = new Float32Array(4);
+    for (let m = 0; m < r2; m++) {
+      let totE = 0;
+      for (let b = 0; b < r2; b++) {
+        this._nlPass(C.prs, C.R[b][1], [s0, s1, s2], () => {
+          gl.uniform1i(C.urs.s0, 0); gl.uniform1i(C.urs.s1, 1); gl.uniform1i(C.urs.s2, 2);
+          gl.uniform1i(C.urs.G, G); gl.uniform1i(C.urs.r, ri); gl.uniform1i(C.urs.d, di);
+          gl.uniform1i(C.urs.b, b); gl.uniform1i(C.urs.mPick, m);
+        });
+        this._cohEnergyInto(C.R[b][0], C.scl[b][1]);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, C.scl[b][1]);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        totE += px[0];
+      }
+      if (totE > bestE) { bestE = totE; bestM = m; }
+    }
+    // Re-evaluate winning sector if needed (when bestM !== r2 - 1)
+    if (bestM !== r2 - 1) {
+      for (let b = 0; b < r2; b++) {
+        this._nlPass(C.prs, C.R[b][1], [s0, s1, s2], () => {
+          gl.uniform1i(C.urs.s0, 0); gl.uniform1i(C.urs.s1, 1); gl.uniform1i(C.urs.s2, 2);
+          gl.uniform1i(C.urs.G, G); gl.uniform1i(C.urs.r, ri); gl.uniform1i(C.urs.d, di);
+          gl.uniform1i(C.urs.b, b); gl.uniform1i(C.urs.mPick, bestM);
+        });
+        this._cohEnergyInto(C.R[b][0], C.scl[b][1]);
+      }
+    }
+    const e0 = C.scl[0][0], e1 = C.scl[Math.min(1, r2 - 1)][0], e2 = C.scl[Math.min(2, r2 - 1)][0];
+    const maxE = targetNorm > 0 ? targetNorm * targetNorm : Math.max(1e-12, bestE);
+    for (let b = 0; b < r2; b++) {
+      const dst = dstSls[b].src === 'A' ? dstSls[b].fB : dstSls[b].fA;
+      this._nlPass(C.prn, dst, [C.R[b][0], e0, e1, e2], () => {
+        gl.uniform1i(C.urn.x, 0); gl.uniform1i(C.urn.e0, 1); gl.uniform1i(C.urn.e1, 2); gl.uniform1i(C.urn.e2, 3);
+        gl.uniform1i(C.urn.r, r2); gl.uniform1f(C.urn.maxE, maxE); gl.uniform1i(C.urn.exact, targetNorm > 0 ? 1 : 0);
+      });
+      dstSls[b].src = dstSls[b].src === 'A' ? 'B' : 'A';
+    }
+    // Clear any trailing inactive slots in dstSlots[r2..]
+    for (let b = r2; b < dstSls.length; b++) {
+      const dst = dstSls[b].src === 'A' ? dstSls[b].fB : dstSls[b].fA;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst); gl.viewport(0, 0, G, G);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      dstSls[b].src = dstSls[b].src === 'A' ? 'B' : 'A';
+    }
+    for (let b = 0; b < dstSls.length; b++) {
+      if (this._eyeA === dstSls[b].A && this._eyeB === dstSls[b].B) this._eyeSrc = dstSls[b].src;
+    }
+    this._scE();
+    return { r: r2, d: (di > 0 ? -ri : ri), sector: bestM };
+  }
+  applyEyeCohRankCoker(bundleSlots, d = 1, sharp = 14, rate = 0.35) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    const r = Math.max(1, Math.min(3, bundleSlots.length | 0));
+    const sls = [];
+    for (let a = 0; a < r; a++) sls.push(this._cohEnsureSlot(bundleSlots[a]));
+    const sTex = sls.map((s) => (s.src === 'A' ? s.A : s.B));
+    for (let a = 0; a < r; a++) this._cohEnergyInto(sTex[a], C.scl[a][1]);
+    const s0 = sTex[0], s1 = sTex[Math.min(1, r - 1)], s2 = sTex[Math.min(2, r - 1)];
+    const e0 = C.scl[0][0], e1 = C.scl[Math.min(1, r - 1)][0], e2 = C.scl[Math.min(2, r - 1)][0];
+    this._scB();
+    this._eyePass(C.prk, [s0, s1, s2, e0, e1, e2], () => {
+      gl.uniform1i(C.urk.x, 0); gl.uniform1i(C.urk.s0, 1); gl.uniform1i(C.urk.s1, 2); gl.uniform1i(C.urk.s2, 3);
+      gl.uniform1i(C.urk.e0, 4); gl.uniform1i(C.urk.e1, 5); gl.uniform1i(C.urk.e2, 6);
+      gl.uniform1i(C.urk.G, G); gl.uniform1i(C.urk.r, r); gl.uniform1i(C.urk.d, d | 0);
+      gl.uniform1f(C.urk.sharp, +sharp || 14); gl.uniform1f(C.urk.rate, +rate || 0.35);
+    });
+    this._scE();
+  }
+  applyEyeCohChi2Prod(slotA, slotB, conj = false, targetNorm = 0) {
+    const gl = this._gl, C = this._cohInit();
+    const slA = this._slotEye[slotA], slB = this._slotEye[slotB];
+    if (!slA || !slB) return;
+    const curTex = (sl) => ((sl.A === this._eyeA && sl.B === this._eyeB) ? (this._eyeSrc === 'A' ? sl.A : sl.B) : (sl.src === 'A' ? sl.A : sl.B));
+    const tA = curTex(slA), tB = curTex(slB);
+    this._scB();
+    const dstFbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
+    this._nlPass(C.pchi2, dstFbo, [tA, tB], () => {
+      gl.uniform1i(C.uchi2.a, 0); gl.uniform1i(C.uchi2.b, 1); gl.uniform1i(C.uchi2.conj, conj ? 1 : 0);
+    });
+    this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';
+    if (targetNorm > 0) {
+      const prodTex = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+      this._cohEnergyInto(prodTex, C.scl[0][1]);
+      const e0 = C.scl[0][0];
+      const dst2 = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
+      this._nlPass(C.prn, dst2, [prodTex, e0, e0, e0], () => {
+        gl.uniform1i(C.urn.x, 0); gl.uniform1i(C.urn.e0, 1); gl.uniform1i(C.urn.e1, 2); gl.uniform1i(C.urn.e2, 3);
+        gl.uniform1i(C.urn.r, 1); gl.uniform1f(C.urn.maxE, targetNorm * targetNorm); gl.uniform1i(C.urn.exact, 1);
+      });
+      this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';
+    }
+    this._scE();
+  }
+  _cohEnsureBerryBufs() {
+    const C = this._cohInit();
+    if (!C.berryRef) C.berryRef = [this._makePsiTex(), this._makePsiTex(), this._makePsiTex()];
+    if (!C.berryGuess) C.berryGuess = [this._makePsiTex(), this._makePsiTex(), this._makePsiTex()];
+    return C;
+  }
+  _cohSlotCurTex(sl) {
+    if (sl.A === this._eyeA && sl.B === this._eyeB) sl.src = this._eyeSrc;
+    return sl.src === 'A' ? sl.A : sl.B;
+  }
+  _cohComplexDot(texA, texB) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    this.opCycleInit();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+    gl.useProgram(C.pdr);
+    gl.uniform1i(C.udr.a, 0); gl.uniform1i(C.udr.b, 1); gl.uniform1i(C.udr.G, G);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texA);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texB);
+    gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, C.scl[0][1]); gl.viewport(0, 0, 1, 1);
+    gl.useProgram(C.pdf);
+    gl.uniform1i(C.udf.rows, 0); gl.uniform1i(C.udf.G, G);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+    gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+    const px = new Float32Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return [px[0], px[1]];
+  }
+  cohBerrySaveSlots(slotIds, which = 'ref') {
+    const gl = this._gl, C = this._cohEnsureBerryBufs();
+    const r = Math.max(1, Math.min(3, slotIds.length | 0));
+    const bufs = which === 'guess' ? C.berryGuess : C.berryRef;
+    this._scB();
+    for (let a = 0; a < r; a++) {
+      const sl = this._cohEnsureSlot(slotIds[a]);
+      const src = this._cohSlotCurTex(sl);
+      this._nlPass(this._progFilmCopy, bufs[a][1], [src], () => gl.uniform1i(C.uf, 0));
+    }
+    this._scE();
+  }
+  applyEyeCohGaugeShift(slotIds, r = 1, dtx = 0, dty = 0, sheetPhases = null) {
+    const gl = this._gl, G = this._G, C = this._cohInit();
+    const ri = Math.max(1, Math.min(3, r | 0));
+    const n = Math.min(ri, slotIds.length | 0);
+    this._scB();
+    for (let a = 0; a < n; a++) {
+      const sl = this._cohEnsureSlot(slotIds[a]);
+      const src = this._cohSlotCurTex(sl);
+      const dst = sl.src === 'A' ? sl.fB : sl.fA;
+      const ph0 = Array.isArray(sheetPhases) ? (+sheetPhases[a] || 0) : 0;
+      this._nlPass(C.pgs, dst, [src], () => {
+        gl.uniform1i(C.ugs.x, 0); gl.uniform1i(C.ugs.G, G); gl.uniform1i(C.ugs.r, ri);
+        gl.uniform1f(C.ugs.dtx, +dtx || 0); gl.uniform1f(C.ugs.dty, +dty || 0); gl.uniform1f(C.ugs.ph0, ph0);
+      });
+      sl.src = sl.src === 'A' ? 'B' : 'A';
+      if (sl.A === this._eyeA && sl.B === this._eyeB) this._eyeSrc = sl.src;
+    }
+    this._scE();
+  }
+  cohBerryDot(slotIds, which = 'guess') {
+    const C = this._cohEnsureBerryBufs();
+    const r = Math.max(1, Math.min(3, slotIds.length | 0));
+    const bufs = which === 'ref' ? C.berryRef : C.berryGuess;
+    let re = 0, im = 0;
+    const sheets = [];
+    this._scB();
+    for (let a = 0; a < r; a++) {
+      const sl = this._cohEnsureSlot(slotIds[a]);
+      const cur = this._cohSlotCurTex(sl);
+      const [sr, si] = this._cohComplexDot(bufs[a][0], cur);
+      re += sr; im += si;
+      sheets.push([sr, si]);
+    }
+    this._scE();
+    return { re, im, sheets };
+  }
+  cohBerryEnergies(slotIds) {
+    const gl = this._gl, C = this._cohInit();
+    const r = Math.max(1, Math.min(3, slotIds.length | 0));
+    const px = new Float32Array(4);
+    const sheets = [];
+    let totE = 0;
+    this._scB();
+    for (let a = 0; a < r; a++) {
+      const sl = this._cohEnsureSlot(slotIds[a]);
+      const cur = this._cohSlotCurTex(sl);
+      this._cohEnergyInto(cur, C.scl[a][1]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, C.scl[a][1]);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      sheets.push(px[0]);
+      totE += px[0];
+    }
+    this._scE();
+    return { totE, sheets };
+  }
   applyEyeStirAmp(s, cx, cy, w) { const gl = this._gl; if (!s) return; if (!this._stirAP) { this._stirAP = this._compileStep(GLSL_STIR_AMP); this._stirAU = Object.fromEntries(['x', 'G', 'c', 'w', 's'].map((n) => [n, gl.getUniformLocation(this._stirAP, 'u_' + n)])); } const U = this._stirAU;
     this._eyePass(this._stirAP, [], () => { gl.uniform1i(U.x, 0); gl.uniform1i(U.G, this._G); gl.uniform2f(U.c, cx, cy); gl.uniform1f(U.w, w); gl.uniform1f(U.s, s); }); }
   applyEyeStir(phi, cx, cy, w) { const gl = this._gl; if (!this._stirP) { this._stirP = this._compileStep(GLSL_STIR); this._stirU = Object.fromEntries(['x', 'G', 'c', 'w', 'phi'].map((n) => [n, gl.getUniformLocation(this._stirP, 'u_' + n)])); } const U = this._stirU;
@@ -9594,8 +10899,1012 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 x = vec2(q), s = vec2(0.0);
   o = vec4(s, 0.0, 1.0); }`;
 const GLSL_STIM_GAIN = /* glsl */`#version 300 es
 precision highp float;
-uniform sampler2D u_x; uniform float u_g, u_nb, u_k, u_dt; in vec2 v_uv; out vec4 o;
-void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 z = texelFetch(u_x, q, 0).xy; float n = dot(z, z), r = u_g * n * (1.0 - n / u_nb) - u_k; o = vec4(z * exp(0.5 * r * u_dt), 0.0, 1.0); }`;
+uniform sampler2D u_x, u_e; uniform float u_g, u_nb, u_k, u_dt, u_ncap; in vec2 v_uv; out vec4 o;
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 z = texelFetch(u_x, q, 0).xy; float n = dot(z, z);
+  float gEff = u_ncap > 0.0 ? u_g * max(0.0, 1.0 - texelFetch(u_e, ivec2(0, 0), 0).x / u_ncap) : u_g;
+  float r = gEff * n * (1.0 - n / u_nb) - u_k; o = vec4(z * exp(0.5 * r * u_dt), 0.0, 1.0); }`;
+const GLSL_CAV_RAW = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G, u_K, u_tor; uniform vec4 u_inv[16]; uniform vec2 u_t[16]; in vec2 v_uv; out vec4 o;
+float crw(float u) {
+  float a = abs(u);
+  if (a < 1.0) return (1.5 * a - 2.5) * a * a + 1.0;
+  if (a < 2.0) return ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0;
+  return 0.0;
+}
+vec2 sampleCR(vec2 y) {
+  float Gf = float(u_G), g1 = float(u_G - 1);
+  if (u_tor != 0) y = mod(y, Gf);
+  else if (y.x < 0.0 || y.y < 0.0 || y.x > g1 || y.y > g1) return vec2(0.0);
+  vec2 ry = floor(y + 0.5);
+  if (abs(y.x - ry.x) < 1e-4 && abs(y.y - ry.y) < 1e-4) {
+    ivec2 iq = u_tor != 0 ? ivec2(((int(ry.x) % u_G) + u_G) % u_G, ((int(ry.y) % u_G) + u_G) % u_G)
+                          : clamp(ivec2(ry), ivec2(0), ivec2(u_G - 1));
+    return texelFetch(u_x, iq, 0).xy;
+  }
+  ivec2 i0 = ivec2(floor(y));
+  vec2 f = y - vec2(i0);
+  float wx[4], wy[4];
+  wx[0] = crw(f.x + 1.0); wx[1] = crw(f.x); wx[2] = crw(f.x - 1.0); wx[3] = crw(f.x - 2.0);
+  wy[0] = crw(f.y + 1.0); wy[1] = crw(f.y); wy[2] = crw(f.y - 1.0); wy[3] = crw(f.y - 2.0);
+  vec2 acc = vec2(0.0);
+  for (int dy = -1; dy <= 2; dy++) {
+    int py = i0.y + dy;
+    if (u_tor == 0 && (py < 0 || py >= u_G)) continue;
+    int yy = u_tor != 0 ? ((py % u_G) + u_G) % u_G : py;
+    float wyv = wy[dy + 1];
+    for (int dx = -1; dx <= 2; dx++) {
+      int px = i0.x + dx;
+      if (u_tor == 0 && (px < 0 || px >= u_G)) continue;
+      int xx = u_tor != 0 ? ((px % u_G) + u_G) % u_G : px;
+      acc += (wyv * wx[dx + 1]) * texelFetch(u_x, ivec2(xx, yy), 0).xy;
+    }
+  }
+  return acc;
+}
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  if (u_K <= 0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  vec2 x = vec2(q), acc = vec2(0.0);
+  for (int k = 0; k < 16; k++) {
+    if (k >= u_K) break;
+    vec2 u = x - u_t[k]; vec4 A = u_inv[k];
+    acc += sampleCR(vec2(A.x * u.x + A.y * u.y, A.z * u.x + A.w * u.y));
+  }
+  o = vec4(acc / float(u_K), 0.0, 1.0);
+}`;
+const GLSL_CAV_COUPLE = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_e, u_wr, u_ray; uniform int u_G, u_K, u_tor, u_og; uniform vec4 u_inv[16]; uniform vec2 u_t[16]; uniform float u_kc, u_nb, u_dt, u_ncap; in vec2 v_uv; out vec4 o;
+vec2 at(ivec2 q) { return texelFetch(u_x, q, 0).xy; }
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec2 z = at(q);
+  float tot = u_ncap > 0.0 ? texelFetch(u_e, ivec2(0, 0), 0).x : 0.0;
+  float res = u_ncap > 0.0 ? max(0.0, 1.0 - tot / u_ncap) : 1.0;
+  float pinT = (u_og == 0 && u_ncap > 0.0 && tot > 1e-12) ? clamp((tot / u_ncap - 0.58) / 0.16, 0.0, 1.0) : 0.0;
+  float pinGate = pinT * pinT * (3.0 - 2.0 * pinT);
+  vec3 ray = pinGate > 0.0 ? texelFetch(u_ray, ivec2(0, 0), 0).xyz : vec3(0.0);
+  bool pinActive = pinGate > 0.0 && ray.x > 1e-12;
+  if ((res <= 0.0 && !pinActive) || u_kc <= 0.0 || u_K <= 0) { o = vec4(z, 0.0, 1.0); return; }
+  vec2 zOut = z;
+  if (res > 0.0) {
+    vec2 x = vec2(q), num = vec2(0.0); float Gf = float(u_G), g1 = float(u_G - 1), den = 0.0;
+    for (int k = 0; k < 16; k++) { if (k >= u_K) break; vec2 u = x - u_t[k]; vec4 A = u_inv[k]; vec2 y = vec2(A.x * u.x + A.y * u.y, A.z * u.x + A.w * u.y); vec2 p;
+      if (u_tor != 0) { y = mod(y, Gf); ivec2 i0 = ivec2(floor(y)) % u_G; ivec2 i1 = (i0 + ivec2(1)) % u_G; vec2 f = y - floor(y);
+        p = (1.0 - f.x) * (1.0 - f.y) * at(i0) + f.x * (1.0 - f.y) * at(ivec2(i1.x, i0.y)) + (1.0 - f.x) * f.y * at(ivec2(i0.x, i1.y)) + f.x * f.y * at(i1);
+      } else { if (y.x < 0.0 || y.y < 0.0 || y.x > g1 || y.y > g1) continue; ivec2 i0 = ivec2(min(floor(y), vec2(g1 - 1.0))); vec2 f = y - vec2(i0);
+        p = (1.0 - f.x) * (1.0 - f.y) * at(i0) + f.x * (1.0 - f.y) * at(i0 + ivec2(1, 0)) + (1.0 - f.x) * f.y * at(i0 + ivec2(0, 1)) + f.x * f.y * at(i0 + ivec2(1, 1)); }
+      float dn = dot(p, p); num += dn * p; den += dn; }
+    if (den > 1e-18) { vec2 w = num / (den + 1e-12); float nW = dot(w, w), n = dot(z, z); if (u_og == 0 || nW > n * 1.015 + 0.0005) { float sat = max(0.0, 1.0 - n / u_nb), al = 1.0 - exp(-(u_kc * u_dt * res * (nW / u_nb) * sat)); zOut = z + al * (w - z); } }
+  }
+  if (pinActive) {
+    vec2 lam = ray.yz / ray.x;
+    float lamMag = length(lam);
+    if (lamMag > 1.0) lam /= lamMag;
+    float alPin = pinGate * (1.0 - exp(-0.22 * u_kc * u_dt));
+    vec2 wr = texelFetch(u_wr, q, 0).xy;
+    vec2 targ = vec2(lam.x * wr.x - lam.y * wr.y, lam.x * wr.y + lam.y * wr.x);
+    zOut = zOut + alPin * (targ - zOut);
+  }
+  o = vec4(zOut, 0.0, 1.0); }`;
+const GLSL_BDG_CONV_K = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_psiK, u_kpK, u_kmK; uniform int u_G, u_sym; uniform float u_psf; in vec2 v_uv; out vec4 o;
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int nx = (u_G - q.x) % u_G;
+  int ny = (u_G - q.y) % u_G;
+  vec2 w;
+  if (u_sym == 2) {
+    // Exact C-linear (U(1)-covariant) non-Abelian p4g / D4 wallpaper representation (order 8):
+    //   + branch: I, R180, +i·T_{½,0}·R90, -i·T_{½,0}·R270
+    //   - branch: M_x, M_y (= R180 M_x), +i·T_{½,0}·M_{x=y}, -i·T_{0,½}·M_{x=-y}
+    float sx = (q.x & 1) != 0 ? -1.0 : 1.0;
+    float sy = (q.y & 1) != 0 ? -1.0 : 1.0;
+    ivec2 q0 = q, q1 = ivec2(q.y, nx), q2 = ivec2(nx, ny), q3 = ivec2(ny, q.x);
+    ivec2 m0 = ivec2(nx, q.y), m2 = ivec2(q.x, ny);
+    ivec2 md1 = ivec2(q.y, q.x), md3 = ivec2(ny, nx);
+    vec2 p0 = cmul(texelFetch(u_kpK, q0, 0).xy, texelFetch(u_psiK, q0, 0).xy);
+    vec2 p1 = cmul(texelFetch(u_kpK, q1, 0).xy, texelFetch(u_psiK, q1, 0).xy);
+    vec2 p2 = cmul(texelFetch(u_kpK, q2, 0).xy, texelFetch(u_psiK, q2, 0).xy);
+    vec2 p3 = cmul(texelFetch(u_kpK, q3, 0).xy, texelFetch(u_psiK, q3, 0).xy);
+    vec2 b0 = cmul(texelFetch(u_kmK, q0, 0).xy, texelFetch(u_psiK, m0, 0).xy);
+    vec2 b2 = cmul(texelFetch(u_kmK, q2, 0).xy, texelFetch(u_psiK, m2, 0).xy);
+    vec2 b1 = cmul(texelFetch(u_kmK, md1, 0).xy, texelFetch(u_psiK, md1, 0).xy);
+    vec2 b3 = cmul(texelFetch(u_kmK, md3, 0).xy, texelFetch(u_psiK, md3, 0).xy);
+    w = 0.5 * vec2(
+      p0.x + p2.x + sx * (-p1.y + p3.y) + b0.x + b2.x - sx * b1.y + sy * b3.y,
+      p0.y + p2.y + sx * ( p1.x - p3.x) + b0.y + b2.y + sx * b1.x - sy * b3.x
+    );
+  } else if (u_sym == 1) {
+    // Exact chiral spin-1 C4 (p4) representation: 0.5 * Σ_{r=0..3} i^r [kp(R_r⁻¹k)s(R_r⁻¹k) + km(R_r⁻¹k)s(R_{r+1}⁻¹k)]
+    ivec2 q0 = q, q1 = ivec2(q.y, nx), q2 = ivec2(nx, ny), q3 = ivec2(ny, q.x);
+    vec2 c0 = cmul(texelFetch(u_kpK, q0, 0).xy, texelFetch(u_psiK, q0, 0).xy)
+            + cmul(texelFetch(u_kmK, q0, 0).xy, texelFetch(u_psiK, q1, 0).xy);
+    vec2 c1 = cmul(texelFetch(u_kpK, q1, 0).xy, texelFetch(u_psiK, q1, 0).xy)
+            + cmul(texelFetch(u_kmK, q1, 0).xy, texelFetch(u_psiK, q2, 0).xy);
+    vec2 c2 = cmul(texelFetch(u_kpK, q2, 0).xy, texelFetch(u_psiK, q2, 0).xy)
+            + cmul(texelFetch(u_kmK, q2, 0).xy, texelFetch(u_psiK, q3, 0).xy);
+    vec2 c3 = cmul(texelFetch(u_kpK, q3, 0).xy, texelFetch(u_psiK, q3, 0).xy)
+            + cmul(texelFetch(u_kmK, q3, 0).xy, texelFetch(u_psiK, q0, 0).xy);
+    w = 0.5 * vec2(c0.x - c1.y - c2.x + c3.y, c0.y + c1.x - c2.y - c3.x);
+  } else {
+    ivec2 mq = ivec2(nx, q.y);
+    vec2 a = cmul(texelFetch(u_kpK, q, 0).xy, texelFetch(u_psiK, q, 0).xy);
+    vec2 b = cmul(texelFetch(u_kmK, q, 0).xy, texelFetch(u_psiK, mq, 0).xy);
+    w = a + b;
+  }
+  if (u_psf > 0.0) {
+    int h = u_G / 2;
+    float sx = float(q.x < h ? q.x : q.x - u_G);
+    float sy = float(q.y < h ? q.y : q.y - u_G);
+    w *= exp(-u_psf * (sx * sx + sy * sy));
+  }
+  o = vec4(w, 0.0, 1.0);
+}`;
+const GLSL_BDG_PSF_K = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_wK; uniform int u_G; uniform float u_psf; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int h = u_G / 2;
+  float sx = float(q.x < h ? q.x : q.x - u_G);
+  float sy = float(q.y < h ? q.y : q.y - u_G);
+  vec2 w = texelFetch(u_wK, q, 0).xy * exp(-u_psf * (sx * sx + sy * sy));
+  o = vec4(w, 0.0, 1.0);
+}`;
+const GLSL_BDG_RAY_ROWS = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_w, u_z; uniform int u_G; out vec4 o;
+void main() {
+  int y = int(gl_FragCoord.y);
+  vec3 s = vec3(0.0);
+  for (int x = 0; x < u_G; x++) {
+    ivec2 c = ivec2(x, y);
+    vec2 w = texelFetch(u_w, c, 0).xy;
+    vec2 z = texelFetch(u_z, c, 0).xy;
+    s.x += dot(w, w);
+    s.y += w.x * z.x + w.y * z.y;
+    s.z += w.x * z.y - w.y * z.x;
+  }
+  o = vec4(s, 1.0);
+}`;
+const GLSL_BDG_RAY_COL = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_rows; uniform int u_G; out vec4 o;
+void main() {
+  vec3 s = vec3(0.0);
+  for (int y = 0; y < u_G; y++) s += texelFetch(u_rows, ivec2(0, y), 0).xyz;
+  o = vec4(s, 1.0);
+}`;
+const GLSL_BDG_MIX = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_w, u_wr, u_e, u_ray; uniform int u_G, u_meta; uniform float u_kc, u_nb, u_dt, u_ncap; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float tot = u_ncap > 0.0 ? texelFetch(u_e, ivec2(0, 0), 0).x : 0.0;
+  float resBulk = u_ncap > 0.0
+    ? (u_meta != 0 ? max(0.0, 1.0 - tot / u_ncap) : max(0.0, 1.0 - tot / (0.84 * u_ncap)))
+    : 1.0;
+  float resVacMax = (u_meta == 0 && u_ncap > 0.0) ? min(1.0, 5.0 * max(0.0, 1.0 - tot / (0.88 * u_ncap))) : 0.0;
+  bool wantPin = (u_meta == 0 && u_ncap > 0.0 && resBulk <= 0.0 && tot > 1e-12);
+  vec3 ray = wantPin ? texelFetch(u_ray, ivec2(0, 0), 0).xyz : vec3(0.0);
+  bool pinActive = wantPin && ray.x > 1e-12;
+  if (u_kc <= 0.0 || (max(resBulk, resVacMax) <= 0.0 && !pinActive)) { o = vec4(z, 0.0, 1.0); return; }
+  vec2 zOut = z;
+  if (max(resBulk, resVacMax) > 0.0) {
+    float n = dot(z, z);
+    int rs = max(3, min(u_G / 4, (7 * u_G + 64) / 128));
+    int xPr = (q.x + rs) % u_G, xMr = (q.x - rs + u_G) % u_G;
+    int yPr = (q.y + rs) % u_G, yMr = (q.y - rs + u_G) % u_G;
+    vec2 zR = texelFetch(u_x, ivec2(xPr, q.y), 0).xy;
+    vec2 zL = texelFetch(u_x, ivec2(xMr, q.y), 0).xy;
+    vec2 zU = texelFetch(u_x, ivec2(q.x, yPr), 0).xy;
+    vec2 zD = texelFetch(u_x, ivec2(q.x, yMr), 0).xy;
+    float nR = dot(zR, zR), nL = dot(zL, zL), nU = dot(zU, zU), nD = dot(zD, zD);
+    float nRing = 0.25 * (nR + nL + nU + nD);
+    float nLoc = max(n, 2.0 * nRing);
+    float sat = max(0.0, 1.0 - nLoc / u_nb);
+    if (sat > 0.0) {
+      vec2 w = texelFetch(u_w, q, 0).xy;
+      float wAmp = length(w);
+      float wCap = sqrt(max(1e-6, 1.5 * u_nb));
+      if (wAmp > wCap) w *= (wCap / wAmp);
+      float nW = dot(w, w);
+      float resPix = resBulk;
+      if (resVacMax > resBulk) {
+        float wGate = smoothstep(0.24 * u_nb, 0.48 * u_nb, nW);
+        if (resVacMax * wGate > resBulk) {
+          int rw = min(u_G / 4, rs * 2);
+          int rd = max(3, (rw * 71 + 50) / 100);
+          int xPd = (q.x + rd) % u_G, xMd = (q.x - rd + u_G) % u_G;
+          int yPd = (q.y + rd) % u_G, yMd = (q.y - rd + u_G) % u_G;
+          vec2 zRPP = texelFetch(u_x, ivec2(xPr, yPr), 0).xy;
+          vec2 zRMM = texelFetch(u_x, ivec2(xMr, yMr), 0).xy;
+          vec2 zRPM = texelFetch(u_x, ivec2(xPr, yMr), 0).xy;
+          vec2 zRMP = texelFetch(u_x, ivec2(xMr, yPr), 0).xy;
+          vec2 zRw = texelFetch(u_x, ivec2((q.x + rw) % u_G, q.y), 0).xy;
+          vec2 zLw = texelFetch(u_x, ivec2((q.x - rw + u_G) % u_G, q.y), 0).xy;
+          vec2 zUw = texelFetch(u_x, ivec2(q.x, (q.y + rw) % u_G), 0).xy;
+          vec2 zDw = texelFetch(u_x, ivec2(q.x, (q.y - rw + u_G) % u_G), 0).xy;
+          vec2 zPP = texelFetch(u_x, ivec2(xPd, yPd), 0).xy;
+          vec2 zMM = texelFetch(u_x, ivec2(xMd, yMd), 0).xy;
+          vec2 zPM = texelFetch(u_x, ivec2(xPd, yMd), 0).xy;
+          vec2 zMP = texelFetch(u_x, ivec2(xMd, yPd), 0).xy;
+          float nRingDiag = max(max(dot(zRPP, zRPP), dot(zRMM, zRMM)), max(dot(zRPM, zRPM), dot(zRMP, zRMP)));
+          float nRingMax = max(max(max(nR, nL), max(nU, nD)), nRingDiag);
+          float nCard = max(max(dot(zRw, zRw), dot(zLw, zLw)), max(dot(zUw, zUw), dot(zDw, zDw)));
+          float nDiag = max(max(dot(zPP, zPP), dot(zMM, zMM)), max(dot(zPM, zPM), dot(zMP, zMP)));
+          float nBasin = max(max(nLoc, nRingMax), max(nCard, nDiag));
+          float empty = 1.0 - smoothstep(0.25 * u_nb, 0.55 * u_nb, nBasin);
+          resPix = max(resBulk, resVacMax * wGate * empty);
+        }
+      }
+      if (resPix > 0.0) {
+        float coh = 1.0;
+        if (nLoc > 0.05 * u_nb && n > 1e-12 && nW > 1e-12) {
+          float c = dot(z, w) / sqrt(n * nW);
+          if (c <= -0.15) coh = 0.0;
+          else if (c < 0.25) { float t = (c + 0.15) / 0.4; coh = t * t * (3.0 - 2.0 * t); }
+        }
+        if (coh > 0.0) {
+          if (u_meta != 0) {
+            float mGate = smoothstep(0.08 * u_nb, 0.30 * u_nb, nW);
+            float al = 1.0 - exp(-(0.22 * u_kc * u_dt * resPix * (nW / u_nb) * sat * coh * mGate));
+            zOut = z + al * w;
+          } else {
+            float al = 1.0 - exp(-(u_kc * u_dt * resPix * (nW / u_nb) * sat * coh));
+            zOut = z + al * (w - z);
+          }
+        }
+      }
+    }
+  }
+  if (pinActive) {
+    vec2 lam = ray.yz / ray.x;
+    float alPin = 1.0 - exp(-0.25 * u_kc * u_dt);
+    vec2 wr = texelFetch(u_wr, q, 0).xy;
+    vec2 targ = vec2(lam.x * wr.x - lam.y * wr.y, lam.x * wr.y + lam.y * wr.x);
+    zOut = zOut + alPin * (targ - zOut);
+  }
+  o = vec4(zOut, 0.0, 1.0);
+}`;
+const GLSL_BDG_SELFAPP_K = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_kpK, u_kmK; uniform int u_G, u_ramp, u_which; uniform float u_gamma, u_purify; in vec2 v_uv; out vec4 o;
+vec2 cm(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+void mat2Mul(vec2 a00, vec2 a01, vec2 a10, vec2 a11, vec2 b00, vec2 b01, vec2 b10, vec2 b11,
+             out vec2 c00, out vec2 c01, out vec2 c10, out vec2 c11) {
+  c00 = cm(a00, b00) + cm(a01, b10);
+  c01 = cm(a00, b01) + cm(a01, b11);
+  c10 = cm(a10, b00) + cm(a11, b10);
+  c11 = cm(a10, b01) + cm(a11, b11);
+}
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int halfG = u_G / 2;
+  if (u_ramp != 0 && (q.x == halfG || q.y == halfG)) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  ivec2 mq = ivec2((u_G - q.x) % u_G, q.y);
+  vec2 m00 = texelFetch(u_kpK, q, 0).xy;
+  vec2 m01 = texelFetch(u_kmK, q, 0).xy;
+  vec2 m10 = texelFetch(u_kmK, mq, 0).xy;
+  vec2 m11 = texelFetch(u_kpK, mq, 0).xy;
+  if (u_ramp == 0) {
+    vec2 s00 = cm(m00, m00) + cm(m01, m10);
+    vec2 s01 = cm(m00, m01) + cm(m01, m11);
+    o = vec4(u_which == 0 ? s00 : s01, 0.0, 1.0);
+    return;
+  }
+  float dc = length(texelFetch(u_kpK, ivec2(0, 0), 0).xy) + length(texelFetch(u_kmK, ivec2(0, 0), 0).xy);
+  float invDc = dc > 1e-12 ? (1.0 / dc) : 0.0;
+  m00 *= invDc; m01 *= invDc; m10 *= invDc; m11 *= invDc;
+  vec2 q00, q01, q10, q11;
+  mat2Mul(m00, m01, m10, m11, m00, m01, m10, m11, q00, q01, q10, q11);
+  vec2 u00 = mix(m00, q00, u_gamma);
+  vec2 u01 = mix(m01, q01, u_gamma);
+  vec2 u10 = mix(m10, q10, u_gamma);
+  vec2 u11 = mix(m11, q11, u_gamma);
+  if (u_purify > 0.0) {
+    float nrm = max(length(u00) + length(u01), length(u10) + length(u11));
+    if (nrm > 1.2) { float sc = 1.2 / nrm; u00 *= sc; u01 *= sc; u10 *= sc; u11 *= sc; }
+    vec2 v00, v01, v10, v11, w00, w01, w10, w11;
+    mat2Mul(u00, u01, u10, u11, u00, u01, u10, u11, v00, v01, v10, v11);
+    mat2Mul(v00, v01, v10, v11, u00, u01, u10, u11, w00, w01, w10, w11);
+    u00 = mix(u00, 3.0 * v00 - 2.0 * w00, u_purify);
+    u01 = mix(u01, 3.0 * v01 - 2.0 * w01, u_purify);
+  }
+  o = vec4(u_which == 0 ? u00 : u01, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUINE_RAMP_SCALE = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_eP, u_eM; uniform float u_unitPeak; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float eTot = texelFetch(u_eP, ivec2(0, 0), 0).x + texelFetch(u_eM, ivec2(0, 0), 0).x;
+  float sc = eTot > 1e-18 ? (u_unitPeak / eTot) : 0.0;
+  o = vec4(z * sc, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUINE_LOWK_ROWS = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_kp, u_km; uniform int u_G; in vec2 v_uv; out vec4 o;
+void main() {
+  int y = int(gl_FragCoord.y);
+  int h = u_G / 2;
+  if (y == h) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  float sigK = 0.10 * float(u_G);
+  float inv2 = 0.5 / (sigK * sigK);
+  float iy = float(y < h ? y : y - u_G);
+  float wy = exp(-inv2 * iy * iy);
+  float s2 = 0.0, wSum = 0.0;
+  for (int x = 0; x < 4096; x++) {
+    if (x >= u_G) break;
+    if (x == h) continue;
+    float ix = float(x < h ? x : x - u_G);
+    float w = wy * exp(-inv2 * ix * ix);
+    vec2 p = texelFetch(u_kp, ivec2(x, y), 0).xy;
+    vec2 m = texelFetch(u_km, ivec2(x, y), 0).xy;
+    s2 += w * (dot(p, p) + dot(m, m));
+    wSum += w;
+  }
+  o = vec4(s2, wSum, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUINE_LOWK_COL = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_rows; uniform int u_G; in vec2 v_uv; out vec4 o;
+void main() {
+  float s2 = 0.0, wSum = 0.0;
+  for (int y = 0; y < 4096; y++) {
+    if (y >= u_G) break;
+    vec2 r = texelFetch(u_rows, ivec2(0, y), 0).xy;
+    s2 += r.x; wSum += r.y;
+  }
+  float mean2 = wSum > 1e-18 ? (s2 / wSum) : 0.0;
+  o = vec4(0.5 * mean2, mean2, 0.0, 1.0);
+}`;
+const GLSL_BDG_MAX2_ROWS = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b; uniform int u_G; in vec2 v_uv; out vec4 o;
+void main() {
+  int y = int(gl_FragCoord.y);
+  float m = 0.0;
+  for (int x = 0; x < 4096; x++) {
+    if (x >= u_G) break;
+    m = max(m, max(length(texelFetch(u_a, ivec2(x, y), 0).xy), length(texelFetch(u_b, ivec2(x, y), 0).xy)));
+  }
+  o = vec4(m, 0.0, 0.0, 1.0);
+}`;
+const GLSL_BDG_MAX2_COL = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_rows; uniform int u_G; in vec2 v_uv; out vec4 o;
+void main() {
+  float m = 0.0;
+  for (int y = 0; y < 4096; y++) {
+    if (y >= u_G) break;
+    m = max(m, texelFetch(u_rows, ivec2(0, y), 0).x);
+  }
+  o = vec4(m, 0.0, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUINE_GAUSS_MIX = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_f, u_s, u_maxF, u_maxS; uniform float u_gamma, u_unitPeak; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 f = texelFetch(u_f, q, 0).xy;
+  vec2 s = texelFetch(u_s, q, 0).xy;
+  float maxF = texelFetch(u_maxF, ivec2(0, 0), 0).x;
+  float maxS = texelFetch(u_maxS, ivec2(0, 0), 0).x;
+  float scF = maxF > 1e-12 ? (u_unitPeak / maxF) : 0.0;
+  float scS = maxS > 1e-12 ? (u_unitPeak / (maxS * maxS)) : 0.0;
+  vec2 res = (1.0 - u_gamma) * f * scF + u_gamma * s * length(s) * scS;
+  o = vec4(res, 0.0, 1.0);
+}`;
+const GLSL_BDG_PEAK_NORM = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_maxX; uniform float u_unitPeak; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float mx = texelFetch(u_maxX, ivec2(0, 0), 0).x;
+  float sc = mx > 1e-12 ? (u_unitPeak / mx) : 0.0;
+  o = vec4(z * sc, 0.0, 1.0);
+}`;
+const GLSL_ABLATE_DISK = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G; uniform float u_cx, u_cy, u_rad; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float fG = float(u_G);
+  float dx = float(q.x) - u_cx; dx -= fG * floor(dx / fG + 0.5);
+  float dy = float(q.y) - u_cy; dy -= fG * floor(dy / fG + 0.5);
+  float d = sqrt(dx * dx + dy * dy);
+  float w = 1.0;
+  if (d < u_rad) {
+    float rIn = 0.75 * u_rad;
+    w = d <= rIn ? 0.0 : (0.5 - 0.5 * cos(3.141592653589793 * (d - rIn) / max(1e-6, u_rad - rIn)));
+  }
+  o = vec4(z * w, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUOTE_K = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_psiK; uniform int u_G, u_which; uniform float u_s2; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int h = u_G / 2;
+  float kScale = 6.283185307179586 / float(u_G);
+  float kx = float(q.x < h ? q.x : q.x - u_G) * kScale;
+  float ky = float(q.y < h ? q.y : q.y - u_G) * kScale;
+  float g = exp(-u_s2 * (kx * kx + ky * ky));
+  vec2 v = texelFetch(u_psiK, q, 0).xy * g;
+  vec2 res = v;
+  if (u_which == 1) res = vec2(-kx * v.y, kx * v.x);
+  else if (u_which == 2) res = vec2(-ky * v.y, ky * v.x);
+  o = vec4(res, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUOTE_CURR = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_s, u_dx, u_dy, u_nmax; uniform int u_G, u_ox, u_oy; uniform float u_epsFrac, u_nFloor, u_g2; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float ampMax = texelFetch(u_nmax, ivec2(0, 0), 0).x;
+  float nMax = ampMax * ampMax;
+  if (nMax <= u_nFloor) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  ivec2 sq = ivec2((q.x + u_ox) % u_G, (q.y + u_oy) % u_G);
+  vec2 s = texelFetch(u_s, sq, 0).xy;
+  vec2 dx = texelFetch(u_dx, sq, 0).xy;
+  vec2 dy = texelFetch(u_dy, sq, 0).xy;
+  float eps = max(1e-12, u_epsFrac * nMax);
+  float n2 = dot(s, s);
+  float J = (dx.x * dy.y - dx.y * dy.x) * u_g2;
+  float den = n2 + eps;
+  float rho = (eps * J) / (den * den);
+  o = vec4(max(0.0, rho), max(0.0, -rho), 0.0, 1.0);
+}`;
+const GLSL_BDG_QUOTE_ANC_R = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_raw, u_peak; uniform float u_absFloor; uniform int u_G; in vec2 v_uv; out vec4 o;
+void main() {
+  int y = int(gl_FragCoord.y);
+  float pk = texelFetch(u_peak, ivec2(0, 0), 0).x;
+  if (pk <= u_absFloor) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  float th = max(u_absFloor, 0.10 * pk);
+  int h = u_G / 2;
+  int bestX = 0; float bestD2 = 1e20, bestV = -1.0, found = 0.0;
+  for (int x = 0; x < 1024; x++) {
+    if (x >= u_G) break;
+    float v = texelFetch(u_raw, ivec2(x, y), 0).x;
+    if (v < th) continue;
+    int myId = y * u_G + x;
+    bool isLoc = true;
+    for (int dy = -1; dy <= 1; dy++) {
+      int yy = (y + dy + u_G) % u_G;
+      for (int dx = -1; dx <= 1; dx++) {
+        if (dx == 0 && dy == 0) continue;
+        int xx = (x + dx + u_G) % u_G;
+        float nv = texelFetch(u_raw, ivec2(xx, yy), 0).x;
+        int nid = yy * u_G + xx;
+        if (nv > v || (nv == v && nid < myId)) { isLoc = false; break; }
+      }
+      if (!isLoc) break;
+    }
+    if (!isLoc) continue;
+    int sx = x < h ? x : x - u_G;
+    float d2 = float(sx * sx);
+    if (d2 < bestD2 || (d2 == bestD2 && v > bestV)) {
+      bestD2 = d2; bestV = v; bestX = sx; found = 1.0;
+    }
+  }
+  o = vec4(float(bestX), found, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUOTE_ANC_C = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_rows, u_raw, u_peak; uniform float u_absFloor; uniform int u_G, u_rCent; in vec2 v_uv; out vec4 o;
+void main() {
+  int h = u_G / 2;
+  float bestD2 = 1e20, bestX = 0.0, bestY = 0.0, found = 0.0;
+  int ibx = 0, iby = 0;
+  for (int y = 0; y < 1024; y++) {
+    if (y >= u_G) break;
+    vec2 r = texelFetch(u_rows, ivec2(0, y), 0).xy;
+    if (r.y < 0.5) continue;
+    float sx = r.x;
+    float sy = float(y < h ? y : y - u_G);
+    float d2 = sx * sx + sy * sy;
+    if (d2 < bestD2) {
+      bestD2 = d2; bestX = sx; bestY = sy; found = 1.0;
+      ibx = ((int(round(sx)) % u_G) + u_G) % u_G;
+      iby = y;
+    }
+  }
+  if (found > 0.5) {
+    if (u_rCent <= 0) {
+      float v0 = texelFetch(u_raw, ivec2(ibx, iby), 0).x;
+      float vL = texelFetch(u_raw, ivec2((ibx - 1 + u_G) % u_G, iby), 0).x;
+      float vR = texelFetch(u_raw, ivec2((ibx + 1) % u_G, iby), 0).x;
+      float vD = texelFetch(u_raw, ivec2(ibx, (iby - 1 + u_G) % u_G), 0).x;
+      float vU = texelFetch(u_raw, ivec2(ibx, (iby + 1) % u_G), 0).x;
+      float denX = vL - 2.0 * v0 + vR, denY = vD - 2.0 * v0 + vU;
+      if (abs(denX) > 1e-12) bestX += clamp(0.5 * (vL - vR) / denX, -0.5, 0.5);
+      if (abs(denY) > 1e-12) bestY += clamp(0.5 * (vD - vU) / denY, -0.5, 0.5);
+    } else {
+      float pk = texelFetch(u_peak, ivec2(0, 0), 0).x;
+      float th = max(u_absFloor, 0.10 * pk);
+      float wSum = 0.0, sX = 0.0, sY = 0.0;
+      for (int dy = -4; dy <= 4; dy++) {
+        if (dy < -u_rCent || dy > u_rCent) continue;
+        int yy = (iby + dy + u_G) % u_G;
+        for (int dx = -4; dx <= 4; dx++) {
+          if (dx < -u_rCent || dx > u_rCent) continue;
+          int xx = (ibx + dx + u_G) % u_G;
+          float w = max(0.0, texelFetch(u_raw, ivec2(xx, yy), 0).x - th);
+          wSum += w; sX += w * float(dx); sY += w * float(dy);
+        }
+      }
+      if (wSum > 1e-12) { bestX += sX / wSum; bestY += sY / wSum; }
+    }
+  }
+  o = vec4(bestX, bestY, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUOTE_SHARP = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_raw, u_peak, u_anc; uniform float u_absFloor, u_unitPeak; uniform int u_which, u_nms, u_recenter, u_G, u_rNms, u_rCent; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float pk = texelFetch(u_peak, ivec2(0, 0), 0).x;
+  if (pk <= u_absFloor) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  float th = max(u_absFloor, 0.10 * pk);
+  if (u_nms != 0) {
+    vec2 r0 = texelFetch(u_raw, q, 0).xy;
+    float v = u_which == 0 ? r0.x : r0.y;
+    if (v < th) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    int myId = q.y * u_G + q.x;
+    bool isMax = true;
+    for (int dy = -8; dy <= 8; dy++) {
+      if (dy < -u_rNms || dy > u_rNms) continue;
+      int yy = (q.y + dy + u_G) % u_G;
+      for (int dx = -8; dx <= 8; dx++) {
+        if (dx < -u_rNms || dx > u_rNms) continue;
+        if (dx == 0 && dy == 0) continue;
+        int xx = (q.x + dx + u_G) % u_G;
+        vec2 nr = texelFetch(u_raw, ivec2(xx, yy), 0).xy;
+        float nv = u_which == 0 ? nr.x : nr.y;
+        int nid = yy * u_G + xx;
+        if (nv > v || (nv == v && nid < myId)) { isMax = false; break; }
+      }
+      if (!isMax) break;
+    }
+    if (!isMax) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    float ox = 0.0, oy = 0.0;
+    if (u_nms == 2) {
+      vec2 rL = texelFetch(u_raw, ivec2((q.x - 1 + u_G) % u_G, q.y), 0).xy;
+      vec2 rR = texelFetch(u_raw, ivec2((q.x + 1) % u_G, q.y), 0).xy;
+      vec2 rD = texelFetch(u_raw, ivec2(q.x, (q.y - 1 + u_G) % u_G), 0).xy;
+      vec2 rU = texelFetch(u_raw, ivec2(q.x, (q.y + 1) % u_G), 0).xy;
+      float vL = u_which == 0 ? rL.x : rL.y, vR = u_which == 0 ? rR.x : rR.y;
+      float vD = u_which == 0 ? rD.x : rD.y, vU = u_which == 0 ? rU.x : rU.y;
+      float denX = vL - 2.0 * v + vR, denY = vD - 2.0 * v + vU;
+      if (abs(denX) > 1e-12) ox = clamp(0.5 * (vL - vR) / denX, -0.5, 0.5);
+      if (abs(denY) > 1e-12) oy = clamp(0.5 * (vD - vU) / denY, -0.5, 0.5);
+    } else {
+      float wSum = 0.0, sX = 0.0, sY = 0.0;
+      for (int dy = -4; dy <= 4; dy++) {
+        if (dy < -u_rCent || dy > u_rCent) continue;
+        int yy = (q.y + dy + u_G) % u_G;
+        for (int dx = -4; dx <= 4; dx++) {
+          if (dx < -u_rCent || dx > u_rCent) continue;
+          int xx = (q.x + dx + u_G) % u_G;
+          vec2 nr = texelFetch(u_raw, ivec2(xx, yy), 0).xy;
+          float w = max(0.0, (u_which == 0 ? nr.x : nr.y) - th);
+          wSum += w; sX += w * float(dx); sY += w * float(dy);
+        }
+      }
+      ox = wSum > 1e-12 ? (sX / wSum) : 0.0;
+      oy = wSum > 1e-12 ? (sY / wSum) : 0.0;
+    }
+    o = vec4(ox + 4.0, oy + 4.0, 0.0, 1.0);
+    return;
+  }
+  vec2 anc = u_recenter != 0 ? texelFetch(u_anc, ivec2(0, 0), 0).xy : vec2(0.0);
+  int ax = int(round(anc.x));
+  int ay = int(round(anc.y));
+  int sx = u_which == 0 ? ax : -ax;
+  ivec2 q0 = ivec2(((q.x + sx) % u_G + u_G) % u_G, ((q.y + ay) % u_G + u_G) % u_G);
+  vec2 r = texelFetch(u_raw, q0, 0).xy;
+  float v = u_which == 0 ? r.x : r.y;
+  float hi = max(2.2 * u_absFloor, 0.38 * pk);
+  float val = u_unitPeak * smoothstep(th, hi, v);
+  o = vec4(val, 0.0, 0.0, 1.0);
+}`;
+const GLSL_BDG_QUOTE_SPLAT = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_peaks, u_anc; uniform float u_unitPeak; uniform int u_which, u_recenter, u_G; in vec2 v_uv; out vec4 o;
+float catmullRom(float u) {
+  float a = abs(u);
+  if (a >= 2.0) return 0.0;
+  if (a < 1.0) return (1.5 * a - 2.5) * a * a + 1.0;
+  return ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0;
+}
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 anc = u_recenter != 0 ? texelFetch(u_anc, ivec2(0, 0), 0).xy : vec2(0.0);
+  vec2 sh = vec2(u_which == 0 ? anc.x : -anc.x, anc.y);
+  vec2 c = vec2(q) + sh;
+  ivec2 base = ivec2(round(c));
+  vec2 frac = c - vec2(base);
+  float acc = 0.0;
+  for (int dy = -3; dy <= 3; dy++) {
+    int yy = ((base.y + dy) % u_G + u_G) % u_G;
+    for (int dx = -3; dx <= 3; dx++) {
+      int xx = ((base.x + dx) % u_G + u_G) % u_G;
+      vec2 pk = texelFetch(u_peaks, ivec2(xx, yy), 0).xy;
+      if (pk.x <= 0.5) continue;
+      vec2 off = pk - vec2(4.0);
+      vec2 u = vec2(float(dx), float(dy)) + off - frac;
+      float wx = catmullRom(u.x);
+      if (wx == 0.0) continue;
+      float wy = catmullRom(u.y);
+      if (wy != 0.0) acc += u_unitPeak * wx * wy;
+    }
+  }
+  o = vec4(acc, 0.0, 0.0, 1.0);
+}`;
+const GLSL_BDG_IF_SCAN = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_gate; uniform int u_G, u_rGate; uniform float u_unitPeak; in vec2 v_uv; out vec4 o;
+void main() {
+  float m = 0.0;
+  for (int dy = -24; dy <= 24; dy++) {
+    if (dy < -u_rGate || dy > u_rGate) continue;
+    int yy = (dy + u_G) % u_G;
+    for (int dx = -24; dx <= 24; dx++) {
+      if (dx < -u_rGate || dx > u_rGate) continue;
+      int xx = (dx + u_G) % u_G;
+      m = max(m, texelFetch(u_gate, ivec2(xx, yy), 0).x);
+    }
+  }
+  float g = clamp(m / max(1e-12, u_unitPeak), 0.0, 1.0);
+  o = vec4(g, 0.0, 0.0, 1.0);
+}`;
+const GLSL_BDG_IF_GATE = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_gate, u_then, u_else; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float g = texelFetch(u_gate, ivec2(0, 0), 0).x;
+  vec2 t = texelFetch(u_then, q, 0).xy;
+  vec2 e = texelFetch(u_else, q, 0).xy;
+  o = vec4(mix(e, t, g), 0.0, 1.0);
+}`;
+const GLSL_COH_SKY_CURR = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_src, u_e; uniform int u_G, u_ox, u_oy, u_sign, u_isSky; uniform float u_sharp; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float totE = texelFetch(u_e, ivec2(0, 0), 0).x;
+  float meanE = totE / float(u_G * u_G);
+  if (meanE < 1e-12) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  ivec2 sq = ivec2((q.x + u_ox) % u_G, (q.y + u_oy) % u_G);
+  vec2 s = texelFetch(u_src, sq, 0).xy;
+  float pVal = u_isSky != 0 ? dot(s, s) : exp(-2.0 * u_sharp * dot(s, s) / meanE);
+  float mVal = 0.0;
+  if (u_sign < 0) {
+    ivec2 sqH = ivec2((q.x + u_ox + (u_G / 2)) % u_G, (q.y + u_oy) % u_G);
+    vec2 sH = texelFetch(u_src, sqH, 0).xy;
+    mVal = u_isSky != 0 ? dot(sH, sH) : exp(-2.0 * u_sharp * dot(sH, sH) / meanE);
+  }
+  o = vec4(pVal, mVal, 0.0, 1.0);
+}`;
+const GLSL_COH_DOLB = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G, u_d; uniform float u_eta, u_shift, u_tx, u_ty; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int g1 = u_G - 1;
+  float fG = float(u_G);
+  float fd = float(u_d);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  int xR = q.x == g1 ? 0 : q.x + 1;
+  int xL = q.x == 0 ? g1 : q.x - 1;
+  int yU = q.y == g1 ? 0 : q.y + 1;
+  int yD = q.y == 0 ? g1 : q.y - 1;
+  vec2 zR = texelFetch(u_x, ivec2(xR, q.y), 0).xy;
+  vec2 zL = texelFetch(u_x, ivec2(xL, q.y), 0).xy;
+  vec2 zU = texelFetch(u_x, ivec2(q.x, yU), 0).xy;
+  vec2 zD = texelFetch(u_x, ivec2(q.x, yD), 0).xy;
+  if (u_d != 0 || u_tx != 0.0 || u_ty != 0.0) {
+    float seamPh = 6.283185307179586 * fd * float(q.y) / fG + u_tx;
+    float csS = cos(seamPh), snS = sin(seamPh);
+    if (q.x == g1) zR = vec2(csS * zR.x - snS * zR.y, csS * zR.y + snS * zR.x);
+    if (q.x == 0)  zL = vec2(csS * zL.x + snS * zL.y, csS * zL.y - snS * zL.x);
+    float bBase = -6.283185307179586 * fd * float(q.x) / (fG * fG);
+    float phU = bBase + (q.y == g1 ? u_ty : 0.0);
+    float phD = bBase + (q.y == 0  ? u_ty : 0.0);
+    float csU = cos(phU), snU = sin(phU), csD = cos(phD), snD = sin(phD);
+    zU = vec2(csU * zU.x - snU * zU.y, csU * zU.y + snU * zU.x);
+    zD = vec2(csD * zD.x + snD * zD.y, csD * zD.y - snD * zD.x);
+  }
+  vec2 h = 4.0 * z - (zR + zL + zU + zD);
+  o = vec4(z - u_eta * (h + u_shift * z), 0.0, 1.0);
+}`;
+const GLSL_COH_NORM_CAP = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_e; uniform float u_maxE; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float e = texelFetch(u_e, ivec2(0, 0), 0).x;
+  if (e < 1e-6 * u_maxE) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  float sc = (e > u_maxE && e > 1e-18) ? sqrt(u_maxE / e) : 1.0;
+  o = vec4(z * sc, 0.0, 1.0);
+}`;
+const GLSL_COH_CHIRP = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G; uniform float u_pow; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  int m2 = 2 * u_G;
+  int k = (q.x * q.x + q.y * q.y) % m2;
+  float ph = u_pow * 3.141592653589793 * float(k) / float(u_G);
+  float c = cos(ph), s = sin(ph);
+  o = vec4(z.x * c - z.y * s, z.x * s + z.y * c, 0.0, 1.0);
+}`;
+const GLSL_COH_SCALE = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform float u_sc; uniform int u_G, u_shift; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  ivec2 sq = (u_shift != 0) ? ((q + (u_G >> 1)) % u_G) : q;
+  vec2 z = texelFetch(u_x, sq, 0).xy;
+  o = vec4(z * u_sc, 0.0, 1.0);
+}`;
+const GLSL_COH_COKER = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_s, u_e; uniform int u_G, u_d, u_mode; uniform float u_sharp, u_rate; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float totE = texelFetch(u_e, ivec2(0, 0), 0).x;
+  float meanE = totE / float(u_G * u_G);
+  if (u_d == 0 || meanE < 1e-12) {
+    vec2 nz = z * (1.0 - u_rate);
+    o = vec4(dot(nz, nz) < 1e-8 ? vec2(0.0) : nz, 0.0, 1.0);
+    return;
+  }
+  vec2 s = texelFetch(u_s, q, 0).xy;
+  float w = (u_mode == 1)
+    ? clamp(dot(s, s) / max(1e-12, u_sharp * meanE), 0.0, 1.0)
+    : exp(-u_sharp * dot(s, s) / meanE);
+  o = vec4(z + u_rate * (vec2(w, 0.0) - z), 0.0, 1.0);
+}`;
+const GLSL_COH_RANK_DOLB = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_xNext, u_xPrev;
+uniform int u_G, u_r, u_d, u_a;
+uniform float u_eta, u_shift, u_tx, u_ty;
+in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int g1 = u_G - 1;
+  float fG = float(u_G), fr = float(max(1, u_r)), fd = float(u_d);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  int xR = q.x == g1 ? 0 : q.x + 1;
+  int xL = q.x == 0 ? g1 : q.x - 1;
+  int yU = q.y == g1 ? 0 : q.y + 1;
+  int yD = q.y == 0 ? g1 : q.y - 1;
+  vec2 zR = (q.x == g1 && u_r > 1) ? texelFetch(u_xNext, ivec2(0, q.y), 0).xy : texelFetch(u_x, ivec2(xR, q.y), 0).xy;
+  vec2 zL = (q.x == 0  && u_r > 1) ? texelFetch(u_xPrev, ivec2(g1, q.y), 0).xy : texelFetch(u_x, ivec2(xL, q.y), 0).xy;
+  vec2 zU = texelFetch(u_x, ivec2(q.x, yU), 0).xy;
+  vec2 zD = texelFetch(u_x, ivec2(q.x, yD), 0).xy;
+  if (u_d != 0 || u_tx != 0.0 || u_ty != 0.0) {
+    float seamPh = (6.283185307179586 * fd * float(q.y) / fG + u_tx) / fr;
+    float csS = cos(seamPh), snS = sin(seamPh);
+    if (q.x == g1) zR = vec2(csS * zR.x - snS * zR.y, csS * zR.y + snS * zR.x);
+    if (q.x == 0)  zL = vec2(csS * zL.x + snS * zL.y, csS * zL.y - snS * zL.x);
+    float qPh = -6.283185307179586 * fd * float(u_a) / fr + u_ty;
+    float bBase = -6.283185307179586 * fd * float(q.x) / (fr * fG * fG);
+    float phU = bBase + (q.y == g1 ? qPh : 0.0);
+    float phD = bBase + (q.y == 0  ? qPh : 0.0);
+    float csU = cos(phU), snU = sin(phU), csD = cos(phD), snD = sin(phD);
+    zU = vec2(csU * zU.x - snU * zU.y, csU * zU.y + snU * zU.x);
+    zD = vec2(csD * zD.x + snD * zD.y, csD * zD.y - snD * zD.x);
+  }
+  vec2 h = 4.0 * z - (zR + zL + zU + zD);
+  o = vec4(z - u_eta * (h + u_shift * z), 0.0, 1.0);
+}`;
+const GLSL_COH_RANK_NORM_CAP = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_e0, u_e1, u_e2;
+uniform int u_r, u_exact;
+uniform float u_maxE;
+in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float e = texelFetch(u_e0, ivec2(0, 0), 0).x;
+  if (u_r >= 2) e += texelFetch(u_e1, ivec2(0, 0), 0).x;
+  if (u_r >= 3) e += texelFetch(u_e2, ivec2(0, 0), 0).x;
+  if (e < 1e-6 * u_maxE) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  float sc = ((u_exact != 0 || e > u_maxE) && e > 1e-18) ? sqrt(u_maxE / e) : 1.0;
+  o = vec4(z * sc, 0.0, 1.0);
+}`;
+const GLSL_COH_RANK_TENSOR = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_th;
+uniform int u_conj;
+in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  vec2 t = texelFetch(u_th, q, 0).xy;
+  if (u_conj != 0) t.y = -t.y;
+  o = vec4(z.x * t.x - z.y * t.y, z.x * t.y + z.y * t.x, 0.0, 1.0);
+}`;
+const GLSL_COH_RANK_MUKAI_S = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_s0, u_s1, u_s2;
+uniform int u_G, u_r, u_d, u_b, u_mPick;
+in vec2 v_uv; out vec4 o;
+vec2 fetchSlot(int sl, ivec2 p) {
+  if (sl == 0) return texelFetch(u_s0, p, 0).xy;
+  if (sl == 1) return texelFetch(u_s1, p, 0).xy;
+  return texelFetch(u_s2, p, 0).xy;
+}
+int posMod(int a, int m) {
+  int r = a % m;
+  return r < 0 ? r + m : r;
+}
+int floorDiv(int a, int m) {
+  return a >= 0 ? (a / m) : -(((-a) + m - 1) / m);
+}
+vec2 sampleUnwrappedCubic(float X, float Y) {
+  float fX = floor(X), u = X - fX;
+  int fx = int(fX);
+  float v = Y - floor(Y);
+  float fG = float(u_G);
+  float gx = u * fG, gy = v * fG;
+  float fix = floor(gx), fiy = floor(gy);
+  int ix = int(fix), iy = int(fiy);
+  float tx = gx - fix, ty = gy - fiy;
+  float wx[4];
+  wx[0] = -0.5 * tx * (1.0 - tx) * (1.0 - tx);
+  wx[1] = 1.0 - 2.5 * tx * tx + 1.5 * tx * tx * tx;
+  wx[2] = 0.5 * tx * (1.0 + 4.0 * tx - 3.0 * tx * tx);
+  wx[3] = -0.5 * tx * tx * (1.0 - tx);
+  float wy[4];
+  wy[0] = -0.5 * ty * (1.0 - ty) * (1.0 - ty);
+  wy[1] = 1.0 - 2.5 * ty * ty + 1.5 * ty * ty * ty;
+  wy[2] = 0.5 * ty * (1.0 + 4.0 * ty - 3.0 * ty * ty);
+  wy[3] = -0.5 * ty * ty * (1.0 - ty);
+  vec2 acc = vec2(0.0);
+  float fd = float(u_d), fr = float(max(1, u_r));
+  for (int dy = -1; dy <= 2; dy++) {
+    float wyv = wy[dy + 1];
+    int yMod = posMod(iy + dy, u_G);
+    float vNode = float(yMod) / fG;
+    for (int dx = -1; dx <= 2; dx++) {
+      float w = wx[dx + 1] * wyv;
+      int nx = ix + dx;
+      int dSheet = floorDiv(nx, u_G);
+      int xMod = posMod(nx, u_G);
+      int fxNode = fx + dSheet;
+      int aNode = posMod(fxNode, u_r);
+      vec2 z = fetchSlot(aNode, ivec2(xMod, yMod));
+      float ph = 6.283185307179586 * (fd * float(fxNode) / fr) * vNode;
+      float c = cos(ph), s = sin(ph);
+      acc += w * vec2(c * z.x - s * z.y, c * z.y + s * z.x);
+    }
+  }
+  return acc;
+}
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float fG = float(u_G);
+  float hu = float(q.x) / fG, hv = float(q.y) / fG;
+  int r2 = max(1, abs(u_d));
+  float sgn = u_d >= 0 ? 1.0 : -1.0;
+  float fr = float(max(1, u_r)), fr2 = float(r2);
+  float X = (fr / fr2) * (hu + float(u_b + u_mPick));
+  vec2 acc = vec2(0.0);
+  for (int kq = 0; kq < 3; kq++) {
+    if (kq >= r2) break;
+    float Y = (fr / fr2) * (hv + float(kq));
+    vec2 p = sampleUnwrappedCubic(X, Y);
+    float ph = -sgn * 6.283185307179586 * float(u_mPick) * Y;
+    float c = cos(ph), s = sin(ph);
+    acc += vec2(c * p.x - s * p.y, c * p.y + s * p.x);
+  }
+  float d2 = -sgn * fr;
+  float tPh = -6.283185307179586 * (d2 * float(u_b) / fr2) * hv;
+  float ct = cos(tPh), st = sin(tPh);
+  vec2 res = vec2(ct * acc.x + st * acc.y, st * acc.x - ct * acc.y) / fr2;
+  o = vec4(res, 0.0, 1.0);
+}`;
+const GLSL_COH_RANK_COKER = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x, u_s0, u_s1, u_s2, u_e0, u_e1, u_e2;
+uniform int u_G, u_r, u_d;
+uniform float u_sharp, u_rate;
+in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float totE = texelFetch(u_e0, ivec2(0, 0), 0).x;
+  if (u_r >= 2) totE += texelFetch(u_e1, ivec2(0, 0), 0).x;
+  if (u_r >= 3) totE += texelFetch(u_e2, ivec2(0, 0), 0).x;
+  float meanE = totE / float(max(1, u_r) * u_G * u_G);
+  if (u_d == 0 || meanE < 1e-12) {
+    vec2 nz = z * (1.0 - u_rate);
+    o = vec4(dot(nz, nz) < 1e-8 ? vec2(0.0) : nz, 0.0, 1.0);
+    return;
+  }
+  vec2 s0 = texelFetch(u_s0, q, 0).xy;
+  float w = exp(-u_sharp * dot(s0, s0) / meanE);
+  if (u_r >= 2) {
+    vec2 s1 = texelFetch(u_s1, q, 0).xy;
+    w = max(w, exp(-u_sharp * dot(s1, s1) / meanE));
+  }
+  if (u_r >= 3) {
+    vec2 s2 = texelFetch(u_s2, q, 0).xy;
+    w = max(w, exp(-u_sharp * dot(s2, s2) / meanE));
+  }
+  o = vec4(z + u_rate * (vec2(w, 0.0) - z), 0.0, 1.0);
+}`;
+const GLSL_COH_CHI2_PROD = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b;
+uniform int u_conj;
+in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z1 = texelFetch(u_a, q, 0).xy;
+  vec2 z2 = texelFetch(u_b, q, 0).xy;
+  if (u_conj != 0) z2.y = -z2.y;
+  o = vec4(z1.x * z2.x - z1.y * z2.y, z1.x * z2.y + z1.y * z2.x, 0.0, 1.0);
+}`;
+const GLSL_COH_GAUGE_SHIFT = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x;
+uniform int u_G, u_r;
+uniform float u_dtx, u_dty, u_ph0;
+in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  float fG = float(u_G), fr = float(max(1, u_r));
+  float ph = (u_dtx * float(q.x)) / (fr * fG) + (u_dty * float(q.y)) / fG + u_ph0;
+  float c = cos(ph), s = sin(ph);
+  o = vec4(z.x * c - z.y * s, z.x * s + z.y * c, 0.0, 1.0);
+}`;
+const GLSL_COH_CDOT_ROWS = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_a, u_b;
+uniform int u_G;
+in vec2 v_uv; out vec4 o;
+void main() {
+  int y = int(gl_FragCoord.y);
+  vec2 s = vec2(0.0);
+  for (int x = 0; x < u_G; x++) {
+    ivec2 c = ivec2(x, y);
+    vec2 za = texelFetch(u_a, c, 0).xy;
+    vec2 zb = texelFetch(u_b, c, 0).xy;
+    s.x += za.x * zb.x + za.y * zb.y;
+    s.y += za.x * zb.y - za.y * zb.x;
+  }
+  o = vec4(s, 0.0, 1.0);
+}`;
+const GLSL_COH_CDOT_FIN = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_rows;
+uniform int u_G;
+in vec2 v_uv; out vec4 o;
+void main() {
+  vec2 s = vec2(0.0);
+  for (int y = 0; y < u_G; y++) s += texelFetch(u_rows, ivec2(0, y), 0).xy;
+  o = vec4(s, 0.0, 1.0);
+}`;
 const GLSL_STIR_AMP = /* glsl */`#version 300 es
 precision highp float;
 uniform sampler2D u_x; uniform int u_G; uniform vec2 u_c; uniform float u_w, u_s; in vec2 v_uv; out vec4 o;
@@ -10059,11 +12368,14 @@ void main() {
   float hue  = (atan(psi.y, psi.x) / (2.0 * 3.14159265) + 1.0);
   hue = hue - floor(hue);
   if (u_phaseFloor > 0.0) {
+    // Gate out honestly vanished / zero fields (e.g. Kodaira vanishing H¹ = 0) so they render clean black instead of a dimmed floor ghost
+    if (pk <= 1e-14) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    float alive = smoothstep(1e-14, 1e-10, pk);
     // CPU-MATCH phase colormap: HSL with lightness = floor + mag·0.48, saturation 0.70 (the _paintCPU hsl2rgb
     //   formula). mag uses a gentle log lift of the peak-normalized amp so the whole field's phase reads like
     //   the CPU (which maps raw |ψ| with a 0.12 floor). This keeps the background visibly coloured, not black.
     float mag = clamp(log(1.0 + 12.0 * amp) / log(13.0), 0.0, 1.0);
-    float L = u_phaseFloor + mag * 0.48;   // CPU: 0.12 + mag·0.48
+    float L = alive * (u_phaseFloor + mag * 0.48);   // CPU: 0.12 + mag·0.48
     float S = 0.70;
     // HSL → RGB (matches hsl2rgb in the app)
     float a = S * min(L, 1.0 - L);

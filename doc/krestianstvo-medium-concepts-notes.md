@@ -139,3 +139,87 @@ Krestianstvo does not rely on an external opaque FFT black box. As `public/nativ
   - Calling it the **finite Fourier–Mukai (Cartier-dual) transform** accurately states *what the transform IS* mathematically and architecturally inside Krestianstvo (and why convolution, translation, correlation, and holography all unify under one dual pass).
   - Naming **2D Stockham FFT ($O(G^2 \log G)$)** accurately states *how WebGL2 computes it and what it costs digitally* (including optimizations like packed `RGBA32F` dual-field Stockham passes in Acts ㉛–㊳), without suggesting that categorical terminology changes the digital runtime complexity.
 
+---
+
+## 6. Continuous Sub-Pixel Representation vs. 1-Pixel Lattice Quantization on a $2^n$ Torus
+
+**Question:** *Why did 1-pixel integer rounding break homoiconic `Quote` + `f ⊛ f` on $D_3$, and how does continuous sub-pixel representation generalize across the Krestianstvo medium?*
+
+### 6.1 The $2^n$ vs. Odd-Order Arithmetic Obstruction
+Because Krestianstvo's Stockham FFT torus uses power-of-2 grids ($G \in \{64, 128, 256, 512\}$), any continuous symmetry shift whose order does not divide $2^n$ — such as $Z_3$ / $D_3$ ($G/3$), $Z_5$, hexagonal $p6m$ ($\sqrt{3}$), or freely drifting vortex cores and $\operatorname{Pic}^0(E)$ bundle zeros — falls strictly **between integer pixels**.
+- Rounding a shift $a = G/3$ to an integer pixel ($42.667 \to 43$ at $G = 128$) creates an exact modular closure defect ($3 \times 43 = 129 \equiv +1 \pmod{128}$).
+- In Cartier-dual momentum space, a 1-pixel spatial defect introduces a phase error $\Delta\phi(k) = \frac{2\pi k}{G}\,\delta x$ that reaches $\pi$ radians (a complete sign inversion) at the Brillouin zone boundary. Under nonlinear or iterative spectral maps (such as McWeeny $C^*$-idempotent purification $3U^2 - 2U^3$), high-$k$ modes lose closure and collapse, distorting any full-grid Parseval energy normalization and destabilizing the physical low-$k$ condensate.
+
+### 6.2 The Dual Continuous Cure (Zero Extra FFTs, Resolution-Invariant)
+1. **Sub-Pixel Centroids + Band-Limited Lanczos-3 Splatting:** Extracting local intensity-weighted sub-pixel centroids and splatting them with $L_3(u) = \operatorname{sinc}(u)\operatorname{sinc}(u/3)\,\mathbf{1}_{|u|<3}$ reproduces exact 1-px Dirac deltas at integer sites while synthesizing the true continuous phase ramp $e^{-2\pi i k \cdot a / G}$ across fractional coordinates (flat passband `hiKRatio ≈ 0.96–1.00`) without extra FFT passes.
+2. **Smooth Low-$k$ Gaussian Parseval Weighting:** Computing operator norms and effective group orders against a smooth vortex-band Gaussian $w(k) = \exp(-\frac{1}{2}|k|^2 / (0.10\,G)^2)$ suppresses cross-terms between distinct spots ($\ge G/6$ apart) to $\sim 10^{-10}$ independently of grid size $G$, completely decoupling physical band gain from UV discretization jitter.
+
+### 6.3 Medium-Wide Impact
+This same sub-pixel harmonic principle applies whenever Krestianstvo bridges **continuous wave geometry** and **discrete pixel lattices**:
+- **Act `67` (Homoiconic `Quote` & Phase 3 Non-Lattice Wallpaper Groups):** Exact $D_3, Z_5, p6m$ subgroup closure and fixed-point wave quines (`Eval(Quote(D₃)) = D₃`) on $2^n$ grids.
+- **Act `66` (Von Neumann Gabor Quines):** Drift-free sub-pixel daughter-site re-imprinting without 1-px lattice snapping.
+- **Acts `30–36` (Majorana Optical Tweezers):** Smooth adiabatic vortex transport along curved braiding paths without 1-px stair-stepping excitation.
+- **Act `68` (Coherent Sheaves & Cokernel $\mathcal{O}_D$):** Exact sub-pixel zero-locus lifting under continuous $\operatorname{Pic}^0(E)$ flat-connection twists.
+- **Act `64` / Phase 1 (Persistent Crystal Memory):** Band-limited Parseval + unblurred Rayleigh-quotient pinning immune to both UV noise and fractional-shift drift.
+
+---
+
+## 7. The Three-Layer Wave-Computation Stack & Native Naming of the Optical `IF` Gate
+
+**Question:** *How do Krestianstvo's living wave slots, Act `67`'s $\lambda$-calculus, Homoiconic `Quote`, and Preset 8's "Optical `IF`" actually layer together — and what is the native medium terminology instead of digital `if / then / else`?*
+
+### 7.1 The Three-Layer Architecture
+1. **Layer 0 — Meta-Circular Wave Substrate (what "Physical Lisp" points to):**
+   - Each slot (`W, V, P1, P2, P3, ...`) holds a living complex wavefield $\psi \in L^2((\mathbb{Z}/G)^2, \mathbb{C})$ evolving under Krestianstvo's non-local fractal-dimension ($d_s$) dispersion and finite Fourier–Mukai transform (`public/native-fft.js`, `public/ifs-gpu.js`).
+   - A slot is **not** a symbolic AST or linked list; the medium is *meta-circular* because the **same** wavefield substrate and replicated sheaf graph (`register.cgraph`) carry both **states** (condensates, vortices, coherent sections) and **operators** (virtual lenses, coupling crystals, phase plates).
+2. **Layer 1 — Crossed-Product Linear $\lambda$-Calculus *Between* Slots (Act `67`):**
+   - Living vortex-divisor condensates $\psi \in \operatorname{Div}(\mathbb{T}^2)$ (`P2`, `P3`) act as **values**, while 2-channel optical crystals $(\varphi_+, \varphi_-) \in C[\mathbb{T}^2] \rtimes \mathbb{Z}_2$ (`P1`, `V`) act as **first-class functions**.
+   - **Application (`Eval`)** is physical crossed-product convolution $\varphi_+ * \psi + \varphi_- * M_x(\psi)$ (or its metaplectic conjugate $\mathcal{F}^{-a}\,\operatorname{Eval}\,\mathcal{F}^{+a}$ in Preset 7), and **composition / self-application** (`f ∘ g`, `f ⊛ f`) are wave convolutions of `(P1, V)` whose attractors are $C^*$-idempotent finite-group projectors ($e_H^2 = e_H$).
+3. **Layer 2 — Homoiconic `Quote` as a Geometric Lifting Theorem (not a syntax macro):**
+   - Because Krestianstvo has no syntax tree to freeze, lifting living wave-data (`P2`) back into executable operator-code (`P1, V`) is a **geometric/analytic theorem**: the **Poincaré–Lelong Fubini–Study current** (identically zero on all non-chiral $\ell = 0$ blobs and vacuum) composed with **sub-pixel Lanczos-3 harmonic synthesis** (Section 6).
+   - For finite-subgroup crystals such as $D_3$, this physically closes the homoiconic fixed-point theorem directly inside the nonlinear PDE:
+     $$\operatorname{Eval}\!\big(\operatorname{Quote}(D_3),\; \psi_0\big) = D_3.$$
+
+### 7.2 Why Preset 8's "Optical `IF`" Is a Pure Wave-Functional Construction
+In `GLSL_BDG_IF_SCAN` + `GLSL_BDG_IF_GATE` (`Preset 8: HOMOICONIC IF`), there is **zero CPU `if`**, **zero digital thresholding**, and **zero Lisp / Church / List-Monad thunk dispatch**:
+1. Slot `P2` performs physical **topological charge fusion** at port $C = (G/2, G/2)$: $(+1) + (+1) \to \ell = +1$ (chiral core) vs. $(+1) + (-1) \to \ell = 0$ (annihilated scalar blob).
+2. Slot `V` holds the live Poincaré–Lelong current $Q_+(P2)$, whose origin-aperture maximum defines a **continuous scalar wave functional**:
+   $$g[\psi_{P2}] = \frac{\sup_{|\mathbf{x}| \le r_{\text{gate}}} Q_+(\psi_{P2})(\mathbf{x})}{\text{unitPeak}} \in [0, 1].$$
+3. Slot `P3`'s driving crystal is formed by **continuous linear optical superposition (convex interference)**:
+   $$K_{\text{eff}} = g\,K_1 + (1 - g)\,K_0 \qquad (K_1 = Z_3,\; K_0 = \text{DIPOLE}_y).$$
+- **Self-Quantization by Homotopy:** The superposition $g K_1 + (1 - g) K_0$ is completely continuous; it collapses cleanly to exact $g = 1.00$ or $g = 0.00$ solely because **topological winding number is quantized by $\pi_1(U(1)) = \mathbb{Z}$**, making $Q_+(P2)$ either a full-height chiral spike (`+1` present) or identically `0` (`+1` and `-1` annihilated).
+
+### 7.3 Preferred Native Medium Terminology (vs. CS Shorthand "`IF / THEN / ELSE`")
+- **Physics / optics:** **Topologically Gated Optical Multiplexer** (or **Chiral Photorefractive Switch**) — a Poincaré–Lelong order parameter $g[\psi_{P2}]$ continuously steering the coupling weight between two crystal eigenstates $K_1, K_0$.
+- **Algebraic geometry / sheaves:** **Poincaré–Lelong Partition-of-Unity Fiber Switch** — a sheaf morphism whose coupling weight is the degree-1 topological pairing $\langle Q_+(\psi_{P2}), \mathbf{1}_C \rangle \in \{0, 1\}$ over port $C$.
+- **Wave / quantum circuits:** **Topological-Charge Controlled Operator Gate** — analogous to a controlled-$U$ gate, where winding at port $C$ of `P2` is the control wire and the crystal operator acting on `P3` is the controlled target.
+
+---
+
+## 8. Geometry of Interaction (GoI), $C^*$-Execution & Incremental Wave Programming
+
+**Question:** *Can Krestianstvo's homoiconic wave medium benefit from Girard's Geometry of Interaction (GoI), which already lives in $C^*$-algebras and underlies incremental computation?*
+
+**Yes — GoI is one of the most natural mathematical formalisms for Krestianstvo's medium**, because Act `67`'s architecture already implements the core ingredients of GoI directly in WebGL2 wave physics:
+
+### 8.1 Exact Structural Correspondence
+| Geometry of Interaction (Girard / Abramsky / Seiller) | Krestianstvo Abstract Holographic Medium |
+| :--- | :--- |
+| Operator algebra $U \in \mathcal{B}(\mathcal{H})$ in a $C^*$-algebra | Crossed-product optical crystal algebra $C[\mathbb{T}^2] \rtimes \mathbb{Z}_2$ (and $D_4$ in Phase 3) on $L^2(\mathbb{T}^2)$ |
+| Compact-closed / Traced monoidal `Int`-construction | Act `67`'s dual channels $(\varphi_+, \varphi_-)$, mirror involution $M_x^2 = I$, and slot composition `f ∘ g` |
+| Cut / feedback symmetry $\sigma$ ($\sigma = \sigma^*, \sigma^2 = 1$) & Execution Formula $\operatorname{Ex}(U,\sigma) = (1-\sigma^2)\,U(1-\sigma U)^{-1}(1-\sigma^2)$ | Continuous cavity feedback loop (`P2 ← P2 + dt · Eval(K, P2)`) converging to fixed-point divisors without syntax rewriting |
+| Nilpotency / spectral-radius convergence ($\|\sigma U\| \le 1$) | $L^2$-contractive **Rayleigh-quotient projection** ($\|\lambda^* w_{\text{raw}}\|_2 \le \|\psi\|_2$) & Bochner PSF regularization |
+| Seiller's **Interaction Graphs** (directed graphs weighted by $C^*$-operators) | Replicated multi-slot sheaf graph **`register.cgraph`** (vertices = slot Hilbert spaces $L^2(\mathbb{T}^2)$, directed arrows `a ⇀ b` = optical/Fourier–Mukai operators) |
+
+### 8.2 Four Concrete Benefits GoI Opens for Krestianstvo
+1. **Cyclic Feedback & Trace-Based Composition ($\operatorname{Tr}(f)$):** Partitioning a torus slot into external I/O ports and internal *cut ports* wired by a spatial shift/mirror symmetry $\sigma$ ($\sigma^2 = I$) upgrades Act `67` from acyclic pipelines (`P2 → V → P3`) into **cyclic wave cut-eliminators** where recursive feedback executes purely by wave recirculation through the cut ports until equilibrium.
+2. **True Incremental / Differential Wave Programming:** Because GoI cut-elimination is strictly local along interaction paths (formalized in Differential GoI / Ehrhard–Regnier), mutating a single spot in `(P1, V)` or flipping a single input port propagates only a **localized differential wave $\delta\psi$** along the causal paths touching that port — leaving untouched sub-crystals alive and stationary rather than re-evaluating a whole program from scratch (already glimpsed physically in `WAVE QUINE D₃`'s post-ablation single-site repair).
+3. **Structured Resource Reuse (`!A` Exponentials via Cuntz Sub-Apertures):** GoI models reusable linear functions (`!A`) via Cuntz isometries ($p^*p = q^*q = 1,\; pp^* + qq^* = 1$). In Krestianstvo, orthogonal spatial quadrants or disjoint band-limited Lanczos-3 spectral sub-bands (paired with stimulated topological cloning under Rayleigh pinning) provide a clean physical realization of `!A` so one optical sub-circuit can drive multiple non-interfering ports.
+4. **Sheaf-Level Algebraic Semantics for `register.cgraph`:** Viewing `register.cgraph` as a dynamic **Interaction Graph** unifies Acts `64–68` under a single compositional semantics where multi-slot sheaf wiring, metaplectic $\operatorname{Mp}(2, \mathbb{R})$ conjugation, and Poincaré–Lelong `Quote` arrows compose algebraically across replicated peers.
+
+### 8.3 Honest Physical Boundaries (Hybrid & Bounded GoI)
+- **Linear GoI vs. Nonlinear Attractors:** Pure Girard GoI is strictly linear; in a physical wave medium, linear evolution alone disperses and drifts. Krestianstvo's advantage is the **hybrid**: *linear $C^*$-GoI wiring* for exact phase-preserving routing and cut-elimination, stabilized by *nonlinear topological attractors* (GPE/BdG vortex quantization + Poincaré–Lelong `Quote` + Rayleigh pinning) for self-quantization and fault tolerance.
+- **Bounded / Stratified GoI (Finite Torus Capacity):** Unlike abstract $\ell^2(\mathbb{N})$ with unbounded Cuntz nesting, a $G \times G$ torus has finite spatial/spectral bandwidth (~6–16 well-separated rings per slot at $G = 256$). Krestianstvo therefore naturally realizes **Bounded / Light-Linear GoI** whose expressivity scales cleanly with grid size $G$ and slot count $K$.
+
+
+
