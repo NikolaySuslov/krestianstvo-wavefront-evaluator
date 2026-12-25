@@ -76,6 +76,21 @@ import {
   applyRankGaugeShift,
   runPic0BerryLoop,
   runPic0Monodromy,
+  stepProperClockPacer,
+  computeRedshiftTelemetry,
+  stepRelativisticArrowField,
+  runRelativisticCrossClockLab,
+  goiApplySigma,
+  goiExecuteCutExact,
+  goiCutFeedbackStep,
+  runGoiCyclicFeedbackLab,
+  cuntzEncode,
+  cuntzDecode,
+  cuntzContract,
+  cuntzWeaken,
+  cuntzPromote,
+  verifyCuntzAxioms,
+  runGoiCuntzLab,
 } from "../public/topo-rep.js";
 
 test("spectralDimStats tracks spectral dimension d_s and dispersion exponent β across α", () => {
@@ -2349,7 +2364,7 @@ test("Act 67 Phase 2: Homoiconic Poincaré–Lelong Wave Quote, Zero-CPU Optical
   }
   const appSrc = fs.readFileSync(new URL("../public/apps/ahc-mixed-radix.js", import.meta.url), "utf8");
   for (const tok of [
-    'put("bcAg", 0, 11, 1)',
+    'put("bcAg", 0, 14, 1)',
     'data-algact="quote"',
     "HOMOICONIC IF",
     "applyEyeBdgQuote",
@@ -2360,11 +2375,11 @@ test("Act 67 Phase 2: Homoiconic Poincaré–Lelong Wave Quote, Zero-CPU Optical
     "q.alg.length <= 11",
     "Math.max(-2, Math.min(NS - 1, Math.round(+q.alg[0])))",
     "Math.max(-1, Math.min(NS - 1, Math.round(+q.alg[1])))",
-    "Math.max(0, Math.min(11, Math.round(+q.alg[5])))",
+    "Math.max(0, Math.min(14, Math.round(+q.alg[5])))",
     "((q.bcN | 0) === 67 || (q.bcN | 0) === 68) && [1, 2, 3, 4].includes(_viewSlot)",
     "zero / empty field (‖ψ‖ = 0)",
     'impulse: _algK === "ramp", recenter: true',
-    "Math.round(3900 * Math.pow(sg0 / 12, 2))",
+    "Math.round((agB < 0 ? 2600 : 3900) * Math.pow(sg0 / 12, 2))",
     "Math.round(120 * Math.max(1, G / 128))",
     "Math.min(_topoAlgSigma(G), 0.15 * _aSig)",
     "bcAg: nextP, bcAgB: nextB",
@@ -2706,7 +2721,7 @@ test("Phase 3: Higher Non-Abelian & Wallpaper Optical Circuits (C₄/p4, p4g/D�
   }
   const appSrc = fs.readFileSync(new URL("../public/apps/ahc-mixed-radix.js", import.meta.url), "utf8");
   for (const tok of [
-    'put("bcAg", 0, 11, 1)',
+    'put("bcAg", 0, 14, 1)',
     'put("bcAgS", 0, 2, 1)',
     'data-algact="cycleSym"',
     'data-algact="cycleFmD"',
@@ -2748,6 +2763,215 @@ test("Phase 3: Higher Non-Abelian & Wallpaper Optical Circuits (C₄/p4, p4g/D�
   assert.equal(gpu.applyEyeCohSkyQuote(4, 2, 1, { sign: 1, originX: 32, originY: 32, unitPeak: 1 }), true);
   assert.equal(gpu.applyEyeCohSkyQuote(4, 2, 1, { sign: -1, originX: 32, originY: 32, unitPeak: 1 }), true);
 });
+
+test("Phase 4: Relativistic Cross-Clock Wave Causality (dτ_src pacing, Horizon Freeze, Arrow Invariance, & Live Wiring)", () => {
+  // 1) stepProperClockPacer exact remainder carry across rational & irrational clock dilations
+  const beatTau = 0.812;
+  const period = 4 * beatTau;
+  const targetTau = 24 * beatTau; // expects exactly 6 fires independent of source clock rate
+  for (const rate of [1.0, 0.5, 0.25, 1 / 3, 1 / Math.SQRT2, 2.0]) {
+    const dtSub = (beatTau / 8) * rate;
+    const steps = Math.round(targetTau / dtSub);
+    let acc = 0, fires = 0;
+    for (let s = 0; s < steps; s++) {
+      const r = stepProperClockPacer(acc, dtSub, period);
+      acc = r.accTau;
+      fires += r.fired;
+      assert.equal(r.frozen, false);
+    }
+    const elapsed = steps * dtSub;
+    const expectedFires = Math.floor((elapsed + 1e-9 * period) / period);
+    assert.equal(fires, expectedFires, `stepProperClockPacer failed exact fire count at rate=${rate} (got ${fires}, exp ${expectedFires})`);
+  }
+
+  // Causal Horizon Freeze: dtSrc = 0 emits 0 fires and preserves exact accumulator phase
+  const frz = stepProperClockPacer(0.75 * period, 0, period);
+  assert.equal(frz.fired, 0);
+  assert.equal(frz.frozen, true);
+  assert.ok(Math.abs(frz.accTau - 0.75 * period) < 1e-12);
+
+  // 2) computeRedshiftTelemetry exact relativistic ratios & regimes
+  const tSync = computeRedshiftTelemetry(0.1, 0.1, 10, 10);
+  assert.equal(tSync.regime, "sync");
+  assert.equal(tSync.redshift, 1);
+  assert.equal(tSync.dilation, 1);
+  const tRed = computeRedshiftTelemetry(0.05, 0.1, 5, 10);
+  assert.equal(tRed.regime, "redshifted");
+  assert.equal(tRed.redshift, 0.5);
+  assert.equal(tRed.dilation, 2);
+  assert.equal(tRed.deltaTau, 5);
+  const tBlue = computeRedshiftTelemetry(0.2, 0.1, 20, 10);
+  assert.equal(tBlue.regime, "blueshifted");
+  assert.equal(tBlue.redshift, 2);
+  assert.equal(tBlue.dilation, 0.5);
+  const tFrz = computeRedshiftTelemetry(0, 0.1, 3, 15);
+  assert.equal(tFrz.regime, "horizon-frozen");
+  assert.equal(tFrz.frozen, true);
+  assert.equal(tFrz.redshift, 0);
+
+  // 3) stepRelativisticArrowField proper-time invariance (both "hop" and "lap" forms)
+  const G16 = 16, N16 = G16 * G16;
+  const srcF = buildJacobiTheta(G16, 2, 0, [0, 0]);
+  for (const form of ["hop", "lap"]) {
+    const runArrow = (rate) => {
+      let dst = { re: new Float64Array(N16), im: new Float64Array(N16) };
+      const totalTau = 1.6;
+      const dtStep = 0.05 * rate;
+      const nSteps = rate > 0 ? Math.round(totalTau / dtStep) : 32;
+      for (let s = 0; s < nSteps; s++) {
+        dst = stepRelativisticArrowField(srcF, dst, 0.4, dtStep, { ph: 0.3, form });
+      }
+      return dst;
+    };
+    const refA = runArrow(1.0);
+    const halfA = runArrow(0.5);
+    const qtrA = runArrow(0.25);
+    const frzA = runArrow(0.0);
+    let maxErrHalf = 0, maxErrQtr = 0, frzNorm = 0;
+    for (let q = 0; q < N16; q++) {
+      maxErrHalf = Math.max(maxErrHalf, Math.hypot(halfA.re[q] - refA.re[q], halfA.im[q] - refA.im[q]));
+      maxErrQtr = Math.max(maxErrQtr, Math.hypot(qtrA.re[q] - refA.re[q], qtrA.im[q] - refA.im[q]));
+      frzNorm += frzA.re[q] * frzA.re[q] + frzA.im[q] * frzA.im[q];
+    }
+    assert.ok(maxErrHalf < 1e-12, `Arrow (${form}) at 0.5× must match 1.0× at equal τ_src (err=${maxErrHalf.toExponential(2)})`);
+    assert.ok(maxErrQtr < 1e-12, `Arrow (${form}) at 0.25× must match 1.0× at equal τ_src (err=${maxErrQtr.toExponential(2)})`);
+    assert.equal(frzNorm, 0, `Arrow (${form}) at 0× must stay identically zero (horizon freeze)`);
+  }
+
+  // 4) End-to-end runRelativisticCrossClockLab invariance across heterogeneous clock rates
+  const baseLab = runRelativisticCrossClockLab({ G: 32, rateSrc: 1.0, rateDst: 1.0, targetSrcTau: 12, d: 2 });
+  assert.equal(baseLab.quineFires, 3);
+  assert.equal(baseLab.cohCoolBeats, 12);
+  assert.equal(baseLab.vnDecodeFires, 1);
+  assert.equal(baseLab.cohDeg, 2);
+  assert.ok(baseLab.cohNLL < 0.05, `Dolbeault O(+2) must cool near LLL (n_LL=${baseLab.cohNLL})`);
+  assert.equal(baseLab.rel.regime, "sync");
+
+  for (const rate of [0.5, 0.25, 2.0]) {
+    const dil = runRelativisticCrossClockLab({ G: 32, rateSrc: rate, rateDst: 1.0, targetSrcTau: 12, d: 2 });
+    assert.equal(dil.quineFires, baseLab.quineFires, `Quine fire count must be frame-invariant at rateSrc=${rate}`);
+    assert.equal(dil.cohCoolBeats, baseLab.cohCoolBeats, `Dolbeault cool beats must be frame-invariant at rateSrc=${rate}`);
+    assert.equal(dil.vnDecodeFires, baseLab.vnDecodeFires, `VN decode fires must be frame-invariant at rateSrc=${rate}`);
+    assert.equal(dil.cohDeg, baseLab.cohDeg, `Chern degree must be frame-invariant at rateSrc=${rate}`);
+    assert.ok(Math.abs(dil.cohNLL - baseLab.cohNLL) < 1e-12, `n_LL must match identically at equal τ_src (rate=${rate})`);
+    assert.ok(Math.abs(dil.arrowNorm - baseLab.arrowNorm) < 1e-12, `Arrow norm must match identically at equal τ_src (rate=${rate})`);
+    assert.ok(Math.abs(dil.rel.redshift - rate) < 1e-6, `Redshift z must equal ${rate}, got ${dil.rel.redshift}`);
+    assert.equal(dil.rel.regime, rate < 1 ? "redshifted" : "blueshifted");
+    // Kernel state itself must be bitwise-close identical at equal source proper time
+    let kDiff = 0;
+    for (let i = 0; i < 32 * 32; i++) {
+      kDiff = Math.max(kDiff, Math.abs(dil.kCur.pRe[i] - baseLab.kCur.pRe[i]), Math.abs(dil.kCur.pIm[i] - baseLab.kCur.pIm[i]));
+    }
+    assert.ok(kDiff < 1e-12, `Quine kernel state must be invariant at equal τ_src (rate=${rate}, diff=${kDiff.toExponential(2)})`);
+  }
+
+  // Causal Horizon Freeze end-to-end: rateSrc = 0 => zero triggers, zero arrow flux, horizon-frozen telemetry
+  const frzLab = runRelativisticCrossClockLab({ G: 32, rateSrc: 0.0, rateDst: 1.0, coordStepsIfFrozen: 64, d: 2 });
+  assert.equal(frzLab.quineFires, 0);
+  assert.equal(frzLab.cohCoolBeats, 0);
+  assert.equal(frzLab.vnDecodeFires, 0);
+  assert.equal(frzLab.arrowNorm, 0);
+  assert.equal(frzLab.rel.regime, "horizon-frozen");
+  assert.equal(frzLab.rel.frozen, true);
+
+  // 5) Static GPU & UI wiring check in ahc-mixed-radix.js
+  const appSrc = fs.readFileSync(new URL("../public/apps/ahc-mixed-radix.js", import.meta.url), "utf8");
+  for (const tok of [
+    "_cgSupportsDilatedSheaf",
+    "_cgRelArrowEdges",
+    "_topoStepClockPacer",
+    "_topoRedshift",
+    "_slotDtR",
+    "relClock:",
+    "relRead:",
+    'data-vnact="cycleClock"',
+    'data-algact="cycleClock"',
+    'data-shact="cycleClock"',
+    "HORIZON FROZEN",
+  ]) {
+    assert.ok(appSrc.includes(tok), `ahc-mixed-radix.js must wire Phase 4 token: ${tok}`);
+  }
+});
+
+test("Phase 5: Native GoI Cyclic Feedback Ex(U, σ), Causal Horizon Freeze, and Cuntz O_4 Exponentials (!A)", () => {
+  // 1) Presets 12 & 13 registered in ALG_PRESETS
+  assert.equal(ALG_PRESETS[12].key, "goi_cyclic_ex");
+  assert.equal(ALG_PRESETS[13].key, "goi_cuntz_exp");
+
+  // 2) GoI Cyclic Feedback: single commuting shift generator r = T_{0,1/3} recirculated via P2 <-> P3
+  //    σ = I -> Z₃ 3-ring crystal (deg +3); σ = T_{½,0}M_x and T_{½,½}M_x -> 6-ring chiral Z₆ crystal (+3 -3, deg 0)
+  const rId = runGoiCyclicFeedbackLab({ G: 64, sigma: 0, rho: 0.84, linearIters: 96 });
+  assert.equal(rId.contractive, true);
+  assert.ok(rId.relErrVsExact < 1e-6, `σ=I iterative P2↔P3 cut must match exact Schur complement Ex(U,I) (<1e-6, got ${rId.relErrVsExact})`);
+  assert.equal(rId.divisor.terms.length, 3, `σ=I must close Z₃ 3-ring orbit from single generator r, got ${rId.divisor.terms.length}`);
+  assert.equal(rId.divisor.deg, 3, `σ=I Z₃ crystal must have deg +3, got ${rId.divisor.deg}`);
+
+  const rMx = runGoiCyclicFeedbackLab({ G: 64, sigma: 1, rho: 0.84, linearIters: 96 });
+  assert.equal(rMx.contractive, true);
+  assert.ok(rMx.relErrVsExact < 1e-6, `σ=T_{½,0}M_x iterative cut must match exact Schur complement Ex(U,σ) (<1e-6, got ${rMx.relErrVsExact})`);
+  assert.equal(rMx.divisor.terms.length, 6, `σ=T_{½,0}M_x must generate 6-ring chiral crystal from single generator r, got ${rMx.divisor.terms.length}`);
+  assert.equal(rMx.divisor.plus, 3);
+  assert.equal(rMx.divisor.minus, 3);
+  assert.equal(rMx.divisor.deg, 0, `σ=T_{½,0}M_x chiral crystal must have deg 0, got ${rMx.divisor.deg}`);
+
+  const rGl = runGoiCyclicFeedbackLab({ G: 64, sigma: 2, rho: 0.84, linearIters: 96 });
+  assert.equal(rGl.contractive, true);
+  assert.ok(rGl.relErrVsExact < 1e-6, `σ=T_{½,½}M_x iterative cut must match exact Ex(U,σ) (<1e-6, got ${rGl.relErrVsExact})`);
+  assert.equal(rGl.divisor.terms.length, 6, `σ=T_{½,½}M_x must generate 6-ring hex chiral crystal, got ${rGl.divisor.terms.length}`);
+  assert.equal(rGl.divisor.deg, 0);
+
+  // Causal Horizon Freeze on cut port P3: cutFrozen = true -> 0 cut flux and single un-recirculated ring
+  const rFrz = runGoiCyclicFeedbackLab({ G: 64, sigma: 0, rho: 0.84, linearIters: 32, cutFrozen: true });
+  assert.equal(rFrz.cutFlux, 0, "frozen P3 cut port must emit 0 causal flux");
+  assert.equal(rFrz.divisor.terms.length, 1, "frozen cut port must collapse cyclic Ex(U,σ) back to 1 un-recirculated ring");
+
+  // 3) Cuntz O_4 C*-algebra axioms in BOTH spatial quadrants and spectral Brillouin bands
+  for (const domain of ["spatial", "spectral"]) {
+    const ax = verifyCuntzAxioms(32, domain);
+    assert.ok(ax.maxIsoErr < 1e-13, `${domain} S_i* S_i = I violated: ${ax.maxIsoErr}`);
+    assert.ok(ax.maxCrossErr < 1e-13, `${domain} S_i* S_j = 0 (i≠j) violated: ${ax.maxCrossErr}`);
+    assert.ok(ax.completenessErr < 1e-13, `${domain} Σ S_i S_i* = I violated: ${ax.completenessErr}`);
+    assert.ok(ax.maxUntouchedLeak < 1e-13, `${domain} incremental zero-bleed violated: ${ax.maxUntouchedLeak}`);
+    assert.ok(ax.droppedResidual < 1e-13, `${domain} Weakening residual not zero: ${ax.droppedResidual}`);
+
+    // End-to-end vortex register lab: Contraction [+1,-1,+1,-1] -> Weakening(Q2) + Flip(Q0) -> [-1,-1,0,-1]
+    const lab = runGoiCuntzLab({ G: 64, domain });
+    assert.deepEqual(lab.initWindings, [1, -1, 1, -1], `${domain} initial !A windings mismatch`);
+    assert.deepEqual(lab.finalWindings, [-1, -1, 0, -1], `${domain} post-weaken+flip !A windings mismatch`);
+    assert.ok(lab.maxBleed < 1e-13, `${domain} cross-aperture bleed must be < 1e-13, got ${lab.maxBleed}`);
+  }
+
+  // 4) Static UI & API wiring check in ahc-mixed-radix.js
+  const appSrc = fs.readFileSync(new URL("../public/apps/ahc-mixed-radix.js", import.meta.url), "utf8");
+  for (const tok of [
+    "_cgInteractionGraph",
+    "_cgIncrementalCone",
+    "_topoCuntzDecode",
+    "goiOp:",
+    "goiRead:",
+    "goiIncremental:",
+    'data-algact="goiSigma"',
+    'data-algact="goiExCompile"',
+    'data-algact="cuntzDom"',
+    'data-algact="cuntzFlip"',
+    'data-algact="cuntzDrop"',
+    'data-algact="cuntzDup"',
+    "applyEyeGoiCutStep",
+    "applyEyeGoiExCompile",
+    "applyEyeGoiCuntzOp",
+    'data-algact="whileN"',
+    'data-algact="whileReset"',
+    'data-algact="whileStep"',
+    "applyEyeBdgWhileSeed",
+    "applyEyeBdgWhileTick",
+  ]) {
+    assert.ok(appSrc.includes(tok), `ahc-mixed-radix.js must wire Phase 5 / Optical WHILE token: ${tok}`);
+  }
+  assert.equal(ALG_PRESETS[14]?.id, 14, "ALG_PRESETS[14] must define Optical WHILE preset");
+  assert.ok(ALG_PRESETS[14]?.name.includes("OPTICAL WHILE"), "ALG_PRESETS[14] must be named OPTICAL WHILE");
+});
+
+
 
 
 

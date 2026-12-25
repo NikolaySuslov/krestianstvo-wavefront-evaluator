@@ -2015,7 +2015,7 @@ test("Act 34 autonomous topological oscillator: exact C4^k logical Hadamard osci
     "_pipGate.oscTicks.push(",
     'if (n !== 32 && n !== 34 && n !== 35 && n !== 37 && n !== 38) { at(1, 0, "homog", { on: true }); at(1, h, "ownclock", { slot: h, on: false }); for (let j = 0; j < NS; j++) { at(1, j, "slottempo", { slot: j, s: TEMPO0[j] }); at(1, j, "linkrate", { s: 1 }); } }',
     '(kind === "pip" || sl._homog !== false)',
-    "const _dilSheaf = _cp && !_bodies.length && !(_part.cp && _part.cp.length) && !_cd.length && _part.pc.length > 0 && _part.pc.every((e) => +e.op?.pip > 0 || +e.op?.xk || +e.op?.rb);",
+    "const _dilSheaf = _cp && _cgSupportsDilatedSheaf(_part.cp, _part.pc, _cd, _bodies);",
     "(!_dilSheaf && s._homog === false)",
     "PARITY PULSE",
     "4π RABI CLOCK",
@@ -3212,6 +3212,182 @@ test("Act 38 Modes 0 & 1 live optical carriers: beat-to-beat motion in space x &
   assert.ok(relDiff(m1a.vk, m1b.vk) > 0.01, `Mode 1 V space-k must evolve beat-to-beat, got relDiff=${relDiff(m1a.vk, m1b.vk).toFixed(4)}`);
   assert.ok(Math.abs(m1a.ampA - m1c.ampA) > 0.15 && Math.abs(m1a.ampB - m1c.ampB) > 0.15, "Mode 1 channel envelopes must visibly breathe to drive living Kerr ripples in P2/P3");
 });
+
+test("Phase 5: WebGL2 GoI cyclic cut (Ex(U, σ)) and Cuntz O_4 sub-aperture shaders and GPU entry points are consistent", () => {
+  for (const sh of ["GLSL_GOI_SIGMA_MIX", "GLSL_GOI_CUT_RELAX", "GLSL_GOI_EX_K", "GLSL_GOI_CUNTZ_OP"]) {
+    assert.ok(src.includes(`const ${sh} =`), `missing ${sh} in public/ifs-gpu.js`);
+    const i0 = src.indexOf(`const ${sh} =`);
+    const body = src.slice(i0, i0 + 2600);
+    assert.ok(body.includes("#version 300 es"), `${sh} must declare #version 300 es`);
+    assert.ok(body.includes("precision highp float;"), `${sh} must declare highp float`);
+    assert.ok(body.includes("out vec4 o;"), `${sh} must output vec4 o`);
+  }
+  // Exact convex Girard feedback mix + U(1) carrier phase lock + L²-matched optical cavity gain
+  const smIdx = src.indexOf("const GLSL_GOI_SIGMA_MIX =");
+  const smSlice = src.slice(smIdx, smIdx + 1600);
+  assert.ok(smSlice.includes("u_sc * ext + gain * cut"), "GLSL_GOI_SIGMA_MIX must compute exact convex mix u_sc * ext + gain * cut");
+  assert.ok(!smSlice.includes("u_sc * (ext + u_rho * cut)"), "GLSL_GOI_SIGMA_MIX must not double-scale cut by u_sc");
+  assert.ok(smSlice.includes("cq.x = (u_G - q.x + H) % u_G;"), "GLSL_GOI_SIGMA_MIX must implement commuting shifted mirrors T_{1/2,0}M_x and T_{1/2,1/2}M_x");
+  assert.ok(smSlice.includes("clamp(sqrt((2.0 * u_cap) / eCut), 1.0, 5.0)"), "GLSL_GOI_SIGMA_MIX must use 2x optical nucleation drive matching D3 (so P2 crosses 0.84*nCap and activates unblurred Rayleigh pinning)");
+
+  // Exact Schur-complement denominator with commuting mirror phases (-1)^{kx} and (-1)^{kx+ky}
+  const exIdx = src.indexOf("const GLSL_GOI_EX_K =");
+  const exSlice = src.slice(exIdx, exIdx + 1800);
+  assert.ok(exSlice.includes("u_sigma == 0"), "GLSL_GOI_EX_K must handle identity cut (sigma=0)");
+  assert.ok(exSlice.includes("((q.x & 1) != 0) ? -1.0 : 1.0"), "GLSL_GOI_EX_K must handle shifted-mirror phase (-1)^{kx} (sigma=1)");
+  assert.ok(exSlice.includes("(((q.x + q.y) & 1) != 0) ? -1.0 : 1.0"), "GLSL_GOI_EX_K must handle glide-shifted mirror phase (-1)^{kx+ky} (sigma=2)");
+
+  // Cuntz O_4 shader must support all 4 ops: 0=contract, 1=weaken, 2=flip, 3=derelict
+  const czIdx = src.indexOf("const GLSL_GOI_CUNTZ_OP =");
+  const czSlice = src.slice(czIdx, czIdx + 2400);
+  for (const opTok of ["u_op == 0", "u_op == 1", "u_op == 2", "u_op == 3"]) {
+    assert.ok(czSlice.includes(opTok), `GLSL_GOI_CUNTZ_OP missing ${opTok}`);
+  }
+
+  // GPU entry points, lazy slot allocation, and cache invalidation
+  for (const fn of ["_goiInit()", "applyEyeGoiCutStep(", "applyEyeGoiExCompile(", "applyEyeGoiCuntzOp(", "this._goiS.key = ''", "this._cohEnsureSlot(cutSlot)", "this._cohEnsureSlot(dstSlot)"]) {
+    assert.ok(src.includes(fn), `public/ifs-gpu.js missing Phase 5 method/hook: ${fn}`);
+  }
+
+  // App-side replicated reducer & _potNorm regression guards (prevent clamping Presets 12/13 back to 11 or dropping Phase 5 algop ops)
+  const ahcSrc = fs.readFileSync(path.resolve("public/apps/ahc-mixed-radix.js"), "utf8");
+  assert.ok(!ahcSrc.includes("Math.min(11, Math.round(+q.alg[5]))"), "_potNorm must not clamp q.alg[5] to 11 (breaks Presets 12–14)");
+  assert.ok(ahcSrc.includes("Math.min(14, Math.round(+q.alg[5]))"), "_potNorm must allow q.alg[5] up to 14");
+  assert.ok(!ahcSrc.includes("Math.min(11, +p.preset | 0)"), "algop reducer must not clamp p.preset to 11");
+  assert.ok(ahcSrc.includes("Math.min(14, +p.preset | 0)"), "algop reducer must allow p.preset up to 14");
+  for (const opName of ["\"goiExCompile\"", "\"cuntzSeedP1\"", "\"cuntzContract\"", "\"cuntzWeaken\"", "\"cuntzFlip\"", "\"cuntzDerelict\""]) {
+    assert.ok(ahcSrc.includes(opName), `algop reducer must accept Phase 5 op ${opName}`);
+  }
+  assert.ok(ahcSrc.includes("(st.pot.alg[5] | 0) === 12"), "Act 67 readout must detect Preset 12 via st.pot.alg[5]");
+  assert.ok(ahcSrc.includes("(st.pot.alg[5] | 0) === 13"), "Act 67 readout must detect Preset 13 via st.pot.alg[5]");
+
+  // Regression guards for Phase 5 UI sync, Preset 12 U(1)-locked L2-matched cut return, and Preset 13 live wave-optical medium + DCG
+  const qFwdIdx = ahcSrc.indexOf('if (p.mode === "quant") { ctx.send("register", "setQuant",');
+  assert.ok(qFwdIdx > 0, "slot quant forwarder missing");
+  const qFwdLine = ahcSrc.slice(qFwdIdx, ahcSrc.indexOf("\n", qFwdIdx));
+  for (const k of ["bcGoiS: p.bcGoiS", "bcGoiR: p.bcGoiR", "bcGoiB: p.bcGoiB", "bcGoiD: p.bcGoiD", "bcGoiM: p.bcGoiM", "bcGoiF: p.bcGoiF", "bcWhN: p.bcWhN"]) {
+    assert.ok(qFwdLine.includes(k), `slot quant forwarder must pass ${k} to register setQuant so GoI/WHILE UI buttons update`);
+  }
+
+  // Preset 12: RGBA32F reduceRayleigh (preserving Im<w|z> in .z) + U(1) carrier phase lock + L2-matched return gain + clean goiResetCut
+  const rayFnIdx = src.indexOf("  reduceRayleigh(wTex, zTex, dst = 'B') {");
+  const rayFnEnd = src.indexOf("  applyEyeStimGain(", rayFnIdx);
+  const rayFnSlice = src.slice(rayFnIdx, rayFnEnd > rayFnIdx ? rayFnEnd : rayFnIdx + 2500);
+  assert.ok(rayFnIdx > 0 && rayFnEnd > rayFnIdx, "reduceRayleigh method body not found");
+  assert.ok(
+    rayFnSlice.includes("gl.RGBA32F") &&
+    !rayFnSlice.includes("_opDotFbo") &&
+    !rayFnSlice.includes("_opSclAFbo") &&
+    !rayFnSlice.includes("_opSclBFbo"),
+    "reduceRayleigh must allocate dedicated RGBA32F buffers (not RG32F _opDot/_opScl) so Im<w|z> (.z) is preserved in WebGL2"
+  );
+  const cutFnIdx = src.indexOf("applyEyeGoiCutStep(");
+  const cutFnEnd = src.indexOf("applyEyeGoiExCompile(", cutFnIdx);
+  const cutFnSlice = src.slice(cutFnIdx, cutFnEnd > cutFnIdx ? cutFnEnd : cutFnIdx + 7000);
+  assert.ok(
+    cutFnSlice.includes("const u1Tex = useU1 ? this.reduceRayleigh(S.prev[0], extTex, 'A') : extTex;") &&
+    cutFnSlice.includes("if (cap > 0) rayTex = this.reduceRayleigh(wRawTex, src, 'B');") &&
+    cutFnSlice.includes("this._reduceEyeEnergy(cutLatest, 'B')") &&
+    cutFnSlice.includes("gl.uniform1i(S.uSm.mode, wGainMode);") &&
+    !cutFnSlice.includes("1.0 / Math.max(0.05, 1.0 - rhoEff)"),
+    "applyEyeGoiCutStep must use 100% GPU RGBA32F U(1) carrier phase-lock and L2-matched optical gain without 1/(1-rho) overdrive"
+  );
+  assert.ok(ahcSrc.includes('"goiResetCut"'), "algop must support goiResetCut for clean live σ switching");
+  assert.ok(
+    ahcSrc.includes("goiS === 0 ? Math.round(goiBaseCap * 0.55) : goiBaseCap") &&
+    ahcSrc.includes("effCap = nextS === 0 ? Math.round(baseCap * 0.55) : baseCap") &&
+    ahcSrc.includes("_patchAlg({ 4: effCap, 7: nextS })"),
+    "Preset 12 must scale carrying capacity by GoI orbit order (0.55x for 3-ring Z3 sigma=0 vs 1.0x for 6-ring sigma=1,2) in both bec67 and live goiSigma switches"
+  );
+
+  // Preset 13: smooth flat-top optical aperture taper + live 2x2 standing-wave lattice (Spatial) + unitary DCG Bragg grating (Spectral)
+  assert.ok(
+    czSlice.includes("float ap = 1.0 - smoothstep(0.64, 0.94, max(abs(uvQ.x), abs(uvQ.y)));"),
+    "GLSL_GOI_CUNTZ_OP spatial contract must apply smooth flat-top optical aperture taper to eliminate hard box seams"
+  );
+  assert.ok(
+    ahcSrc.includes('_tb2Tab("cuntz_lat|" + G,') &&
+    ahcSrc.includes('_tb2Tab("cuntz_dcg|" + _cgOmM.k,') &&
+    ahcSrc.includes("live 2×2 optical lattice") &&
+    ahcSrc.includes("live DCG Brillouin bands") &&
+    ahcSrc.includes("vb?.div && vb.div.terms.length > 0 && vb.atoms > 1"),
+    "Preset 13 must run live in the Krestianstvo wave-optical medium (2x2 optical lattice in Spatial, unitary DCG Bragg grating in Spectral)"
+  );
+});
+
+test("Act 67 Preset 14 (Live GPU Optical WHILE Gate) & Medium-Wide Audit Fixes: shaders, zero-CPU loop wiring, and orbit-order nCap scaling", () => {
+  // 1) Optical WHILE GLSL shaders and GPU methods in public/ifs-gpu.js
+  for (const sh of ["GLSL_BDG_WHILE_SHIFT_K", "GLSL_BDG_WHILE_ACC", "GLSL_BDG_WHILE_ABLATE"]) {
+    assert.ok(src.includes(`const ${sh} =`), `public/ifs-gpu.js missing Optical WHILE shader ${sh}`);
+  }
+  const shIdx = src.indexOf("const GLSL_BDG_WHILE_SHIFT_K =");
+  const shSlice = src.slice(shIdx, shIdx + 1600);
+  assert.ok(shSlice.includes("if (q.x == h || q.y == h)"), "GLSL_BDG_WHILE_SHIFT_K must zero Nyquist lines for exact fractional Z3 shift");
+  assert.ok(shSlice.includes("o = vec4(mix(cur, sh + sd, g), 0.0, 1.0);"), "GLSL_BDG_WHILE_ACC must perform zero-CPU gate-modulated accumulation");
+  assert.ok(shSlice.includes("float mask = 1.0 - exp(-min(r8, 60.0));"), "GLSL_BDG_WHILE_ABLATE must use smooth super-Gaussian origin ablation");
+
+  for (const fn of ["_bdgWhileInit()", "_bdgWhileShiftY(", "applyEyeBdgWhileSeed(", "applyEyeBdgWhileTick("]) {
+    assert.ok(src.includes(fn), `public/ifs-gpu.js missing Optical WHILE method ${fn}`);
+  }
+  const ifScanIdx = src.indexOf("const GLSL_BDG_IF_SCAN =");
+  const ifScanSlice = src.slice(ifScanIdx, ifScanIdx + 700);
+  assert.ok(
+    ifScanSlice.includes("uniform int u_G, u_rGate, u_cx, u_cy;") &&
+    ifScanSlice.includes("(u_cx + dx + u_G) % u_G"),
+    "GLSL_BDG_IF_SCAN must support configurable scan center (u_cx, u_cy) so Preset 14 scans centered (G/2, G/2)"
+  );
+
+  const whIdx = src.indexOf("  applyEyeBdgWhileTick(");
+  const whSlice = src.slice(whIdx, whIdx + 3600);
+  assert.ok(whIdx > 0, "applyEyeBdgWhileTick method definition not found");
+  assert.ok(
+    whSlice.includes("this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.8 * (G / 128), epsFrac: 0.25, absFloor: 0.06, unitPeak, nFloor })") &&
+    whSlice.includes("gl.useProgram(H.pIs)") &&
+    whSlice.includes("gl.uniform1i(H.uIs.cx, G >> 1); gl.uniform1i(H.uIs.cy, G >> 1);") &&
+    whSlice.includes("this._bdgWhileShiftY(aCur, W.S.fA, 1 / 3)") &&
+    whSlice.includes("this._bdgWhileShiftY(W.S.A, cDstFbo, -1 / 3)"),
+    "applyEyeBdgWhileTick must run full zero-CPU centered Quote -> IF_SCAN(G/2,G/2) -> shift-accumulate -> ablate-shift cycle on GPU"
+  );
+  assert.ok(whSlice.includes("0.16 * G"), "applyEyeBdgWhileTick must use 0.16 * G ablation radius to cleanly clear residual tails at G=256");
+
+  // 2) App wiring for Preset 14 + audited Preset 8/13 nCap fixes + _potNorm P3 passive lattice preservation in public/apps/ahc-mixed-radix.js
+  const ahcSrc = fs.readFileSync(path.resolve("public/apps/ahc-mixed-radix.js"), "utf8");
+  for (const tok of [
+    '"whileSeedP1"',
+    '"whileSeed"',
+    '"whileTick"',
+    'data-algact="whileN" data-goi="14"',
+    'data-algact="whileReset" data-goi="14"',
+    'data-algact="whileStep" data-goi="14"',
+    "(st.pot.alg[5] | 0) === 14",
+    "(q.bcAg | 0) === 14",
+    "_gpu.applyEyeBdgWhileSeed(",
+    "_gpu.applyEyeBdgWhileTick(",
+    "3.8 * Math.pow(sgWh / 8, 1.5)",
+    "!(Array.isArray(st.pot?.alg) && (st.pot.alg[5] | 0) === 14)",
+    '_tb2Tab("while_lat|" + G,',
+    "const _whPeriod = 160 * WDT * SUB_REF;",
+    "agB < 0 ? 2600 : 3900",
+    "Math.max(1, pop) / 4",
+    "(+q.alg[2] > 0 || (Math.round(+q.alg[5]) === 14 && Math.round(+q.alg[0]) === -1))",
+    "Array.isArray(st.pot?.alg) && +st.pot.alg[2] > 0 ?",
+    "const gx0 = agP === 14 ? (G >> 1) : 0, gy0 = agP === 14 ? (G >> 1) : 0;",
+  ]) {
+    assert.ok(ahcSrc.includes(tok), `ahc-mixed-radix.js missing Optical WHILE / audit fix token: ${tok}`);
+  }
+  const whInitIdx = ahcSrc.indexOf("} else if (isWhile) {");
+  const whInitEnd = ahcSrc.indexOf("} else {", whInitIdx + 20);
+  const whInitSlice = ahcSrc.slice(whInitIdx, whInitEnd);
+  assert.ok(
+    whInitSlice.includes('at(1, sl, "lensobj", { obj: "void" })') &&
+    !whInitSlice.includes('obj: "blob"') &&
+    whInitSlice.includes("uWh = 0.15") &&
+    whInitSlice.includes("gamma: -uWh") &&
+    whInitSlice.includes("alg: [-1, -1, 0, 0, 0, 14, 0, 0, p2, 0, 0]"),
+    "Preset 14 must initialize P2/P3 with lensobj:'void', bound-state gamma=-0.15, and passive P3 Preset-14 lattice marker"
+  );
+});
+
 
 
 

@@ -34,6 +34,10 @@ import {
   cgHol,
   qsheafParams,
   dqsheafParams,
+  cgSupportsDilatedSheaf,
+  cgRelativisticArrowEdges,
+  cgInteractionGraph,
+  cgIncrementalCone,
 } from "../public/sheaf-core.js";
 
 test("cgRaw is self-contained and safe for Renkon template .toString() serialization", () => {
@@ -332,3 +336,109 @@ test("qsheafParams and dqsheafParams produce exact generator and lap degree canc
   assert.equal(dqHop.dualLevels[2], 0);
   assert.equal(dqHop.dualLevels[3], 0);
 });
+
+test("Phase 4: cgSupportsDilatedSheaf and cgRelativisticArrowEdges enforce source-clocked causal arrow transport", () => {
+  // 1) Dilated sheaf eligibility: directed arrows (cd) & pairing edges ({pip, xk, rb}) allowed;
+  //    bidirectional couplers (cp) or rigid bodies rejected.
+  assert.equal(cgSupportsDilatedSheaf([], [], [{ from: 2, to: 3, k: 0.4 }], []), true);
+  assert.equal(cgSupportsDilatedSheaf([], [{ a: 1, b: 2, op: { pip: 1 } }], [{ from: 2, to: 3, k: 0.4 }], []), true);
+  assert.equal(cgSupportsDilatedSheaf([], [{ a: 1, b: 2, op: { xk: 1 } }], [], []), true);
+  assert.equal(cgSupportsDilatedSheaf([], [], [], []), false);
+  assert.equal(cgSupportsDilatedSheaf([{ a: 0, b: 1, k: 0.2 }], [], [{ from: 2, to: 3, k: 0.4 }], []), false);
+  assert.equal(cgSupportsDilatedSheaf([], [], [{ from: 2, to: 3, k: 0.4 }], [[0, 1]]), false);
+  assert.equal(cgSupportsDilatedSheaf([], [{ a: 1, b: 2, op: { dr: 1 } }], [], []), false);
+
+  // 2) Source-clocked coupling scaling κ_eff = κ · (dτ_from / dt_ref)
+  const subIds = [1, 2, 3];
+  const arrows = [
+    { from: 2, to: 3, k: 0.4, ph: 0.25, op: { xtau: 0.5 } },
+    { from: 1, to: 3, k: 0.2, ph: 0, op: {} },
+  ];
+  const dtBySlot = new Map([[1, 0.2], [2, 0.05], [3, 0.1]]);
+  const refDt = 0.1;
+
+  const rLap = cgRelativisticArrowEdges(arrows, subIds, dtBySlot, refDt, "lap", "x");
+  assert.equal(rLap.edges.length, 2);
+  // Arrow 2 -> 3: dtSrc = 0.05, refDt = 0.1 => kEff = 0.4 * 0.5 = 0.2 (redshifted, z = 0.5, γ = 2)
+  assert.ok(Math.abs(rLap.edges[0].k - 0.2) < 1e-12);
+  assert.equal(rLap.edges[0].a, 1);
+  assert.equal(rLap.edges[0].b, 2);
+  assert.equal(rLap.edges[0].dir, 1);
+  assert.equal(rLap.edges[0].tau, 0.5);
+  assert.equal(rLap.telemetry[0].regime, "redshifted");
+  assert.ok(Math.abs(rLap.telemetry[0].redshift - 0.5) < 1e-6);
+  assert.ok(Math.abs(rLap.telemetry[0].dilation - 2.0) < 1e-6);
+
+  // Arrow 1 -> 3: dtSrc = 0.2, refDt = 0.1 => kEff = 0.2 * 2 = 0.4 (blueshifted, z = 2, γ = 0.5)
+  assert.ok(Math.abs(rLap.edges[1].k - 0.4) < 1e-12);
+  assert.equal(rLap.telemetry[1].regime, "blueshifted");
+  assert.ok(Math.abs(rLap.telemetry[1].redshift - 2.0) < 1e-6);
+
+  // Exact Laplacian diagonal for scaled incoming arrows onto slot 3 (index 2): -(0.2 + 0.4) = -0.6
+  assert.ok(Math.abs(rLap.diag[2] - (-0.6)) < 1e-12);
+  assert.equal(rLap.diag[0], 0);
+  assert.equal(rLap.diag[1], 0);
+
+  // 3) Causal Horizon Freeze: paused source slot (dtSrc = 0) emits ZERO edges and flags horizon-frozen
+  const dtFrozen = new Map([[1, 0], [2, 0], [3, 0.1]]);
+  const rFrz = cgRelativisticArrowEdges(arrows, subIds, dtFrozen, refDt, "lap", "x");
+  assert.equal(rFrz.edges.length, 0);
+  assert.equal(rFrz.diag[2], 0);
+  assert.equal(rFrz.telemetry[0].regime, "horizon-frozen");
+  assert.equal(rFrz.telemetry[0].kEff, 0);
+  assert.equal(rFrz.telemetry[1].regime, "horizon-frozen");
+});
+
+test("Phase 5: cgInteractionGraph (Tarjan SCCs, Schur complement Ex(U,σ) vs Neumann sum) and cgIncrementalCone", () => {
+  // 1) Cyclic feedback register: P1(2) -> P2(3) <-> P3(4) cut loop, plus isolated W(0) and V(1) -> P2(3)
+  const reg = {
+    cgraph: {
+      e: [],
+      d: [
+        { from: 2, to: 3, k: 0.45, ph: 0.1 },
+        { from: 3, to: 4, k: 0.65, ph: 0.2 },
+        { from: 4, to: 3, k: 0.55, ph: -0.3 },
+        { from: 4, to: 4, k: 0.25, ph: 0.4 },
+      ],
+    },
+  };
+  const ig = cgInteractionGraph(reg, { allSlots: [0, 1, 2, 3, 4], cutSlots: [4], rhoCut: 0.78 });
+  assert.equal(ig.hasFeedback, true, "P2 <-> P3 <-> P3 loop must flag hasFeedback = true");
+  assert.ok(ig.cyclicSccs.length >= 1, "Tarjan must detect cyclic SCC containing {3, 4}");
+  assert.ok(ig.cyclicSccs.some((c) => c.includes(3) && c.includes(4)), `expected cyclic SCC with {3,4}, got ${JSON.stringify(ig.cyclicSccs)}`);
+  assert.equal(ig.contractive, true, "normalized cut operator with rhoCut=0.78 must be strictly contractive");
+  assert.ok(ig.spectralRadius < 1, `spectralRadius must be < 1, got ${ig.spectralRadius}`);
+  assert.equal(ig.singular, false);
+  assert.ok(ig.neumannErr !== null && ig.neumannErr < 1e-12, `Schur complement Ex(U,σ) must match Neumann sum to < 1e-12, got ${ig.neumannErr}`);
+  assert.equal(ig.exMatrix.size, ig.extSlots.length);
+
+  // 2) Acyclic DAG: hasFeedback = false, zero cyclic SCCs
+  const dag = {
+    cgraph: {
+      e: [],
+      d: [
+        { from: 2, to: 3, k: 0.5, ph: 0 },
+        { from: 3, to: 4, k: 0.4, ph: 0 },
+      ],
+    },
+  };
+  const igDag = cgInteractionGraph(dag, { allSlots: [0, 1, 2, 3, 4] });
+  assert.equal(igDag.hasFeedback, false, "DAG must report hasFeedback = false");
+  assert.equal(igDag.cyclicSccs.length, 0);
+
+  // 3) Incremental forward causal reachability cone R+(S_dirty)
+  //    Mutating slot 3 affects {3, 4} while {0, 1, 2} stay frozen -> 60% savings!
+  const cone3 = cgIncrementalCone(reg, [3], { allSlots: [0, 1, 2, 3, 4] });
+  assert.deepEqual(cone3.affected, [3, 4]);
+  assert.deepEqual(cone3.frozen, [0, 1, 2]);
+  assert.ok(Math.abs(cone3.savings - 0.6) < 1e-6, `expected 0.6 savings, got ${cone3.savings}`);
+  assert.equal(cone3.skippedArrows.length, 1, "upstream arrow 2->3 must be skipped when only slot 3 is dirty");
+
+  //    Mutating isolated slot 1 affects only {1} -> 80% savings!
+  const cone1 = cgIncrementalCone(reg, [1], { allSlots: [0, 1, 2, 3, 4] });
+  assert.deepEqual(cone1.affected, [1]);
+  assert.deepEqual(cone1.frozen, [0, 2, 3, 4]);
+  assert.ok(Math.abs(cone1.savings - 0.8) < 1e-6);
+});
+
+

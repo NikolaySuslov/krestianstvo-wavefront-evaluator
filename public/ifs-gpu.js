@@ -1779,26 +1779,40 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
   }
   reduceRayleigh(wTex, zTex, dst = 'B') {
     const gl = this._gl, G = this._G;
-    this.opCycleInit();
     if (!this._rayS) {
       const pr = this._compileStep(GLSL_BDG_RAY_ROWS), pc = this._compileStep(GLSL_BDG_RAY_COL);
       const ur = Object.fromEntries(['w', 'z', 'G'].map((n) => [n, gl.getUniformLocation(pr, 'u_' + n)]));
       const ucol = Object.fromEntries(['rows', 'G'].map((n) => [n, gl.getUniformLocation(pc, 'u_' + n)]));
-      this._rayS = { pr, pc, ur, ucol };
+      const mkRgba = (w, h) => {
+        const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null);
+        return [t, f];
+      };
+      const [rowsTex, rowsFbo] = mkRgba(1, G);
+      const [sclA, sclAFbo] = mkRgba(1, 1);
+      const [sclB, sclBFbo] = mkRgba(1, 1);
+      this._rayS = { pr, pc, ur, ucol, rowsTex, rowsFbo, sclA, sclAFbo, sclB, sclBFbo };
     }
     const R = this._rayS;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._opDotFbo); this._rowsVp(G);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, R.rowsFbo); gl.viewport(0, 0, 1, G);
     gl.useProgram(R.pr); gl.uniform1i(R.ur.w, 0); gl.uniform1i(R.ur.z, 1); gl.uniform1i(R.ur.G, G);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, zTex);
     gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
-    const outFbo = dst === 'A' ? this._opSclAFbo : this._opSclBFbo;
+    const outFbo = dst === 'A' ? R.sclAFbo : R.sclBFbo;
     gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo); gl.viewport(0, 0, 1, 1);
     gl.useProgram(R.pc); gl.uniform1i(R.ucol.rows, 0); gl.uniform1i(R.ucol.G, G);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._opDotTex);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.rowsTex);
     gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return dst === 'A' ? this._opSclA : this._opSclB;
+    return dst === 'A' ? R.sclA : R.sclB;
   }
   applyEyeStimGain(g, nb, kap, dt, nCap = 0) { const gl = this._gl; if (!dt) return; if (!this._sgP) { this._sgP = this._compileStep(GLSL_STIM_GAIN); this._sgU = Object.fromEntries(['x', 'e', 'g', 'nb', 'k', 'dt', 'ncap'].map((n) => [n, gl.getUniformLocation(this._sgP, 'u_' + n)])); } const U = this._sgU;
     const cap = Number.isFinite(+nCap) && +nCap > 0 ? +nCap : 0;
@@ -1842,7 +1856,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
   //   Evaluates W = φ₊ * ψ + φ₋ * (M_x ψ) = F⁻¹[ F(φ₊)(kx,ky)·F(ψ)(kx,ky) + F(φ₋)(kx,ky)·F(ψ)(-kx,ky) ]
   //   reading held crystal slots kpSlot (P1 = φ₊) and kmSlot (V = φ₋) directly on GPU with cached k-space spectra,
   //   then relaxes ψ ← ψ + α·(W_sat − ψ) with zero CPU coordinate decoding and zero CPU readback per beat.
-  invalidateBdgCache() { if (this._bdgS) this._bdgS.key = ''; }
+  invalidateBdgCache() { if (this._bdgS) this._bdgS.key = ''; if (this._goiS) { this._goiS.key = ''; this._goiS.prevReady = false; } }
   applyEyeBdgConv(kpSlot, kmSlot, kc, nb, dt, nCap = 0, kVersion = 0, psfCoeff = 0, frftFwd = null, frftInv = null, texPair = null, sym = 0) {
     const gl = this._gl, G = this._G;
     if (!(kc > 0) || !dt) return;
@@ -1865,7 +1879,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
       ? `tex:${texPair.keyTag || kVersion}`
       : `${kpSlot}:${kmSlot}:${kVersion}:${sp ? sp.src : '-'}:${sm ? sm.src : '-'}`;
     const keep = this._stkAxes; this._stkAxes = null;
-    let wPsfTex, wRawTex;
+    let wPsfTex, wRawTex, rayTex = src;
     try {
       if (B.key !== key) {
         const fftTexInto = (tSrc, dstFbo) => {
@@ -1927,10 +1941,10 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
       }
       wRawTex = B.W.src === 'A' ? B.W.A : B.W.B;
       if (!wPsfTex) wPsfTex = wRawTex;
-      if (needRaw) this.reduceRayleigh(wRawTex, src, 'B');
+      if (needRaw) rayTex = this.reduceRayleigh(wRawTex, src, 'B');
     } finally { this._stkAxes = keep; }
     this._scB();
-    this._eyePass(B.pm, [wPsfTex, wRawTex, cap > 0 ? this._opSclA : src, needRaw ? this._opSclB : src], () => {
+    this._eyePass(B.pm, [wPsfTex, wRawTex, cap > 0 ? this._opSclA : src, rayTex], () => {
       gl.uniform1i(B.um.x, 0); gl.uniform1i(B.um.w, 1); gl.uniform1i(B.um.wr, 2); gl.uniform1i(B.um.e, 3); gl.uniform1i(B.um.ray, 4);
       gl.uniform1i(B.um.G, G); gl.uniform1i(B.um.meta, isMeta ? 1 : 0);
       gl.uniform1f(B.um.kc, kc); gl.uniform1f(B.um.nb, Math.max(1e-9, nb)); gl.uniform1f(B.um.dt, dt); gl.uniform1f(B.um.ncap, cap);
@@ -2174,7 +2188,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
       pSp, uSp: ul(pSp, ['peaks', 'anc', 'unitPeak', 'which', 'recenter', 'G']),
       pAr, uAr: ul(pAr, ['raw', 'peak', 'absFloor', 'G']),
       pAc, uAc: ul(pAc, ['rows', 'raw', 'peak', 'absFloor', 'G', 'rCent']),
-      pIs, uIs: ul(pIs, ['gate', 'G', 'rGate', 'unitPeak']),
+      pIs, uIs: ul(pIs, ['gate', 'G', 'rGate', 'cx', 'cy', 'unitPeak']),
       pIf, uIf: ul(pIf, ['gate', 'then', 'else']),
       pSky, uSky: ul(pSky, ['src', 'e', 'G', 'ox', 'oy', 'sign', 'isSky', 'sharp']),
       hasBranches: false,
@@ -2505,7 +2519,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
       gl.bindFramebuffer(gl.FRAMEBUFFER, this._opSclAFbo); gl.viewport(0, 0, 1, 1);
       gl.useProgram(H.pIs);
       gl.uniform1i(H.uIs.gate, 0); gl.uniform1i(H.uIs.G, G);
-      gl.uniform1i(H.uIs.rGate, rGate); gl.uniform1f(H.uIs.unitPeak, unitPeak);
+      gl.uniform1i(H.uIs.rGate, rGate); gl.uniform1i(H.uIs.cx, 0); gl.uniform1i(H.uIs.cy, 0); gl.uniform1f(H.uIs.unitPeak, unitPeak);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gTex);
       gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -2518,6 +2532,437 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
     } finally { this._stkAxes = keep; }
     H.muxVer = (H.muxVer | 0) + 1;
     return { pTex: H.muxP[0], mTex: H.muxM[0], keyTag: `if:${H.muxVer}` };
+  }
+  //   ⚛ ㊺‴ ZERO-CPU GPU OPTICAL WHILE GATE (applyEyeBdgWhileSeed / applyEyeBdgWhileTick):
+  //   Live nonlinear wave-optical bounded loop across 4 slots with ZERO CPU if/while:
+  //     P1 = held canonical +1 seed vortex token ψ_seed
+  //     P2 = living nonlinear Counter register C (n ∈ {0,1,2,3} unary +1 rings on vertical Z₃ sites (0, j/3))
+  //     V  = live Poincaré–Lelong guard Q₊(P2) scanned at (0,0) into 1×1 GPU scalar g ∈ [0, 1]
+  //     P3 = living nonlinear Accumulator A ← (1−g)·A + g·(S_{+1/3}(A) + P1), halting autonomously at deg(A) = n!
+  _bdgWhileInit() {
+    if (this._bdgWh) return this._bdgWh;
+    const gl = this._gl;
+    const ul = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, 'u_' + n)]));
+    const mkPP = () => { const [A, fA] = this._makePsiTex(), [B, fB] = this._makePsiTex(); return { A, fA, B, fB, src: 'A' }; };
+    const pSh = this._compileStep(GLSL_BDG_WHILE_SHIFT_K);
+    const pAc = this._compileStep(GLSL_BDG_WHILE_ACC);
+    const pAb = this._compileStep(GLSL_BDG_WHILE_ABLATE);
+    this._bdgWh = {
+      T: mkPP(), S: mkPP(),
+      pSh, pAc, pAb,
+      uSh: ul(pSh, ['x', 'G', 'fy']),
+      uAc: ul(pAc, ['gate', 'cur', 'sh', 'seed']),
+      uAb: ul(pAb, ['x', 'G', 'rad']),
+      uc: gl.getUniformLocation(this._progFilmCopy, 'u_src'),
+    };
+    return this._bdgWh;
+  }
+  _bdgWhileShiftY(srcTex, dstFbo, fracY) {
+    const gl = this._gl, G = this._G, W = this._bdgWhileInit();
+    W.T.src = 'A';
+    this._nlPass(this._progFilmCopy, W.T.fA, [srcTex], () => gl.uniform1i(W.uc, 0));
+    this._fft2dS(W.T, false);
+    const kIn = W.T.src === 'A' ? W.T.A : W.T.B;
+    const kOutFbo = W.T.src === 'A' ? W.T.fB : W.T.fA;
+    this._nlPass(W.pSh, kOutFbo, [kIn], () => {
+      gl.uniform1i(W.uSh.x, 0); gl.uniform1i(W.uSh.G, G); gl.uniform1f(W.uSh.fy, fracY);
+    });
+    W.T.src = W.T.src === 'A' ? 'B' : 'A';
+    this._fft2dS(W.T, true);
+    const xOut = W.T.src === 'A' ? W.T.A : W.T.B;
+    this._nlPass(this._progFilmCopy, dstFbo, [xOut], () => gl.uniform1i(W.uc, 0));
+  }
+  applyEyeBdgWhileSeed(p1SeedSlot, p2CounterSlot, p3AccSlot, vGateSlot, nCount = 3, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const s1 = this._slotEye[p1SeedSlot];
+    if (!s1 || !s1.primed) return false;
+    const s2 = this._cohEnsureSlot(p2CounterSlot);
+    const s3 = p3AccSlot != null && p3AccSlot >= 0 ? this._cohEnsureSlot(p3AccSlot) : null;
+    const W = this._bdgWhileInit();
+    const nC = Math.max(0, Math.min(3, nCount | 0));
+    const seedTex = s1.src === 'A' ? s1.A : s1.B;
+    const keep = this._stkAxes; this._stkAxes = null;
+    try {
+      // Zero P2 (Counter C) and P3 (Accumulator A)
+      const clearSlot = (sl, idx) => {
+        if (!sl) return;
+        const fbo = sl.src === 'A' ? sl.fB : sl.fA;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, G, G);
+        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        sl.src = sl.src === 'A' ? 'B' : 'A';
+        this.markEyeSlotPrimed(idx);
+        this.dropFilm(idx);
+      };
+      clearSlot(s2, p2CounterSlot);
+      if (s3) clearSlot(s3, p3AccSlot);
+      // Superpose nC unary copies Σ_{j=0}^{nC-1} S_{+j/3}(P1) into P2 on GPU (using g=1 constant via _opSclA)
+      if (nC > 0) {
+        this.opCycleInit();
+        // Set 1×1 _opSclA = 1.0 using clearColor
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._opSclAFbo); gl.viewport(0, 0, 1, 1);
+        gl.clearColor(1.0, 0.0, 0.0, 1.0); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        for (let j = 0; j < nC; j++) {
+          const curTex = s2.src === 'A' ? s2.A : s2.B;
+          const dstFbo = s2.src === 'A' ? s2.fB : s2.fA;
+          if (j === 0) {
+            this._nlPass(this._progFilmCopy, dstFbo, [seedTex], () => gl.uniform1i(W.uc, 0));
+          } else {
+            this._bdgWhileShiftY(seedTex, W.S.fA, j / 3);
+            this._nlPass(W.pAc, dstFbo, [this._opSclA, curTex, curTex, W.S.A], () => {
+              gl.uniform1i(W.uAc.gate, 0); gl.uniform1i(W.uAc.cur, 1); gl.uniform1i(W.uAc.sh, 2); gl.uniform1i(W.uAc.seed, 3);
+            });
+          }
+          s2.src = s2.src === 'A' ? 'B' : 'A';
+        }
+        this.markEyeSlotPrimed(p2CounterSlot);
+        this.dropFilm(p2CounterSlot);
+      }
+      // Immediately refresh live Poincaré–Lelong guard V = Q₊(P2)
+      if (vGateSlot != null && vGateSlot >= 0) {
+        const unitPeak = Number.isFinite(+opts.unitPeak) && +opts.unitPeak > 0 ? +opts.unitPeak : (((G - 1) * (G - 1)) / (G * G));
+        const nFloor = Number.isFinite(+opts.nFloor) ? +opts.nFloor : 0.15;
+        this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.8 * (G / 128), epsFrac: 0.25, absFloor: 0.06, unitPeak, nFloor });
+      }
+    } finally { this._stkAxes = keep; }
+    return true;
+  }
+  applyEyeBdgWhileTick(p1SeedSlot, p2CounterSlot, p3AccSlot, vGateSlot, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const s1 = this._slotEye[p1SeedSlot], s2 = this._slotEye[p2CounterSlot], s3 = this._slotEye[p3AccSlot];
+    if (!s1 || !s1.primed || !s2 || !s2.primed || !s3 || !s3.primed) return false;
+    const H = this._bdgQuoteInit();
+    const W = this._bdgWhileInit();
+    this.opCycleInit();
+    const rGate = Number.isFinite(+opts.rGate) ? Math.max(0, Math.min(24, opts.rGate | 0)) : Math.max(4, Math.min(24, Math.round(10 * G / 128)));
+    const unitPeak = Number.isFinite(+opts.unitPeak) && +opts.unitPeak > 0 ? +opts.unitPeak : (((G - 1) * (G - 1)) / (G * G));
+    const nFloor = Number.isFinite(+opts.nFloor) ? +opts.nFloor : 0.15;
+    const rAblate = Number.isFinite(+opts.rAblate) && +opts.rAblate > 0 ? +opts.rAblate : (0.16 * G);
+    const keep = this._stkAxes; this._stkAxes = null;
+    try {
+      // 1) Pure wave Quote of Counter P2 -> optical guard V = Q₊(P2) (unshifted, aligned 1:1 with P2 so chiral beacons sit centered at (G/2, G/2 ± G/3))
+      this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.8 * (G / 128), epsFrac: 0.25, absFloor: 0.06, unitPeak, nFloor });
+      const sv = this._slotEye[vGateSlot];
+      if (!sv || !sv.primed) return false;
+      const gTex = sv.src === 'A' ? sv.A : sv.B;
+      // 2) 1-pixel optical aperture scan on V around (G/2, G/2) -> GPU scalar g ∈ [0, 1] in _opSclA (ZERO CPU readback!)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._opSclAFbo); gl.viewport(0, 0, 1, 1);
+      gl.useProgram(H.pIs);
+      gl.uniform1i(H.uIs.gate, 0); gl.uniform1i(H.uIs.G, G);
+      gl.uniform1i(H.uIs.rGate, rGate); gl.uniform1i(H.uIs.cx, G >> 1); gl.uniform1i(H.uIs.cy, G >> 1); gl.uniform1f(H.uIs.unitPeak, unitPeak);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gTex);
+      gl.bindVertexArray(this._vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      // 3) Gate-modulated Accumulator update on P3 (ZERO CPU if!):
+      //    A_next = (1 − g)·A + g·(S_{+1/3}(A) + ψ_seed)
+      const aCur = s3.src === 'A' ? s3.A : s3.B;
+      const aDstFbo = s3.src === 'A' ? s3.fB : s3.fA;
+      const seedTex = s1.src === 'A' ? s1.A : s1.B;
+      this._bdgWhileShiftY(aCur, W.S.fA, 1 / 3);
+      this._nlPass(W.pAc, aDstFbo, [this._opSclA, aCur, W.S.A, seedTex], () => {
+        gl.uniform1i(W.uAc.gate, 0); gl.uniform1i(W.uAc.cur, 1); gl.uniform1i(W.uAc.sh, 2); gl.uniform1i(W.uAc.seed, 3);
+      });
+      s3.src = s3.src === 'A' ? 'B' : 'A';
+      this.markEyeSlotPrimed(p3AccSlot);
+      this.dropFilm(p3AccSlot);
+      // 4) Unconditional optical shift-register decrement on Counter P2 (ZERO CPU if!):
+      //    C_next = S_{-1/3}(Ablate_{(G/2,G/2)}(C))
+      const cCur = s2.src === 'A' ? s2.A : s2.B;
+      const cDstFbo = s2.src === 'A' ? s2.fB : s2.fA;
+      this._nlPass(W.pAb, W.S.fA, [cCur], () => {
+        gl.uniform1i(W.uAb.x, 0); gl.uniform1i(W.uAb.G, G); gl.uniform1f(W.uAb.rad, rAblate);
+      });
+      this._bdgWhileShiftY(W.S.A, cDstFbo, -1 / 3);
+      s2.src = s2.src === 'A' ? 'B' : 'A';
+      this.markEyeSlotPrimed(p2CounterSlot);
+      this.dropFilm(p2CounterSlot);
+      // 5) Refresh V = Q₊(P2_next) so the live guard immediately reflects RUN vs HALTED
+      this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.8 * (G / 128), epsFrac: 0.25, absFloor: 0.06, unitPeak, nFloor });
+    } finally { this._stkAxes = keep; }
+    return true;
+  }
+  //   ⚛ ㊺‴ PHASE 5 — NATIVE GEOMETRY OF INTERACTION (GoI) & CUNTZ O_4 EXPONENTIALS (100% zero-CPU WebGL2):
+  //   - applyEyeGoiCutStep: live cyclic feedback P2 <-> P3 via Girard Execution Formula Ex(U, sigma) = (1-rho)(I - rho*sigma*R)^{-1}
+  //     with causal horizon freeze when cutSlot (P3) is paused and Rayleigh-pinned crystal attractor on active eye.
+  //   - applyEyeGoiExCompile: exact 2x2 C(T^2) x| Z_2 fiber Schur-complement compiler into (P1, V) in 1 spectral pass.
+  //   - applyEyeGoiCuntzOp: exact stratified O_4 isometries S_0..S_3 (contract, weaken/drop, incremental flip, derelict, mask)
+  //     in BOTH spatial quadrants and orthogonal spectral Brillouin bands.
+  _goiInit() {
+    if (this._goiS) return this._goiS;
+    const gl = this._gl;
+    const ul = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, 'u_' + n)]));
+    const mkPP = () => { const [A, fA] = this._makePsiTex(), [B, fB] = this._makePsiTex(); return { A, fA, B, fB, src: 'A' }; };
+    const pSm = this._compileStep(GLSL_GOI_SIGMA_MIX);
+    const pCr = this._compileStep(GLSL_GOI_CUT_RELAX);
+    const pEx = this._compileStep(GLSL_GOI_EX_K);
+    const pCz = this._compileStep(GLSL_GOI_CUNTZ_OP);
+    const pk = this._compileStep(GLSL_BDG_CONV_K);
+    const pp = this._compileStep(GLSL_BDG_PSF_K);
+    const pm = this._compileStep(GLSL_BDG_MIX);
+    this._goiS = {
+      K: mkPP(), W: mkPP(), T: mkPP(),
+      kpK: this._makePsiTex(), kmK: this._makePsiTex(), prev: this._makePsiTex(), prevReady: false,
+      pSm, pCr, pEx, pCz, pk, pp, pm,
+      uSm: ul(pSm, ['ext', 'cut', 'scl', 'G', 'sigma', 'mode', 'rho', 'sc', 'cap']),
+      uCr: ul(pCr, ['cut', 'tgt', 'scl', 'useU1', 'alpha']),
+      uEx: ul(pEx, ['kpK', 'kmK', 'G', 'sigma', 'which', 'rho']),
+      uCz: ul(pCz, ['src', 'G', 'op', 'dom', 'mask', 'flip', 'band', 'sc']),
+      uk: ul(pk, ['psiK', 'kpK', 'kmK', 'G', 'psf', 'sym']),
+      up: ul(pp, ['wK', 'G', 'psf']),
+      um: ul(pm, ['x', 'w', 'wr', 'e', 'ray', 'G', 'meta', 'kc', 'nb', 'dt', 'ncap']),
+      uc: gl.getUniformLocation(this._progFilmCopy, 'u_src'),
+      key: '',
+    };
+    return this._goiS;
+  }
+  applyEyeGoiCutStep(kpSlot, kmSlot, extSlot, cutSlot, rho, sigma, kc, nb, dt, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const S = this._goiInit();
+    const sp = this._slotEye[kpSlot], sm = kmSlot != null ? this._slotEye[kmSlot] : null;
+    const se = this._cohEnsureSlot(extSlot), sc = this._cohEnsureSlot(cutSlot);
+    if (!se || !sc) return false;
+    const rhoC = Math.max(0, Math.min(0.95, Number.isFinite(+rho) ? +rho : 0.84));
+    const sig = (sigma | 0) === 2 ? 2 : ((sigma | 0) === 1 ? 1 : 0);
+    const alpha = Math.max(0, Math.min(1, Number.isFinite(+opts.alpha) ? +opts.alpha : 0.35));
+    const updateCut = opts.updateCut !== false;
+    const cutFrozen = !!opts.cutFrozen;
+    const psf = Number.isFinite(+opts.psfCoeff) && +opts.psfCoeff > 0 ? +opts.psfCoeff : 0;
+    const cap = Number.isFinite(+opts.nCap) && +opts.nCap > 0 ? +opts.nCap : 0;
+    const symMode = (opts.sym | 0) === 2 ? 2 : ((opts.sym | 0) === 1 ? 1 : 0);
+    const kVersion = opts.kVersion | 0;
+    const key = `${kpSlot}:${kmSlot}:${kVersion}:${sp ? sp.src : '-'}:${sm ? sm.src : '-'}`;
+    const extTex = se.src === 'A' ? se.A : se.B;
+    const src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+    const keep = this._stkAxes; this._stkAxes = null;
+    let wRawTex = null, wPsfTex = null, rayTex = src;
+    try {
+      if (S.key !== key) {
+        const fftTexInto = (tSrc, dstFbo) => {
+          if (!tSrc) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo); gl.viewport(0, 0, G, G);
+            gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            return;
+          }
+          S.K.src = 'A';
+          this._nlPass(this._progFilmCopy, S.K.fA, [tSrc], () => gl.uniform1i(S.uc, 0));
+          this._fft2dS(S.K, false);
+          const kTex = S.K.src === 'A' ? S.K.A : S.K.B;
+          this._nlPass(this._progFilmCopy, dstFbo, [kTex], () => gl.uniform1i(S.uc, 0));
+        };
+        const pTex = sp ? (sp.src === 'A' ? sp.A : sp.B) : null;
+        const mTex = sm ? (sm.src === 'A' ? sm.A : sm.B) : null;
+        fftTexInto(pTex, S.kpK[1]);
+        fftTexInto(mTex, S.kmK[1]);
+        S.key = key;
+        S.prevReady = false;
+      }
+      // 1) Cut-port update on P3's own proper clock with exact 100% GPU RGBA32F U(1) carrier phase-lock:
+      //    u = <P2_prev | P2> / |<P2_prev | P2>| keeps P3 co-rotating with P2's chemical potential μ,
+      //    so P3 <- mix(u·P3, R((1-rho)*P2 + rho*u*sigma(P3)), alpha) sums constructively across all loop orders.
+      //    Skipped completely when cutSlot (P3) is paused (Phase 4 Causal Horizon Freeze).
+      if (updateCut && !cutFrozen && alpha > 1e-6) {
+        const cutCur = sc.src === 'A' ? sc.A : sc.B;
+        const useU1 = S.prevReady ? 1 : 0;
+        const u1Tex = useU1 ? this.reduceRayleigh(S.prev[0], extTex, 'A') : extTex;
+        S.K.src = 'A';
+        this._nlPass(S.pSm, S.K.fA, [extTex, cutCur, u1Tex], () => {
+          gl.uniform1i(S.uSm.ext, 0); gl.uniform1i(S.uSm.cut, 1); gl.uniform1i(S.uSm.scl, 2);
+          gl.uniform1i(S.uSm.G, G); gl.uniform1i(S.uSm.sigma, sig); gl.uniform1i(S.uSm.mode, useU1);
+          gl.uniform1f(S.uSm.rho, rhoC); gl.uniform1f(S.uSm.sc, 1.0 - rhoC); gl.uniform1f(S.uSm.cap, 0.0);
+        });
+        this._fft2dS(S.K, false);
+        const inK = S.K.src === 'A' ? S.K.A : S.K.B;
+        S.W.src = 'A';
+        this._nlPass(S.pk, S.W.fA, [inK, S.kpK[0], S.kmK[0]], () => {
+          gl.uniform1i(S.uk.psiK, 0); gl.uniform1i(S.uk.kpK, 1); gl.uniform1i(S.uk.kmK, 2);
+          gl.uniform1i(S.uk.G, G); gl.uniform1i(S.uk.sym, symMode); gl.uniform1f(S.uk.psf, 0);
+        });
+        this._fft2dS(S.W, true);
+        const wCut = S.W.src === 'A' ? S.W.A : S.W.B;
+        const cutDstFbo = sc.src === 'A' ? sc.fB : sc.fA;
+        this._nlPass(S.pCr, cutDstFbo, [cutCur, wCut, useU1 ? u1Tex : cutCur], () => {
+          gl.uniform1i(S.uCr.cut, 0); gl.uniform1i(S.uCr.tgt, 1); gl.uniform1i(S.uCr.scl, 2);
+          gl.uniform1i(S.uCr.useU1, useU1); gl.uniform1f(S.uCr.alpha, alpha);
+        });
+        sc.src = sc.src === 'A' ? 'B' : 'A';
+        this.markEyeSlotPrimed(cutSlot);
+        this.dropFilm(cutSlot);
+      }
+      // 2) External I/O feedback target W = wScale · sigma(P3) with optical cavity nucleation drive:
+      //    wScale = clamp(sqrt((2.0 * nCap) / ||P3||²), 1.0, 5.0) (100% GPU, zero CPU readback).
+      //    Matches D3's ~2x nucleation drive so P2 cleanly crosses 0.84 * nCap (shutting off PSF-blurred
+      //    resBulk injection and activating scale-invariant linear Rayleigh pinning onto unblurred wRaw).
+      //    When cutFrozen (P3 paused), rhoEff = 0 -> strictly zero feedback flux across the causal cut!
+      const rhoEff = cutFrozen ? 0.0 : rhoC;
+      const cutLatest = sc.src === 'A' ? sc.A : sc.B;
+      if (cap > 0) {
+        this._reduceEyeEnergy(cutLatest, 'B');
+        this._reduceEyeEnergy(src, 'A');
+      }
+      S.T.src = 'A';
+      const wGainMode = (cap > 0 && rhoEff > 1e-6) ? 2 : 0;
+      const wBase = rhoEff > 1e-6 ? 1.0 : 0.0;
+      this._nlPass(S.pSm, S.T.fA, [extTex, cutLatest, wGainMode === 2 ? this._opSclB : cutLatest], () => {
+        gl.uniform1i(S.uSm.ext, 0); gl.uniform1i(S.uSm.cut, 1); gl.uniform1i(S.uSm.scl, 2);
+        gl.uniform1i(S.uSm.G, G); gl.uniform1i(S.uSm.sigma, sig); gl.uniform1i(S.uSm.mode, wGainMode);
+        gl.uniform1f(S.uSm.rho, wBase); gl.uniform1f(S.uSm.sc, 0.0); gl.uniform1f(S.uSm.cap, cap);
+      });
+      wRawTex = S.T.A;
+      if (psf > 0 && rhoEff > 1e-6) {
+        S.K.src = 'A';
+        this._nlPass(this._progFilmCopy, S.K.fA, [wRawTex], () => gl.uniform1i(S.uc, 0));
+        this._fft2dS(S.K, false);
+        const rawK = S.K.src === 'A' ? S.K.A : S.K.B;
+        S.W.src = 'A';
+        this._nlPass(S.pp, S.W.fA, [rawK], () => {
+          gl.uniform1i(S.up.wK, 0); gl.uniform1i(S.up.G, G); gl.uniform1f(S.up.psf, psf);
+        });
+        this._fft2dS(S.W, true);
+        wPsfTex = S.W.src === 'A' ? S.W.A : S.W.B;
+      } else {
+        wPsfTex = wRawTex;
+      }
+      if (cap > 0) rayTex = this.reduceRayleigh(wRawTex, src, 'B');
+    } finally { this._stkAxes = keep; }
+    if (!cutFrozen && dt > 0 && kc > 0) {
+      this._scB();
+      this._eyePass(S.pm, [wPsfTex, wRawTex, cap > 0 ? this._opSclA : src, rayTex], () => {
+        gl.uniform1i(S.um.x, 0); gl.uniform1i(S.um.w, 1); gl.uniform1i(S.um.wr, 2); gl.uniform1i(S.um.e, 3); gl.uniform1i(S.um.ray, 4);
+        gl.uniform1i(S.um.G, G); gl.uniform1i(S.um.meta, 0);
+        gl.uniform1f(S.um.kc, kc); gl.uniform1f(S.um.nb, Math.max(1e-9, nb)); gl.uniform1f(S.um.dt, dt); gl.uniform1f(S.um.ncap, cap);
+      });
+      this._scE();
+    }
+    const keep2 = this._stkAxes; this._stkAxes = null;
+    try {
+      const curEye = this._eyeSrc === 'A' ? this._eyeA : this._eyeB;
+      this._nlPass(this._progFilmCopy, S.prev[1], [curEye], () => gl.uniform1i(S.uc, 0));
+      S.prevReady = true;
+    } finally { this._stkAxes = keep2; }
+    return true;
+  }
+  applyEyeGoiExCompile(kpSlot, kmSlot, rho, sigma, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const S = this._goiInit();
+    const sp = this._slotEye[kpSlot], sm = kmSlot != null ? this._slotEye[kmSlot] : null;
+    if (!sp) return false;
+    const dstP = opts.dstPSlot != null ? this._cohEnsureSlot(opts.dstPSlot) : sp;
+    const dstM = opts.dstMSlot != null ? this._cohEnsureSlot(opts.dstMSlot) : (kmSlot != null ? this._cohEnsureSlot(kmSlot) : null);
+    const dstPIdx = opts.dstPSlot != null ? opts.dstPSlot : kpSlot;
+    const dstMIdx = opts.dstMSlot != null ? opts.dstMSlot : kmSlot;
+    const rhoC = Math.max(0, Math.min(0.95, Number.isFinite(+rho) ? +rho : 0.84));
+    const sig = (sigma | 0) === 2 ? 2 : ((sigma | 0) === 1 ? 1 : 0);
+    const keep = this._stkAxes; this._stkAxes = null;
+    try {
+      const fftTexInto = (tSrc, dstFbo) => {
+        if (!tSrc) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo); gl.viewport(0, 0, G, G);
+          gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          return;
+        }
+        S.K.src = 'A';
+        this._nlPass(this._progFilmCopy, S.K.fA, [tSrc], () => gl.uniform1i(S.uc, 0));
+        this._fft2dS(S.K, false);
+        const kTex = S.K.src === 'A' ? S.K.A : S.K.B;
+        this._nlPass(this._progFilmCopy, dstFbo, [kTex], () => gl.uniform1i(S.uc, 0));
+      };
+      fftTexInto(sp.src === 'A' ? sp.A : sp.B, S.kpK[1]);
+      fftTexInto(sm ? (sm.src === 'A' ? sm.A : sm.B) : null, S.kmK[1]);
+      // Exact 2x2 C(T^2) x| Z_2 fiber Schur-complement: Ex(U, sigma) = (1-rho)(I - rho*Sigma(k)*R(k))^{-1}
+      if (dstP) {
+        S.K.src = 'A';
+        this._nlPass(S.pEx, S.K.fA, [S.kpK[0], S.kmK[0]], () => {
+          gl.uniform1i(S.uEx.kpK, 0); gl.uniform1i(S.uEx.kmK, 1); gl.uniform1i(S.uEx.G, G);
+          gl.uniform1i(S.uEx.sigma, sig); gl.uniform1i(S.uEx.which, 0); gl.uniform1f(S.uEx.rho, rhoC);
+        });
+        this._fft2dS(S.K, true);
+        const exPTex = S.K.src === 'A' ? S.K.A : S.K.B;
+        const pFbo = dstP.src === 'A' ? dstP.fB : dstP.fA;
+        this._nlPass(this._progFilmCopy, pFbo, [exPTex], () => gl.uniform1i(S.uc, 0));
+        dstP.src = dstP.src === 'A' ? 'B' : 'A';
+        this.markEyeSlotPrimed(dstPIdx);
+        this.dropFilm(dstPIdx);
+      }
+      if (dstM) {
+        S.W.src = 'A';
+        this._nlPass(S.pEx, S.W.fA, [S.kpK[0], S.kmK[0]], () => {
+          gl.uniform1i(S.uEx.kpK, 0); gl.uniform1i(S.uEx.kmK, 1); gl.uniform1i(S.uEx.G, G);
+          gl.uniform1i(S.uEx.sigma, sig); gl.uniform1i(S.uEx.which, 1); gl.uniform1f(S.uEx.rho, rhoC);
+        });
+        this._fft2dS(S.W, true);
+        const exMTex = S.W.src === 'A' ? S.W.A : S.W.B;
+        const mFbo = dstM.src === 'A' ? dstM.fB : dstM.fA;
+        this._nlPass(this._progFilmCopy, mFbo, [exMTex], () => gl.uniform1i(S.uc, 0));
+        dstM.src = dstM.src === 'A' ? 'B' : 'A';
+        this.markEyeSlotPrimed(dstMIdx);
+        this.dropFilm(dstMIdx);
+      }
+      S.key = '';
+      this.invalidateBdgCache();
+    } finally { this._stkAxes = keep; }
+    return true;
+  }
+  applyEyeGoiCuntzOp(srcSlot, dstSlot, op, opts = {}) {
+    const gl = this._gl, G = this._G;
+    const S = this._goiInit();
+    const ss = srcSlot != null ? this._slotEye[srcSlot] : null;
+    const sd = dstSlot != null ? this._cohEnsureSlot(dstSlot) : null;
+    const srcTex = ss ? (ss.src === 'A' ? ss.A : ss.B) : (this._eyeSrc === 'A' ? this._eyeA : this._eyeB);
+    const opMap = { contract: 0, weaken: 1, drop: 1, flip: 2, derelict: 3, mask: 4 };
+    const opId = typeof op === 'string' ? (opMap[op] ?? 0) : Math.max(0, Math.min(4, op | 0));
+    const dom = (opts.domain === 'spectral' || opts.dom === 1) ? 1 : 0;
+    const mask = Number.isFinite(+opts.mask) ? (opts.mask & 15) : 15;
+    const flip = Number.isFinite(+opts.flipMask) ? (opts.flipMask & 15) : 10; // default [+1, -1, +1, -1]
+    const band = Math.max(0, Math.min(3, opts.band | 0));
+    let activeCnt = 0;
+    for (let b = 0; b < 4; b++) if ((mask >> b) & 1) activeCnt++;
+    const defaultSc = opId === 0
+      ? (dom === 0 ? (2.0 / Math.sqrt(Math.max(1, activeCnt))) : (1.0 / Math.sqrt(Math.max(1, activeCnt))))
+      : (opId === 3 ? (dom === 0 ? 1.0 : 2.0) : 1.0);
+    const sc = Number.isFinite(+opts.scale) && +opts.scale > 0 ? +opts.scale : defaultSc;
+    const keep = this._stkAxes; this._stkAxes = null;
+    let outTex = null;
+    try {
+      if (dom === 0) {
+        S.T.src = 'A';
+        this._nlPass(S.pCz, S.T.fA, [srcTex], () => {
+          gl.uniform1i(S.uCz.src, 0); gl.uniform1i(S.uCz.G, G); gl.uniform1i(S.uCz.op, opId);
+          gl.uniform1i(S.uCz.dom, 0); gl.uniform1i(S.uCz.mask, mask); gl.uniform1i(S.uCz.flip, flip);
+          gl.uniform1i(S.uCz.band, band); gl.uniform1f(S.uCz.sc, sc);
+        });
+        outTex = S.T.A;
+      } else {
+        S.K.src = 'A';
+        this._nlPass(this._progFilmCopy, S.K.fA, [srcTex], () => gl.uniform1i(S.uc, 0));
+        this._fft2dS(S.K, false);
+        const kTex = S.K.src === 'A' ? S.K.A : S.K.B;
+        S.W.src = 'A';
+        this._nlPass(S.pCz, S.W.fA, [kTex], () => {
+          gl.uniform1i(S.uCz.src, 0); gl.uniform1i(S.uCz.G, G); gl.uniform1i(S.uCz.op, opId);
+          gl.uniform1i(S.uCz.dom, 1); gl.uniform1i(S.uCz.mask, mask); gl.uniform1i(S.uCz.flip, flip);
+          gl.uniform1i(S.uCz.band, band); gl.uniform1f(S.uCz.sc, sc);
+        });
+        this._fft2dS(S.W, true);
+        outTex = S.W.src === 'A' ? S.W.A : S.W.B;
+      }
+      if (sd) {
+        const dstFbo = sd.src === 'A' ? sd.fB : sd.fA;
+        this._nlPass(this._progFilmCopy, dstFbo, [outTex], () => gl.uniform1i(S.uc, 0));
+        sd.src = sd.src === 'A' ? 'B' : 'A';
+        this.markEyeSlotPrimed(dstSlot);
+        this.dropFilm(dstSlot);
+      } else {
+        this._scB();
+        const dstFbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
+        this._nlPass(this._progFilmCopy, dstFbo, [outTex], () => gl.uniform1i(S.uc, 0));
+        this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';
+        this._scE();
+      }
+    } finally { this._stkAxes = keep; }
+    return true;
   }
   //   ⚛ ㊻ NATIVE ALGEBRAIC COHERENT SHEAVES & FOURIER–MUKAI ENGINE (100% zero-CPU WebGL2):
   //   - applyEyeCohDolb: Lebedev-paired s-stage Chebyshev cooling of Landau-gauge H_mag(d) ± B + non-amplifying norm cap
@@ -11552,15 +11997,15 @@ void main() {
 }`;
 const GLSL_BDG_IF_SCAN = /* glsl */`#version 300 es
 precision highp float;
-uniform sampler2D u_gate; uniform int u_G, u_rGate; uniform float u_unitPeak; in vec2 v_uv; out vec4 o;
+uniform sampler2D u_gate; uniform int u_G, u_rGate, u_cx, u_cy; uniform float u_unitPeak; in vec2 v_uv; out vec4 o;
 void main() {
   float m = 0.0;
   for (int dy = -24; dy <= 24; dy++) {
     if (dy < -u_rGate || dy > u_rGate) continue;
-    int yy = (dy + u_G) % u_G;
+    int yy = (u_cy + dy + u_G) % u_G;
     for (int dx = -24; dx <= 24; dx++) {
       if (dx < -u_rGate || dx > u_rGate) continue;
-      int xx = (dx + u_G) % u_G;
+      int xx = (u_cx + dx + u_G) % u_G;
       m = max(m, texelFetch(u_gate, ivec2(xx, yy), 0).x);
     }
   }
@@ -11576,6 +12021,197 @@ void main() {
   vec2 t = texelFetch(u_then, q, 0).xy;
   vec2 e = texelFetch(u_else, q, 0).xy;
   o = vec4(mix(e, t, g), 0.0, 1.0);
+}`;
+const GLSL_BDG_WHILE_SHIFT_K = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G; uniform float u_fy; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int h = u_G / 2;
+  if (q.x == h || q.y == h) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  float ky = float(q.y < h ? q.y : q.y - u_G);
+  float ph = -6.283185307179586 * ky * u_fy;
+  float c = cos(ph), s = sin(ph);
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  o = vec4(z.x * c - z.y * s, z.x * s + z.y * c, 0.0, 1.0);
+}`;
+const GLSL_BDG_WHILE_ACC = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_gate, u_cur, u_sh, u_seed; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float g = texelFetch(u_gate, ivec2(0, 0), 0).x;
+  vec2 cur = texelFetch(u_cur, q, 0).xy;
+  vec2 sh = texelFetch(u_sh, q, 0).xy;
+  vec2 sd = texelFetch(u_seed, q, 0).xy;
+  o = vec4(mix(cur, sh + sd, g), 0.0, 1.0);
+}`;
+const GLSL_BDG_WHILE_ABLATE = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_x; uniform int u_G; uniform float u_rad; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float Gf = float(u_G);
+  vec2 d = vec2(q) - vec2(0.5 * Gf);
+  d -= Gf * floor(d / Gf + 0.5);
+  float rr = length(d) / max(1.0, u_rad);
+  float r2 = rr * rr;
+  float r4 = r2 * r2;
+  float r8 = r4 * r4;
+  float mask = 1.0 - exp(-min(r8, 60.0));
+  vec2 z = texelFetch(u_x, q, 0).xy;
+  o = vec4(z * mask, 0.0, 1.0);
+}`;
+// Phase 5 — Native Geometry of Interaction (GoI) & Cuntz O_4 Exponentials shaders
+const GLSL_GOI_SIGMA_MIX = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_ext, u_cut, u_scl; uniform int u_G, u_sigma, u_mode; uniform float u_rho, u_sc, u_cap; in vec2 v_uv; out vec4 o;
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 ext = texelFetch(u_ext, q, 0).xy;
+  ivec2 cq = q;
+  int H = u_G / 2;
+  if (u_sigma == 1) {
+    cq.x = (u_G - q.x + H) % u_G;
+  } else if (u_sigma == 2) {
+    cq.x = (u_G - q.x + H) % u_G;
+    cq.y = (q.y + H) % u_G;
+  }
+  vec2 cut = texelFetch(u_cut, cq, 0).xy;
+  float gain = u_rho;
+  if (u_mode == 1) {
+    vec3 r = texelFetch(u_scl, ivec2(0, 0), 0).xyz;
+    float m = length(r.yz);
+    if (m > 1e-12) cut = cmul(r.yz / m, cut);
+  } else if (u_mode == 2 && u_cap > 0.0) {
+    float eCut = texelFetch(u_scl, ivec2(0, 0), 0).x;
+    float wScale = eCut > 1e-12 ? clamp(sqrt((2.0 * u_cap) / eCut), 1.0, 5.0) : 1.0;
+    gain = u_rho * wScale;
+  }
+  o = vec4(u_sc * ext + gain * cut, 0.0, 1.0);
+}`;
+const GLSL_GOI_CUT_RELAX = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_cut, u_tgt, u_scl; uniform int u_useU1; uniform float u_alpha; in vec2 v_uv; out vec4 o;
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 c = texelFetch(u_cut, q, 0).xy;
+  if (u_useU1 != 0) {
+    vec3 r = texelFetch(u_scl, ivec2(0, 0), 0).xyz;
+    float m = length(r.yz);
+    if (m > 1e-12) c = cmul(r.yz / m, c);
+  }
+  vec2 t = texelFetch(u_tgt, q, 0).xy;
+  o = vec4(mix(c, t, clamp(u_alpha, 0.0, 1.0)), 0.0, 1.0);
+}`;
+const GLSL_GOI_EX_K = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_kpK, u_kmK; uniform int u_G, u_sigma, u_which; uniform float u_rho; in vec2 v_uv; out vec4 o;
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec2 cdiv(vec2 a, vec2 b) {
+  float d = dot(b, b);
+  if (d < 1e-12) return vec2(0.0);
+  return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / d;
+}
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  ivec2 qm = ivec2((u_G - q.x) % u_G, q.y);
+  vec2 a = texelFetch(u_kpK, q, 0).xy;
+  vec2 b = texelFetch(u_kmK, q, 0).xy;
+  vec2 c = texelFetch(u_kpK, qm, 0).xy;
+  vec2 d = texelFetch(u_kmK, qm, 0).xy;
+  float sPhase = 1.0;
+  if (u_sigma == 1) sPhase = ((q.x & 1) != 0) ? -1.0 : 1.0;
+  else if (u_sigma == 2) sPhase = (((q.x + q.y) & 1) != 0) ? -1.0 : 1.0;
+  vec2 m00, m01, m10, m11;
+  if (u_sigma == 0) {
+    m00 = vec2(1.0, 0.0) - u_rho * a; m01 = -u_rho * b;
+    m10 = -u_rho * d;                 m11 = vec2(1.0, 0.0) - u_rho * c;
+  } else {
+    float rs = u_rho * sPhase;
+    m00 = vec2(1.0, 0.0) - rs * d; m01 = -rs * c;
+    m10 = -rs * a;                 m11 = vec2(1.0, 0.0) - rs * b;
+  }
+  vec2 det = cmul(m00, m11) - cmul(m01, m10);
+  float sc = 1.0 - u_rho;
+  vec2 res = u_which == 0 ? (sc * cdiv(m11, det)) : (sc * cdiv(-m01, det));
+  o = vec4(res, 0.0, 1.0);
+}`;
+const GLSL_GOI_CUNTZ_OP = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_src; uniform int u_G, u_op, u_dom, u_mask, u_flip, u_band; uniform float u_sc; in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int H = u_G / 2;
+  int qx = q.x / H, qy = q.y / H;
+  int b = qy * 2 + qx;
+  int lx = q.x - qx * H, ly = q.y - qy * H;
+  vec2 res = vec2(0.0);
+  if (u_dom == 0) {
+    // Spatial quadrant Cuntz O_4 isometries S_0..S_3
+    if (u_op == 0) {
+      if (((u_mask >> b) & 1) != 0) {
+        int sx = ((u_flip >> b) & 1) != 0 ? (H - 1 - lx) : lx;
+        int bx = sx * 2, by = ly * 2;
+        vec2 s00 = texelFetch(u_src, ivec2(bx, by), 0).xy;
+        vec2 s10 = texelFetch(u_src, ivec2((bx + 1) % u_G, by), 0).xy;
+        vec2 s01 = texelFetch(u_src, ivec2(bx, (by + 1) % u_G), 0).xy;
+        vec2 s11 = texelFetch(u_src, ivec2((bx + 1) % u_G, (by + 1) % u_G), 0).xy;
+        vec2 uvQ = (vec2(float(lx), float(ly)) + 0.5) / float(H) * 2.0 - 1.0;
+        float ap = 1.0 - smoothstep(0.64, 0.94, max(abs(uvQ.x), abs(uvQ.y)));
+        res = 0.25 * (s00 + s10 + s01 + s11) * u_sc * ap;
+      }
+    } else if (u_op == 1) {
+      res = (b == u_band) ? vec2(0.0) : texelFetch(u_src, q, 0).xy;
+    } else if (u_op == 2) {
+      res = (b == u_band) ? texelFetch(u_src, ivec2(qx * H + (H - 1 - lx), q.y), 0).xy : texelFetch(u_src, q, 0).xy;
+    } else if (u_op == 3) {
+      int bqx = u_band & 1, bqy = (u_band >> 1) & 1;
+      vec2 u = (vec2(q) + 0.5) * 0.5 - 0.5;
+      ivec2 i0 = ivec2(floor(u));
+      vec2 f = u - vec2(i0);
+      int x0 = ((i0.x % H) + H) % H, x1 = (x0 + 1) % H;
+      int y0 = ((i0.y % H) + H) % H, y1 = (y0 + 1) % H;
+      vec2 v00 = texelFetch(u_src, ivec2(bqx * H + x0, bqy * H + y0), 0).xy;
+      vec2 v10 = texelFetch(u_src, ivec2(bqx * H + x1, bqy * H + y0), 0).xy;
+      vec2 v01 = texelFetch(u_src, ivec2(bqx * H + x0, bqy * H + y1), 0).xy;
+      vec2 v11 = texelFetch(u_src, ivec2(bqx * H + x1, bqy * H + y1), 0).xy;
+      res = mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y) * u_sc;
+    } else {
+      res = (((u_mask >> b) & 1) != 0) ? texelFetch(u_src, q, 0).xy : vec2(0.0);
+    }
+  } else {
+    // Spectral Brillouin-band Cuntz O_4 isometries S_0..S_3 (in k-space)
+    int hh = H / 2;
+    if (u_op == 0) {
+      if (((u_mask >> b) & 1) != 0) {
+        int fx = lx < hh ? lx : (lx - H);
+        int fy = ly < hh ? ly : (ly - H);
+        if ((((u_flip >> b) & 1) != 0) && fx != -hh) fx = -fx;
+        int sx = (fx + u_G) % u_G;
+        int sy = (fy + u_G) % u_G;
+        res = texelFetch(u_src, ivec2(sx, sy), 0).xy * u_sc;
+      }
+    } else if (u_op == 1) {
+      res = (b == u_band) ? vec2(0.0) : texelFetch(u_src, q, 0).xy;
+    } else if (u_op == 2) {
+      int flx = (H - lx) % H;
+      res = (b == u_band) ? texelFetch(u_src, ivec2(qx * H + flx, q.y), 0).xy : texelFetch(u_src, q, 0).xy;
+    } else if (u_op == 3) {
+      int fx = q.x < H ? q.x : (q.x - u_G);
+      int fy = q.y < H ? q.y : (q.y - u_G);
+      if (fx >= -hh && fx < hh && fy >= -hh && fy < hh) {
+        int bqx = u_band & 1, bqy = (u_band >> 1) & 1;
+        int ux = (fx + H) % H, uy = (fy + H) % H;
+        res = texelFetch(u_src, ivec2(bqx * H + ux, bqy * H + uy), 0).xy * u_sc;
+      }
+    } else {
+      res = (((u_mask >> b) & 1) != 0) ? texelFetch(u_src, q, 0).xy : vec2(0.0);
+    }
+  }
+  o = vec4(res, 0.0, 1.0);
 }`;
 const GLSL_COH_SKY_CURR = /* glsl */`#version 300 es
 precision highp float;

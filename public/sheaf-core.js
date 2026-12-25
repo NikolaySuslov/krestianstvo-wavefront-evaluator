@@ -618,3 +618,407 @@ export const dqsheafParams = (ids = [0, 1, 2, 3], rate = 0.02, dtb = 0.1, axis =
   }
   return { base, arrows: arrowSpecs, dualLevels, tAxis: [mx, my, mz], pitch: h };
 };
+
+// ── Phase 4: Relativistic Cross-Clock Directed Sheaf Arrows (a ⇀ b) ─────────
+// Pure cellular-sheaf eligibility & source-proper-time flux scaling under
+// heterogeneous clock dilation (homog: false / per-slot slottempo / frozen source).
+//
+// Theorem (Source-Clocked Causal Arrow Transport):
+//   A one-way directed arrow a ⇀ b integrates on its causal source's proper time
+//   dτ_a (and emits 0 flux when source a is paused / on a causal horizon).
+//   Inside a target pass with reference step dt_ref > 0, scaling each arrow's
+//   coupling by κ_eff = κ · (dτ_a / dt_ref) preserves the exact dimensionless
+//   action κ_eff · dt_ref = κ · dτ_a on GPU cplExactSlots with zero shader changes.
+export const cgSupportsDilatedSheaf = (cp, pc, cd, bodies) => {
+  if (Array.isArray(bodies) && bodies.length > 0) return false;
+  if (Array.isArray(cp) && cp.length > 0) return false;
+  const pcArr = Array.isArray(pc) ? pc : [];
+  const cdArr = Array.isArray(cd) ? cd : [];
+  if (pcArr.length === 0 && cdArr.length === 0) return false;
+  return pcArr.every((e) => +e.op?.pip > 0 || +e.op?.xk || +e.op?.rb);
+};
+
+export const cgRelativisticArrowEdges = (arrows, subIds, dtBySlot, refDt, form = "lap", dom = "x") => {
+  const safeRef = (Number.isFinite(+refDt) && +refDt > 0) ? +refDt : 1;
+  const xTau = (o) => dom === "k" ? (o?.tau || 0) : dom === "hg" ? (o?.frft || 0) : dom === "x" ? (o?.xtau || 0) : 0;
+  const edges = [];
+  const scaledRaw = [];
+  const telemetry = [];
+  for (const d of (arrows || [])) {
+    const dtSrcRaw = dtBySlot instanceof Map ? dtBySlot.get(d.from) : dtBySlot?.[d.from];
+    const dtDstRaw = dtBySlot instanceof Map ? dtBySlot.get(d.to) : dtBySlot?.[d.to];
+    const dtSrc = (Number.isFinite(+dtSrcRaw) && +dtSrcRaw > 0) ? +dtSrcRaw : 0;
+    const dtDst = (Number.isFinite(+dtDstRaw) && +dtDstRaw > 0) ? +dtDstRaw : safeRef;
+    const scale = dtSrc / safeRef;
+    const kEff = (+d.k || 0) * scale;
+    const z = dtDst > 1e-15 ? dtSrc / dtDst : (dtSrc > 0 ? Infinity : 0);
+    const gamma = dtSrc > 1e-15 ? dtDst / dtSrc : (dtDst > 0 ? Infinity : 1);
+    const regime = dtSrc <= 1e-15 ? "horizon-frozen"
+      : Math.abs(z - 1) < 1e-3 ? "sync"
+      : z < 1 ? "redshifted" : "blueshifted";
+    telemetry.push({
+      from: d.from,
+      to: d.to,
+      kBase: +d.k || 0,
+      kEff,
+      dtSrc,
+      dtDst,
+      redshift: Number.isFinite(z) ? +z.toFixed(6) : z,
+      dilation: Number.isFinite(gamma) ? +gamma.toFixed(6) : gamma,
+      regime,
+    });
+    if (kEff === 0) continue;
+    edges.push({
+      a: subIds.indexOf(d.from),
+      b: subIds.indexOf(d.to),
+      k: kEff,
+      ph: +d.ph || 0,
+      mx: d.op?.mx,
+      my: d.op?.my,
+      lens: d.op?.lens,
+      tau: xTau(d.op),
+      taui: dom === "k" ? (d.op?.taui || 0) : 0,
+      dir: 1,
+    });
+    scaledRaw.push({ ...d, k: kEff });
+  }
+  const diag = cgDiag(subIds, [], scaledRaw, form);
+  return { edges, diag, dtRef: safeRef, telemetry };
+};
+
+// ── Phase 5: Native Geometry of Interaction (GoI) — C*-Interaction Graph ────
+// Promotes `register.cgraph` into a first-class Seiller / Girard C*-Interaction
+// Graph over slot Hilbert spaces H_v = L²(T²):
+//   - Tarjan SCC + elementary cycle detection (DAG vs. cyclic GoI feedback net)
+//   - Spectral radius ρ(σ U_11) & Gershgorin contractivity bound
+//   - Exact block-matrix Girard Execution Formula:
+//       Ex(U, σ) = U_00 + U_01 (I - σ U_11)^{-1} σ U_10
+//     verified directly against the truncated Neumann path sum Σ_{n≥0} U_01 (σ U_11)^n σ U_10
+//   - Incremental / Differential Causal Cone R^+(S_dirty) isolating untouched slots
+const _cMul = (ar, ai, br, bi) => [ar * br - ai * bi, ar * bi + ai * br];
+
+const _cMatMul = (Ar, Ai, Br, Bi, m, k, n) => {
+  const Cr = new Float64Array(m * n), Ci = new Float64Array(m * n);
+  for (let i = 0; i < m; i++) {
+    for (let j = 0; j < n; j++) {
+      let sr = 0, si = 0;
+      for (let p = 0; p < k; p++) {
+        const aR = Ar[i * k + p], aI = Ai[i * k + p];
+        const bR = Br[p * n + j], bI = Bi[p * n + j];
+        sr += aR * bR - aI * bI;
+        si += aR * bI + aI * bR;
+      }
+      Cr[i * n + j] = sr;
+      Ci[i * n + j] = si;
+    }
+  }
+  return { re: Cr, im: Ci };
+};
+
+const _cMatInv = (Ar, Ai, n) => {
+  if (n === 0) return { re: new Float64Array(0), im: new Float64Array(0), singular: false };
+  const Mr = Float64Array.from(Ar), Mi = Float64Array.from(Ai);
+  const Ir = new Float64Array(n * n), Ii = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) Ir[i * n + i] = 1;
+  for (let col = 0; col < n; col++) {
+    let piv = col, best = Math.hypot(Mr[col * n + col], Mi[col * n + col]);
+    for (let r = col + 1; r < n; r++) {
+      const v = Math.hypot(Mr[r * n + col], Mi[r * n + col]);
+      if (v > best) { best = v; piv = r; }
+    }
+    if (best < 1e-13) return { re: Ir, im: Ii, singular: true };
+    if (piv !== col) {
+      for (let j = 0; j < n; j++) {
+        let t = Mr[col * n + j]; Mr[col * n + j] = Mr[piv * n + j]; Mr[piv * n + j] = t;
+        t = Mi[col * n + j]; Mi[col * n + j] = Mi[piv * n + j]; Mi[piv * n + j] = t;
+        t = Ir[col * n + j]; Ir[col * n + j] = Ir[piv * n + j]; Ir[piv * n + j] = t;
+        t = Ii[col * n + j]; Ii[col * n + j] = Ii[piv * n + j]; Ii[piv * n + j] = t;
+      }
+    }
+    const pr = Mr[col * n + col], pi = Mi[col * n + col], den = pr * pr + pi * pi;
+    const invR = pr / den, invI = -pi / den;
+    for (let j = 0; j < n; j++) {
+      const [mr, mi] = _cMul(Mr[col * n + j], Mi[col * n + j], invR, invI);
+      Mr[col * n + j] = mr; Mi[col * n + j] = mi;
+      const [ir, ii] = _cMul(Ir[col * n + j], Ii[col * n + j], invR, invI);
+      Ir[col * n + j] = ir; Ii[col * n + j] = ii;
+    }
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const fr = Mr[r * n + col], fi = Mi[r * n + col];
+      if (fr === 0 && fi === 0) continue;
+      for (let j = 0; j < n; j++) {
+        const [mr, mi] = _cMul(fr, fi, Mr[col * n + j], Mi[col * n + j]);
+        Mr[r * n + j] -= mr; Mi[r * n + j] -= mi;
+        const [ir, ii] = _cMul(fr, fi, Ir[col * n + j], Ii[col * n + j]);
+        Ir[r * n + j] -= ir; Ii[r * n + j] -= ii;
+      }
+    }
+  }
+  return { re: Ir, im: Ii, singular: false };
+};
+
+const _cSpectralRadius = (Ar, Ai, n) => {
+  if (n === 0) return { rho: 0, gershgorin: 0 };
+  let gersh = 0;
+  for (let i = 0; i < n; i++) {
+    let row = 0;
+    for (let j = 0; j < n; j++) row += Math.hypot(Ar[i * n + j], Ai[i * n + j]);
+    if (row > gersh) gersh = row;
+  }
+  // Exact 1x1 or 2x2 closed-form spectral radius; general n uses matrix-power norm ‖A^m‖_F^(1/m)
+  if (n === 1) return { rho: Math.hypot(Ar[0], Ai[0]), gershgorin: gersh };
+  if (n === 2) {
+    const trR = Ar[0] + Ar[3], trI = Ai[0] + Ai[3];
+    const [adR, adI] = _cMul(Ar[0], Ai[0], Ar[3], Ai[3]);
+    const [bcR, bcI] = _cMul(Ar[1], Ai[1], Ar[2], Ai[2]);
+    const detR = adR - bcR, detI = adI - bcI;
+    const [tr2R, tr2I] = _cMul(trR, trI, trR, trI);
+    const dR = tr2R - 4 * detR, dI = tr2I - 4 * detI;
+    const dMag = Math.hypot(dR, dI), dAng = 0.5 * Math.atan2(dI, dR);
+    const sR = Math.sqrt(dMag) * Math.cos(dAng), sI = Math.sqrt(dMag) * Math.sin(dAng);
+    const l1 = 0.5 * Math.hypot(trR + sR, trI + sI);
+    const l2 = 0.5 * Math.hypot(trR - sR, trI - sI);
+    return { rho: Math.max(l1, l2), gershgorin: gersh };
+  }
+  // Repeated squaring (Gelfand formula: ρ(A) = lim ||A^{2^k}||_F^{2^{-k}}) with rescaling
+  let Pr = Float64Array.from(Ar), Pi = Float64Array.from(Ai);
+  let logScale = 0;
+  for (let k = 0; k < 7; k++) {
+    let frob = 0;
+    for (let q = 0; q < n * n; q++) frob += Pr[q] * Pr[q] + Pi[q] * Pi[q];
+    frob = Math.sqrt(frob);
+    if (frob < 1e-300) return { rho: 0, gershgorin: gersh };
+    const inv = 1 / frob;
+    for (let q = 0; q < n * n; q++) { Pr[q] *= inv; Pi[q] *= inv; }
+    logScale = 2 * logScale + 2 * Math.log(frob);
+    const sq = _cMatMul(Pr, Pi, Pr, Pi, n, n, n);
+    Pr = sq.re; Pi = sq.im;
+  }
+  let frob = 0;
+  for (let q = 0; q < n * n; q++) frob += Pr[q] * Pr[q] + Pi[q] * Pi[q];
+  frob = Math.sqrt(frob);
+  const rho = frob > 1e-300 ? Math.exp((logScale + Math.log(frob)) / 128) : 0;
+  return { rho: Math.min(gersh, rho), gershgorin: gersh };
+};
+
+export const cgInteractionGraph = (reg, opts = {}) => {
+  const symEdges = cgEdges(reg);
+  const dirArrows = [...cgDir(reg), ...(Array.isArray(opts.extraArrows) ? opts.extraArrows : [])];
+  const slotSet = new Set(Array.isArray(opts.slots) ? opts.slots : []);
+  for (const e of symEdges) { slotSet.add(e.a); slotSet.add(e.b); }
+  for (const d of dirArrows) { slotSet.add(d.from); slotSet.add(d.to); }
+  const slots = [...slotSet].sort((a, b) => a - b);
+  const n = slots.length;
+  const idx = new Map(slots.map((s, k) => [s, k]));
+
+  // Directed causal adjacency list + weighted C* interaction matrix U (col = source, row = target)
+  const adj = Array.from({ length: n }, () => new Set());
+  const Ur = new Float64Array(n * n), Ui = new Float64Array(n * n);
+  const scale = Number.isFinite(+opts.scale) && +opts.scale > 0 ? +opts.scale : 1;
+  for (const e of symEdges) {
+    const a = idx.get(e.a), b = idx.get(e.b);
+    if (a === undefined || b === undefined) continue;
+    const k = (+e.k || 0) * scale, ph = +e.ph || 0;
+    const c = k * Math.cos(ph), s = k * Math.sin(ph);
+    Ur[b * n + a] += c; Ui[b * n + a] += s;
+    Ur[a * n + b] += c; Ui[a * n + b] -= s;
+    if (Math.abs(k) > 1e-12) { adj[a].add(b); adj[b].add(a); }
+  }
+  for (const d of dirArrows) {
+    const a = idx.get(d.from), b = idx.get(d.to);
+    if (a === undefined || b === undefined) continue;
+    const k = (+d.k || 0) * scale, ph = +d.ph || 0;
+    Ur[b * n + a] += k * Math.cos(ph);
+    Ui[b * n + a] += k * Math.sin(ph);
+    if (Math.abs(k) > 1e-12) adj[a].add(b);
+  }
+
+  // Tarjan SCCs + self-loop detection
+  let tIdx = 0;
+  const disc = new Int32Array(n).fill(-1), low = new Int32Array(n);
+  const onStk = new Uint8Array(n), stk = [];
+  const sccs = [];
+  const dfs = (v) => {
+    disc[v] = low[v] = tIdx++;
+    stk.push(v); onStk[v] = 1;
+    for (const w of adj[v]) {
+      if (disc[w] === -1) { dfs(w); low[v] = Math.min(low[v], low[w]); }
+      else if (onStk[w]) low[v] = Math.min(low[v], disc[w]);
+    }
+    if (low[v] === disc[v]) {
+      const comp = [];
+      let w;
+      do { w = stk.pop(); onStk[w] = 0; comp.push(slots[w]); } while (w !== v);
+      comp.sort((x, y) => x - y);
+      sccs.push(comp);
+    }
+  };
+  for (let v = 0; v < n; v++) if (disc[v] === -1) dfs(v);
+
+  const cyclicSccs = sccs.filter((c) => {
+    if (c.length > 1) return true;
+    const v = idx.get(c[0]);
+    return adj[v].has(v);
+  });
+
+  // Partition into external I/O ports (π₀) vs. internal cut ports (π₁ = σ²)
+  let cutSlots;
+  if (Array.isArray(opts.cutSlots)) {
+    cutSlots = [...new Set(opts.cutSlots.filter((s) => idx.has(s)))].sort((a, b) => a - b);
+  } else {
+    const cutSet = new Set();
+    for (const c of cyclicSccs) {
+      if (c.length === 1) cutSet.add(c[0]);
+      else for (let q = 1; q < c.length; q++) cutSet.add(c[q]);
+    }
+    cutSlots = [...cutSet].sort((a, b) => a - b);
+  }
+  const cutSet = new Set(cutSlots);
+  const extSlots = slots.filter((s) => !cutSet.has(s));
+
+  // Cut feedback involution σ on cutSlots: default ρ · diag(e^{i θ_c}) with ρ = opts.rho (or contractive auto-damp)
+  const ne = extSlots.length, nc = cutSlots.length;
+  const exIdx = extSlots.map((s) => idx.get(s));
+  const cuIdx = cutSlots.map((s) => idx.get(s));
+  const slice = (rows, cols) => {
+    const nr = rows.length, nl = cols.length;
+    const re = new Float64Array(nr * nl), im = new Float64Array(nr * nl);
+    for (let r = 0; r < nr; r++) {
+      for (let c = 0; c < nl; c++) {
+        re[r * nl + c] = Ur[rows[r] * n + cols[c]];
+        im[r * nl + c] = Ui[rows[r] * n + cols[c]];
+      }
+    }
+    return { re, im };
+  };
+  const U00 = slice(exIdx, exIdx), U01 = slice(exIdx, cuIdx);
+  const U10 = slice(cuIdx, exIdx), U11 = slice(cuIdx, cuIdx);
+
+  const sigmaPh = Array.isArray(opts.sigmaPhases) ? opts.sigmaPhases : cutSlots.map(() => +opts.sigmaPhase || 0);
+  const rhoReq = Number.isFinite(+opts.rho) ? +opts.rho : 1.0;
+  // Build Σ = ρ · diag(e^{i σ_k}) (generalized contraction-weighted cut symmetry)
+  const Sr = new Float64Array(nc * nc), Si = new Float64Array(nc * nc);
+  for (let c = 0; c < nc; c++) {
+    const ph = +sigmaPh[c] || 0;
+    Sr[c * nc + c] = rhoReq * Math.cos(ph);
+    Si[c * nc + c] = rhoReq * Math.sin(ph);
+  }
+  const SU11 = _cMatMul(Sr, Si, U11.re, U11.im, nc, nc, nc);
+  const { rho: spectralRadius, gershgorin: gershgorinBound } = _cSpectralRadius(SU11.re, SU11.im, nc);
+  const contractive = spectralRadius < 1 - 1e-9;
+
+  // Exact Schur-complement Girard Execution Formula: Ex(U, σ) = U00 + U01 (I - σ U11)^{-1} σ U10
+  const IminusSUr = new Float64Array(nc * nc), IminusSUi = new Float64Array(nc * nc);
+  for (let r = 0; r < nc; r++) {
+    for (let c = 0; c < nc; c++) {
+      IminusSUr[r * nc + c] = (r === c ? 1 : 0) - SU11.re[r * nc + c];
+      IminusSUi[r * nc + c] = -SU11.im[r * nc + c];
+    }
+  }
+  const invRes = _cMatInv(IminusSUr, IminusSUi, nc);
+  const SU10 = _cMatMul(Sr, Si, U10.re, U10.im, nc, nc, ne);
+  const mid = _cMatMul(invRes.re, invRes.im, SU10.re, SU10.im, nc, nc, ne);
+  const corr = _cMatMul(U01.re, U01.im, mid.re, mid.im, ne, nc, ne);
+  const exRe = new Float64Array(ne * ne), exIm = new Float64Array(ne * ne);
+  for (let q = 0; q < ne * ne; q++) {
+    exRe[q] = U00.re[q] + corr.re[q];
+    exIm[q] = U00.im[q] + corr.im[q];
+  }
+
+  // Verify against explicit Neumann path sum Σ_{m=0}^{K-1} U01 (σ U11)^m σ U10 when contractive
+  const neumannTerms = Math.max(1, Math.min(256, opts.neumannTerms | 0 || 64));
+  let neumannErr = null;
+  if (contractive && nc > 0 && ne > 0 && !invRes.singular) {
+    let Tr = Float64Array.from(SU10.re), Ti = Float64Array.from(SU10.im);
+    const sumR = new Float64Array(nc * ne), sumI = new Float64Array(nc * ne);
+    for (let m = 0; m < neumannTerms; m++) {
+      for (let q = 0; q < nc * ne; q++) { sumR[q] += Tr[q]; sumI[q] += Ti[q]; }
+      const nxt = _cMatMul(SU11.re, SU11.im, Tr, Ti, nc, nc, ne);
+      Tr = nxt.re; Ti = nxt.im;
+    }
+    const nCorr = _cMatMul(U01.re, U01.im, sumR, sumI, ne, nc, ne);
+    let err2 = 0, ref2 = 0;
+    for (let q = 0; q < ne * ne; q++) {
+      const dr = (U00.re[q] + nCorr.re[q]) - exRe[q];
+      const di = (U00.im[q] + nCorr.im[q]) - exIm[q];
+      err2 += dr * dr + di * di;
+      ref2 += exRe[q] * exRe[q] + exIm[q] * exIm[q];
+    }
+    neumannErr = Math.sqrt(err2 / Math.max(1e-30, ref2));
+  } else if (nc === 0) {
+    neumannErr = 0;
+  }
+
+  return {
+    slots,
+    extSlots,
+    cutSlots,
+    edgesCount: symEdges.length,
+    arrowsCount: dirArrows.length,
+    sccs,
+    cyclicSccs,
+    hasFeedback: cyclicSccs.length > 0,
+    rhoCut: rhoReq,
+    spectralRadius: +spectralRadius.toFixed(8),
+    gershgorinBound: +gershgorinBound.toFixed(8),
+    contractive,
+    singular: !!invRes.singular,
+    neumannTerms,
+    neumannErr,
+    exMatrix: { size: ne, re: exRe, im: exIm },
+  };
+};
+
+export const cgIncrementalCone = (reg, dirtySlots, opts = {}) => {
+  const symEdges = cgEdges(reg);
+  const dirArrows = [...cgDir(reg), ...(Array.isArray(opts.extraArrows) ? opts.extraArrows : [])];
+  const allSet = new Set(Array.isArray(opts.allSlots) ? opts.allSlots : []);
+  for (const e of symEdges) { allSet.add(e.a); allSet.add(e.b); }
+  for (const d of dirArrows) { allSet.add(d.from); allSet.add(d.to); }
+  const dirtyArr = Array.isArray(dirtySlots) ? dirtySlots : [dirtySlots];
+  const dirty = [...new Set(dirtyArr.filter((v) => Number.isInteger(v) && v >= 0))].sort((a, b) => a - b);
+  for (const v of dirty) allSet.add(v);
+  const allSlots = [...allSet].sort((a, b) => a - b);
+
+  const outAdj = new Map(allSlots.map((v) => [v, new Set()]));
+  for (const e of symEdges) {
+    if (Math.abs(+e.k || 0) <= 1e-12) continue;
+    outAdj.get(e.a)?.add(e.b);
+    outAdj.get(e.b)?.add(e.a);
+  }
+  for (const d of dirArrows) {
+    if (Math.abs(+d.k || 0) <= 1e-12) continue;
+    outAdj.get(d.from)?.add(d.to);
+  }
+
+  const affectedSet = new Set(dirty);
+  const q = [...dirty];
+  while (q.length) {
+    const v = q.shift();
+    for (const w of (outAdj.get(v) || [])) {
+      if (!affectedSet.has(w)) {
+        affectedSet.add(w);
+        q.push(w);
+      }
+    }
+  }
+  const affected = [...affectedSet].sort((a, b) => a - b);
+  const frozen = allSlots.filter((v) => !affectedSet.has(v));
+  const activeArrows = dirArrows.filter((d) => affectedSet.has(d.from));
+  const skippedArrows = dirArrows.filter((d) => !affectedSet.has(d.from));
+  const workRatio = allSlots.length ? affected.length / allSlots.length : 0;
+
+  return {
+    allSlots,
+    dirty,
+    affected,
+    frozen,
+    activeArrows,
+    skippedArrows,
+    workRatio: +workRatio.toFixed(6),
+    savings: +(1 - workRatio).toFixed(6),
+  };
+};
+
+
