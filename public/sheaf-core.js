@@ -29,7 +29,7 @@ export const cgOpDom = (o) => !o ? [] : [
 // Non-linear / antilinear / hyperbolic / Dirac / light-driven / density-density edges
 // (the single source of truth shared by _grpOf execution and ahc.cgraph() diagnostics)
 export const cgIsPairingEdge = (e) => !!(e && e.op && (
-  +e.op.pc || +e.op.pip || +e.op.rb || +e.op.ds || +e.op.sq || +e.op.xk || +e.op.dr || +e.op.hb
+  +e.op.pc || +e.op.pip || +e.op.rb || +e.op.ds || +e.op.sq || +e.op.xk || +e.op.xb || +e.op.dr || +e.op.hb
 ));
 
 export const cgPartitionEdges = (E, ids = null) => {
@@ -50,7 +50,7 @@ export const cgPairingKind = (e) => {
   if (+o.hb) return "andreev-bose-su11";
   if (+o.pip) return "andreev-chiral-pip";
   if (+o.pc) return "andreev-fermi-su2";
-  if (+o.xk) return "cross-kerr";
+  if (+o.xk || +o.xb) return "cross-kerr";
   if (+o.sq) return "squeeze";
   if (+o.ds) return "dispersive";
   if (+o.rb) return +o.ba ? "three-wave" : "rabi";
@@ -635,7 +635,7 @@ export const cgSupportsDilatedSheaf = (cp, pc, cd, bodies) => {
   const pcArr = Array.isArray(pc) ? pc : [];
   const cdArr = Array.isArray(cd) ? cd : [];
   if (pcArr.length === 0 && cdArr.length === 0) return false;
-  return pcArr.every((e) => +e.op?.pip > 0 || +e.op?.xk || +e.op?.rb);
+  return pcArr.every((e) => +e.op?.pip > 0 || +e.op?.xk || +e.op?.xb || +e.op?.rb);
 };
 
 export const cgRelativisticArrowEdges = (arrows, subIds, dtBySlot, refDt, form = "lap", dom = "x") => {

@@ -91,6 +91,16 @@ import {
   cuntzPromote,
   verifyCuntzAxioms,
   runGoiCuntzLab,
+  optBeamSuperpose,
+  kerrCrossPhaseStep,
+  phaseConjugateRefocus,
+  gravimeterPlan,
+  gravimeterReadFringes,
+  tilePlaceSubpixel,
+  sheafBraidAngle,
+  sheafBraidCoefs,
+  sheafBraidSection,
+  sheafBraidCalibrate,
 } from "../public/topo-rep.js";
 
 test("spectralDimStats tracks spectral dimension d_s and dispersion exponent β across α", () => {
@@ -2970,6 +2980,221 @@ test("Phase 5: Native GoI Cyclic Feedback Ex(U, σ), Causal Horizon Freeze, and 
   assert.equal(ALG_PRESETS[14]?.id, 14, "ALG_PRESETS[14] must define Optical WHILE preset");
   assert.ok(ALG_PRESETS[14]?.name.includes("OPTICAL WHILE"), "ALG_PRESETS[14] must be named OPTICAL WHILE");
 });
+
+test("Lab -> Medium Optical Unification: optBeamSuperpose (Gaussian & OAM ±1), one-way & mutual Kerr (op.xk), phase-conjugate healing, and proper-time gravimeter", () => {
+  const G = 64, N = G * G;
+
+  // 1) optBeamSuperpose: Gaussian carrier, torus wrap, peak-normalized OAM ±1 winding, and additive superposition
+  const gRe = new Float64Array(N), gIm = new Float64Array(N);
+  const bG = optBeamSuperpose(gRe, gIm, G, { cx: G - 1, cy: 0, w: 6, ell: 0, kx: 6, ky: -2, amp: 1.35, mode: 1 });
+  assert.ok(Math.abs(bG.peakAmp - 1.35) < 1e-6, `Gaussian peak amplitude must equal 1.35, got ${bG.peakAmp}`);
+  // Corner wrap symmetry: |(0, 0)| == |(G-2, 0)| since cx = G - 1
+  const ampRight = Math.hypot(gRe[0], gIm[0]);
+  const ampLeft = Math.hypot(gRe[G - 2], gIm[G - 2]);
+  assert.ok(Math.abs(ampRight - ampLeft) < 1e-12, `Periodic torus wrap must be exact across boundary (${ampRight} vs ${ampLeft})`);
+  // Carrier momentum peak check via Fourier inner product at (6, -2) vs (0, 0)
+  const kProj = (kx, ky) => {
+    let sr = 0, si = 0;
+    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+      const th = -2 * Math.PI * (kx * x + ky * y) / G, c = Math.cos(th), s = Math.sin(th), q = y * G + x;
+      sr += gRe[q] * c - gIm[q] * s; si += gRe[q] * s + gIm[q] * c;
+    }
+    return Math.hypot(sr, si);
+  };
+  assert.ok(kProj(6, -2) > 50 * kProj(0, 0), "Gaussian beam must carry exact momentum peak at (kx=6, ky=-2)");
+
+  // Laguerre-Gaussian OAM ell = +1 and ell = -1: peak normalized, core zero, exact topological winding
+  for (const ell of [+1, -1]) {
+    const oRe = new Float64Array(N), oIm = new Float64Array(N);
+    const info = optBeamSuperpose(oRe, oIm, G, { cx: G / 2, cy: G / 2, w: 6, ell, amp: 1.0, mode: 1 });
+    assert.ok(Math.abs(info.peakAmp - 1.0) < 0.02, `OAM ℓ=${ell} peak must normalize to ~1.0, got ${info.peakAmp}`);
+    const coreIdx = (G / 2) * G + (G / 2);
+    assert.ok(Math.hypot(oRe[coreIdx], oIm[coreIdx]) < 1e-5, `OAM ℓ=${ell} vortex core must vanish at center`);
+    const div = analyzeDivisor(oRe, oIm, G);
+    assert.equal(div.deg, ell, `OAM ℓ=${ell} beam must carry exact winding degree ${ell}, got ${div.deg}`);
+  }
+
+  // Additive superposition mode=0 equals pointwise sum of individual beams
+  const sRe = Float64Array.from(gRe), sIm = Float64Array.from(gIm);
+  const p2Re = new Float64Array(N), p2Im = new Float64Array(N);
+  optBeamSuperpose(p2Re, p2Im, G, { cx: 20, cy: 40, w: 5, ell: 1, kx: -3, ky: 2, amp: 0.8, mode: 1 });
+  optBeamSuperpose(sRe, sIm, G, { cx: 20, cy: 40, w: 5, ell: 1, kx: -3, ky: 2, amp: 0.8, mode: 0 });
+  let maxSupErr = 0;
+  for (let q = 0; q < N; q++) {
+    maxSupErr = Math.max(maxSupErr, Math.hypot(sRe[q] - (gRe[q] + p2Re[q]), sIm[q] - (gIm[q] + p2Im[q])));
+  }
+  assert.ok(maxSupErr < 1e-13, `Additive optbeam superposition must be exact (err=${maxSupErr})`);
+
+  // 2) kerrCrossPhaseStep: exact pointwise density conservation, one-way non-destructive probe (xb=0), and mutual Kerr (xb=xk)
+  const aRe = Float64Array.from(gRe), aIm = Float64Array.from(gIm);
+  const bRe = Float64Array.from(p2Re), bIm = Float64Array.from(p2Im);
+  const bReSnap = Float64Array.from(bRe), bImSnap = Float64Array.from(bIm);
+  const densA0 = Float64Array.from({ length: N }, (_, q) => aRe[q] ** 2 + aIm[q] ** 2);
+  const densB0 = Float64Array.from({ length: N }, (_, q) => bRe[q] ** 2 + bIm[q] ** 2);
+
+  const oneWay = kerrCrossPhaseStep(aRe, aIm, bRe, bIm, G, { kappa: 1.4, xk: 1, xb: 0, dt: 0.25 });
+  assert.equal(oneWay.oneWay, true, "xb=0 must activate true one-way non-destructive probe mode");
+  assert.ok(oneWay.maxPhiA > 0.1, `One-way probe must phase-modulate field A (maxPhiA=${oneWay.maxPhiA})`);
+  assert.equal(oneWay.maxPhiB, 0, "One-way probe xb=0 must impart zero phase kick onto B");
+  for (let q = 0; q < N; q++) {
+    assert.equal(bRe[q], bReSnap[q], `One-way probe must leave ψ_B.re bit-identical at cell ${q}`);
+    assert.equal(bIm[q], bImSnap[q], `One-way probe must leave ψ_B.im bit-identical at cell ${q}`);
+    assert.ok(Math.abs((aRe[q] ** 2 + aIm[q] ** 2) - densA0[q]) < 1e-13, "Kerr step must conserve |ψ_A|² pointwise");
+  }
+
+  const mut = kerrCrossPhaseStep(aRe, aIm, bRe, bIm, G, { kappa: 0.75, xk: 1, xb: 1, dt: 0.25 });
+  assert.equal(mut.oneWay, false, "xb=1 must engage mutual light-on-light Kerr steering");
+  assert.ok(mut.maxPhiA > 0.05 && mut.maxPhiB > 0.1, `Mutual Kerr must refract both A (${mut.maxPhiA}) and B (${mut.maxPhiB})`);
+  for (let q = 0; q < N; q++) {
+    assert.ok(Math.abs((bRe[q] ** 2 + bIm[q] ** 2) - densB0[q]) < 1e-13, "Mutual Kerr must conserve |ψ_B|² pointwise");
+  }
+
+  // 3) phaseConjugateRefocus: time-reversal healing (ψ → ψ*) through a living O(+3) holomorphic sheaf refractive potential
+  const sheaf = buildJacobiTheta(G, 3, 0);
+  const Vsheaf = new Float64Array(N);
+  let vMax = 0;
+  for (let q = 0; q < N; q++) { Vsheaf[q] = sheaf.re[q] ** 2 + sheaf.im[q] ** 2; if (Vsheaf[q] > vMax) vMax = Vsheaf[q]; }
+  for (let q = 0; q < N; q++) Vsheaf[q] = 1.6 * (Vsheaf[q] / Math.max(1e-12, vMax));
+  const casc = makeFresnelCascade({ G, base: FRESNEL_BASE_DEFAULT, alpha: 0.03 });
+  const eps = modeDispersion(makeFresnelOperator(casc, G).at(0).lam, G, 0.1);
+  const prRe = new Float64Array(N), prIm = new Float64Array(N);
+  optBeamSuperpose(prRe, prIm, G, { cx: G / 2, cy: G / 2, w: 5, ell: 0, kx: 4, ky: 1, amp: 1.0, mode: 1 });
+  const pc = phaseConjugateRefocus(prRe, prIm, G, eps, Vsheaf, 0.6, 40);
+  assert.ok(pc.midOverlap < 0.5, `Forward propagation through sheaf microlens must diffract beam strongly (midOverlap=${pc.midOverlap})`);
+  assert.ok(pc.fidelity > 0.999999, `Phase-conjugate mirror ψ → ψ* must heal wavefront back to fidelity > 0.999999, got ${pc.fidelity}`);
+  assert.ok(Math.abs(pc.normRatio - 1) < 1e-12, `Unitary phase-conjugate round trip must conserve norm (normRatio=${pc.normRatio})`);
+
+  // 4) gravimeterPlan & gravimeterReadFringes: auto-calibration across grid sizes + exact parabolic sub-bin g_meas recovery
+  for (const Gg of [64, 128, 256]) {
+    const plan = gravimeterPlan({ G: Gg, dtb: 0.78, nS: 8, nD: 10, ph: 0, kind: 1 });
+    assert.equal(plan.autoCal, true, `G=${Gg}: kind=1, ph=0 must auto-calibrate non-zero gravity gradient`);
+    assert.ok(plan.predKf >= 6, `G=${Gg}: auto-calibrated predKf must sit cleanly above envelope (>=6), got ${plan.predKf}`);
+    const area = plan.kp * plan.nS * 0.78;
+    assert.ok(Math.abs(area - Math.PI / 4) < 1e-5, `G=${Gg}: beam-splitter area κ·nS·dtb must equal π/4, got ${area}`);
+
+    // Synthetic Mach-Zehnder gravimeter port density at a non-integer fractional wavenumber k_true = plan.predKf + 0.37
+    const kTrue = plan.predKf + 0.37;
+    const gTrue = (kTrue * 2 * Math.PI) / (Gg * plan.dwellT);
+    const nx = new Float64Array(Gg);
+    const wEnv = Gg * 0.22;
+    for (let x = 0; x < Gg; x++) {
+      const dx = x - (Gg - 1) / 2;
+      const env = Math.exp(-0.5 * (dx / wEnv) ** 2);
+      nx[x] = env * (1 + 0.92 * Math.cos(gTrue * plan.dwellT * x + 0.4));
+    }
+    const rd = gravimeterReadFringes(nx, Gg, plan.dwellT, plan.kScanMin, plan.kScanMax);
+    const relErr = Math.abs(rd.gMeas - gTrue) / gTrue;
+    assert.ok(relErr < 0.005, `G=${Gg}: parabolic sub-bin gravimeter must recover g within 0.5% (got relErr=${(100 * relErr).toFixed(3)}%, k_meas=${rd.kf.toFixed(3)} vs ${kTrue.toFixed(3)})`);
+    assert.ok(rd.V > 0.6, `G=${Gg}: gravimeter fringe contrast V must exceed 0.6, got ${rd.V}`);
+  }
+
+  // Explicit ph preserves user setting without auto-calibration override
+  const manual = gravimeterPlan({ G: 128, dtb: 0.8, nS: 8, nD: 8, ph: 4.5, kind: 1 });
+  assert.equal(manual.autoCal, false);
+  assert.equal(manual.phEff, 4.5);
+
+  // 5) Static wiring & contract check in ahc-mixed-radix.js for native ＋ items & ⇄ sheaf unification + Kerr bug fixes
+  const appSrc = fs.readFileSync(new URL("../public/apps/ahc-mixed-radix.js", import.meta.url), "utf8");
+  for (const tok of [
+    '_hasXk = !!(_xkIn || _xbIn);',
+    'else if (+e.op.xk || +e.op.xb)',
+    '_xk = +e.op.xk || 0, _xb = e.op.xb !== undefined ? +e.op.xb : _xk;',
+    '_refreshPanelHook?.()',
+    '["ℓ", -4, 4, 1]',
+    'data-emfire',
+    'value="oam"',
+    'value="packet"',
+    'kprobe: { xk: 0, xb: 1 }',
+    'kmut: { xk: 1, xb: 1 }',
+    'if (o.xk || o.xb) { o.xk = +o.xk || 0; o.xb = +o.xb || 0; }',
+    'const cg = _cgEdges(_rgClk); const kEdge = cg.find((e) => +e.op?.xk || +e.op?.xb);',
+    '`✺ Kerr: Mutual (${SLOTS[kEdge.a]}⇄${SLOTS[kEdge.b]}) ✓`',
+    '`✺ Kerr: Probe (${SLOTS[kEdge.a]}⇀${SLOTS[kEdge.b]}) ✓`',
+    '`✺ Kerr: Probe (${SLOTS[kEdge.b]}⇀${SLOTS[kEdge.a]}) ✓`',
+  ]) {
+    assert.ok(appSrc.includes(tok), `ahc-mixed-radix.js must contain optical unification token: ${tok}`);
+  }
+});
+
+test("Sub-Tile Item Placement Centering: exact 0.00 px alignment for emitters, OAM & ring wells", () => {
+  // Exact regression test for the pre-existing +8 px right / -8 px up shift at G=256, T=16 when centering on (128, 127)
+  const pBlob = tilePlaceSubpixel(128, 127, 256, 16);
+  assert.equal(pBlob.tx, 8);
+  assert.equal(pBlob.ty, 7);
+  assert.equal(pBlob.ox, -8);
+  assert.equal(pBlob.oy, 7);
+  assert.equal(pBlob.cx, 128);
+  assert.equal(pBlob.cy, 127);
+
+  const pMid = tilePlaceSubpixel(128, 128, 256, 16);
+  assert.equal(pMid.cx, 128);
+  assert.equal(pMid.cy, 128);
+
+  // Sweep across G=128 and G=256 verifying bounded sub-tile offsets and sub-0.25 px centering accuracy
+  for (const G of [128, 256]) {
+    const T = 16, B = G / T;
+    for (let py = 0; py < G; py += 7.5) {
+      for (let px = 0; px < G; px += 9.5) {
+        const r = tilePlaceSubpixel(px, py, G, T);
+        assert.ok(r.tx >= 0 && r.tx < T && r.ty >= 0 && r.ty < T, `tile index out of bounds: (${r.tx},${r.ty})`);
+        assert.ok(r.ox >= -B / 2 && r.ox <= B / 2 && r.oy >= -B / 2 && r.oy <= B / 2, `sub-tile offset out of [-B/2, B/2]: (${r.ox},${r.oy})`);
+        assert.ok(Math.abs(r.cx - px) <= 0.25 + 1e-12, `cx=${r.cx} drifted from px=${px}`);
+        assert.ok(Math.abs(r.cy - py) <= 0.25 + 1e-12, `cy=${r.cy} drifted from py=${py}`);
+      }
+    }
+  }
+});
+
+test("Sheaf x Majorana Braiding Bridge (Act 39): exact Weierstrass CP1 moduli loop, Dolbeault holomorphicity, zero tracking & skyscraper calibration", () => {
+  // 1) Smooth cosine braid schedule: zero end-velocity and exact endpoints
+  assert.equal(sheafBraidAngle(50, 100, 900, 1), 0);
+  assert.equal(sheafBraidAngle(100, 100, 900, 1), 0);
+  assert.ok(Math.abs(sheafBraidAngle(550, 100, 900, 1) - Math.PI / 2) < 1e-12);
+  assert.ok(Math.abs(sheafBraidAngle(1000, 100, 900, 1) - Math.PI) < 1e-12);
+  assert.ok(Math.abs(sheafBraidAngle(1200, 100, 900, 2) - 2 * Math.PI) < 1e-12);
+  assert.equal(sheafBraidAngle(550, 100, 900, 0), 0);
+
+  // 2) Exact holomorphic sections s_φ ∈ H⁰(E, 𝒪_E(+2)) around the braid loop φ ∈ [0, π]
+  const G = 64, r0 = 10;
+  const s0 = sheafBraidSection(G, 0, r0);
+  const sPi = sheafBraidSection(G, Math.PI, r0);
+
+  // Closed projective loop in CP¹ at φ = π: |⟨s_0 | s_π⟩| = 1 while zeros swap z1 ↔ z2
+  let ovR = 0, ovI = 0;
+  for (let i = 0; i < G * G; i++) {
+    ovR += s0.re[i] * sPi.re[i] + s0.im[i] * sPi.im[i];
+    ovI += s0.re[i] * sPi.im[i] - s0.im[i] * sPi.re[i];
+  }
+  assert.ok(Math.hypot(ovR, ovI) > 0.999999, `φ=π must close projective CP¹ loop (|⟨s_0|s_π⟩|=${Math.hypot(ovR, ovI)})`);
+  assert.ok(Math.hypot(sPi.z1[0] - s0.z2[0], sPi.z1[1] - s0.z2[1]) < 1e-9, "φ=π must exchange z1 → z2");
+  assert.ok(Math.hypot(sPi.z2[0] - s0.z1[0], sPi.z2[1] - s0.z1[1]) < 1e-9, "φ=π must exchange z2 → z1");
+
+  for (const phi of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI]) {
+    const sec = sheafBraidSection(G, phi, r0);
+    const an = analyzeMagneticBundle(sec.re, sec.im, G, 2);
+    assert.ok(an.h0Err < 5e-4, `φ=${phi}: section must lie in ker(∂̄_A), got h0Err=${an.h0Err}`);
+    assert.ok(an.nLL < 1e-3, `φ=${phi}: section must sit in lowest Landau level (nLL=${an.nLL})`);
+    assert.ok(an.abelJacobi.err < 1e-3, `φ=${phi}: Abel-Jacobi zero sum must hold (err=${an.abelJacobi.err})`);
+    const posZ = an.zeros.filter((z) => z.l > 0);
+    const negZ = an.zeros.filter((z) => z.l < 0);
+    assert.equal(posZ.length, 2, `φ=${phi}: must have exactly 2 holomorphic +1 zeros`);
+    assert.equal(negZ.length, 0, `φ=${phi}: must have 0 antivortices`);
+    // Each analytic zero z1, z2 must match a detected vortex zero within < 0.75 px
+    for (const zt of [sec.z1, sec.z2]) {
+      const dMin = Math.min(...posZ.map((z) => Math.hypot(z.x - zt[0], z.y - zt[1])));
+      assert.ok(dMin < 0.75, `φ=${phi}: target zero (${zt[0].toFixed(2)},${zt[1].toFixed(2)}) deviated by ${dMin.toFixed(3)} px`);
+    }
+  }
+
+  // 3) Analytic skyscraper cokernel calibration for G=128 and G=256
+  for (const [Gc, rc, wc] of [[128, 12, 2.2], [256, 15, 2.2], [256, 18, 2.2]]) {
+    const cal = sheafBraidCalibrate(Gc, rc, wc);
+    assert.ok(Math.abs(cal.waistI - Math.exp(-0.5)) < 1e-3, `G=${Gc}: waistI=${cal.waistI} must equal e^{-1/2}`);
+    assert.ok(cal.midI < 0.025, `G=${Gc}: midpoint cokernel floor midI=${cal.midI} must stay < 0.025`);
+    assert.ok(cal.sharpI >= 8 && cal.sharpI <= 9500, `G=${Gc}: sharpI=${cal.sharpI} must stay inside sanitizer bounds`);
+  }
+});
+
 
 
 

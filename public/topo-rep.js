@@ -6893,6 +6893,396 @@ export function runGoiCuntzLab({ G = 64, domain = "spatial" } = {}) {
   return { G, domain, initWindings, finalWindings, maxBleed };
 }
 
+// ============================================================================
+// LAB -> MEDIUM OPTICAL UNIFICATION ("Light Interacting With Itself")
+// Pure deterministic CPU twins of the GPU optical bench primitives:
+//   1. optBeamSuperpose   — coherent Gaussian / Laguerre-Gaussian OAM ℓ pulse
+//   2. kerrCrossPhaseStep — exact op.xk cross-phase Kerr (one-way xb=0 & mutual)
+//   3. phaseConjugateRefocus — time-reversal wavefront healing ψ -> ψ*
+//   4. gravimeterPlan & gravimeterReadFringes — proper-time Act 28 gravimeter
+// ============================================================================
 
+/**
+ * Superpose (mode=0) or seed/replace (mode=1) a coherent torus-periodic Gaussian
+ * or peak-normalized Laguerre-Gaussian OAM ℓ beam onto complex field (re, im).
+ * Exact CPU twin of ifs-gpu GLSL_OPT_BEAM.
+ */
+export function optBeamSuperpose(re, im, G, {
+  cx = (G - 1) / 2,
+  cy = (G - 1) / 2,
+  w = Math.max(4, G / 16),
+  ell = 0,
+  kx = 0,
+  ky = 0,
+  amp = 1.0,
+  phase = 0.0,
+  mode = 0,
+} = {}) {
+  const N = G * G;
+  const wSafe = Math.max(0.5, +w || 4);
+  const w2 = wSafe * wSafe;
+  const al = Math.abs(+ell || 0);
+  const twoPiOverG = (2 * Math.PI) / G;
+  let normAdded = 0;
+  let peakAmp = 0;
+  for (let y = 0; y < G; y++) {
+    let dy = y - cy;
+    dy -= G * Math.floor(dy / G + 0.5);
+    const row = y * G;
+    for (let x = 0; x < G; x++) {
+      let dx = x - cx;
+      dx -= G * Math.floor(dx / G + 0.5);
+      const r2 = dx * dx + dy * dy;
+      let env;
+      if (al < 0.5) {
+        env = Math.exp(-0.5 * r2 / w2);
+      } else {
+        const u = r2 / w2;
+        env = Math.pow(Math.max(u, 1e-12), 0.5 * al) * Math.exp(0.5 * (al - u));
+      }
+      const a = amp * env;
+      if (a > peakAmp) peakAmp = a;
+      const th = (al >= 0.5 ? ell * Math.atan2(dy, dx) : 0) + twoPiOverG * (kx * x + ky * y) + phase;
+      const br = a * Math.cos(th);
+      const bi = a * Math.sin(th);
+      normAdded += br * br + bi * bi;
+      const q = row + x;
+      if (mode) {
+        re[q] = br;
+        im[q] = bi;
+      } else {
+        re[q] += br;
+        im[q] += bi;
+      }
+    }
+  }
+  return { normAdded, peakAmp, w: wSafe, ell, kx, ky };
+}
 
+/**
+ * Exact cross-phase Kerr modulation step (op.xk):
+ *   ψ_a ← ψ_a · exp(−i · kappa · xk · |ψ_b|² · dt)
+ *   ψ_b ← ψ_b · exp(−i · kappa · xb · |ψ_a|² · dt)  (strictly skipped when xb === 0)
+ * Strictly preserves |ψ_a|² and |ψ_b|² pointwise.
+ * xb === 0 yields non-destructive one-way refractive probing of a living crystal/sheaf;
+ * xb === xk yields symmetric mutual light-on-light Kerr steering.
+ */
+export function kerrCrossPhaseStep(reA, imA, reB, imB, G, {
+  kappa = 0.5,
+  xk = 1,
+  xb = undefined,
+  dt = 0.1,
+} = {}) {
+  const N = G * G;
+  const xkEff = +xk || 0;
+  const xbEff = xb !== undefined ? +xb : xkEff;
+  const cA = kappa * xkEff * dt;
+  const cB = kappa * xbEff * dt;
+  let maxPhiA = 0;
+  let maxPhiB = 0;
+  // Snapshot intensities before mutating phases (though pure phase rotation leaves |ψ|² invariant)
+  for (let q = 0; q < N; q++) {
+    const ar = reA[q], ai = imA[q], br = reB[q], bi = imB[q];
+    const ia = ar * ar + ai * ai;
+    const ib = br * br + bi * bi;
+    if (cA !== 0) {
+      const phA = -cA * ib;
+      if (Math.abs(phA) > maxPhiA) maxPhiA = Math.abs(phA);
+      const cs = Math.cos(phA), sn = Math.sin(phA);
+      reA[q] = ar * cs - ai * sn;
+      imA[q] = ar * sn + ai * cs;
+    }
+    if (cB !== 0) {
+      const phB = -cB * ia;
+      if (Math.abs(phB) > maxPhiB) maxPhiB = Math.abs(phB);
+      const cs = Math.cos(phB), sn = Math.sin(phB);
+      reB[q] = br * cs - bi * sn;
+      imB[q] = br * sn + bi * cs;
+    }
+  }
+  return { maxPhiA, maxPhiB, oneWay: cB === 0 && cA !== 0 };
+}
+
+/**
+ * Verify phase-conjugate mirror time-reversal healing (⟲ ψ → ψ*) through a static
+ * refractive potential V(x) (e.g., V(x) = κ|ψ_sheaf(x)|²):
+ *   1. Propagate forward `steps` Strang split-steps through (eps, V)
+ *   2. Conjugate ψ ← ψ*
+ *   3. Propagate forward `steps` more Strang split-steps through the SAME (eps, V)
+ * Returns fidelity |⟨ψ_0* | ψ_final⟩|² / (‖ψ_0‖² ‖ψ_final‖²) and intermediate diffraction spread.
+ */
+export function phaseConjugateRefocus(re0, im0, G, eps, V, dt = 0.2, steps = 12) {
+  const N = G * G;
+  const re = Float64Array.from(re0);
+  const im = Float64Array.from(im0);
+  const rotV = (halfDt) => {
+    for (let q = 0; q < N; q++) {
+      const ph = -V[q] * halfDt;
+      const cs = Math.cos(ph), sn = Math.sin(ph), r = re[q], m = im[q];
+      re[q] = r * cs - m * sn;
+      im[q] = r * sn + m * cs;
+    }
+  };
+  const stepStrang = () => {
+    rotV(0.5 * dt);
+    fft2d(re, im, G, false);
+    for (let q = 0; q < N; q++) {
+      const ph = -eps[q] * dt;
+      const cs = Math.cos(ph), sn = Math.sin(ph), r = re[q], m = im[q];
+      re[q] = r * cs - m * sn;
+      im[q] = r * sn + m * cs;
+    }
+    fft2d(re, im, G, true);
+    rotV(0.5 * dt);
+  };
+  const overlapWithConj0 = () => {
+    let dr = 0, di = 0, n0 = 0, n1 = 0;
+    for (let q = 0; q < N; q++) {
+      // ⟨ψ_0* | ψ⟩ = Σ (re0 + i im0) (re + i im)
+      dr += re0[q] * re[q] - im0[q] * im[q];
+      di += re0[q] * im[q] + im0[q] * re[q];
+      n0 += re0[q] * re0[q] + im0[q] * im0[q];
+      n1 += re[q] * re[q] + im[q] * im[q];
+    }
+    return { fid: (dr * dr + di * di) / Math.max(1e-30, n0 * n1), n0, n1 };
+  };
+  for (let s = 0; s < steps; s++) stepStrang();
+  const midOverlap = (() => {
+    let dr = 0, di = 0, n0 = 0, n1 = 0;
+    for (let q = 0; q < N; q++) {
+      dr += re0[q] * re[q] + im0[q] * im[q];
+      di += re0[q] * im[q] - im0[q] * re[q];
+      n0 += re0[q] * re0[q] + im0[q] * im0[q];
+      n1 += re[q] * re[q] + im[q] * im[q];
+    }
+    return (dr * dr + di * di) / Math.max(1e-30, n0 * n1);
+  })();
+  // Phase-conjugate mirror: ψ → ψ*
+  for (let q = 0; q < N; q++) im[q] = -im[q];
+  for (let s = 0; s < steps; s++) stepStrang();
+  const fin = overlapWithConj0();
+  return {
+    midOverlap,
+    fidelity: fin.fid,
+    normRatio: fin.n1 / Math.max(1e-30, fin.n0),
+  };
+}
+
+/**
+ * Pure proper-time planner for Act 28 (Mach-Zehnder Interferometer / Gravimeter / Gyroscope).
+ * Solves two historical issues:
+ *   1. When kind === 1 (Gravimeter) and ph === 0, auto-calibrates a G-scaled default phase
+ *      targeting k_f = max(6, round(G / 16)) modes (cleanly above cloud envelope k > 3.5).
+ *   2. Uses mean proper-time beat duration dtb so beam-splitter area κ·(nS·dtb) = π/4 is exact.
+ */
+export function gravimeterPlan({ G = 128, dtb = 0.8, nS = 8, nD = 8, ph = 0, kind = 1 } = {}) {
+  const dtSafe = Math.max(1e-6, +dtb || 0.8);
+  const nSSafe = Math.max(2, nS | 0);
+  const nDSafe = Math.max(2, nD | 0);
+  const kp = +(Math.PI / (4 * nSSafe * dtSafe)).toPrecision(6);
+  const kTarget = Math.max(6, Math.min(Math.floor(G / 6), Math.round(G / 16)));
+  const autoCal = kind === 1 && Math.abs(+ph || 0) < 1e-6;
+  const phEff = autoCal ? +((2 * Math.PI * 8 * kTarget) / G).toPrecision(6) : (+ph || 0);
+  const dwellT = nDSafe * dtSafe;
+  const dl = +(phEff / dwellT).toPrecision(6);
+  const gA = +(phEff / (8 * dwellT)).toPrecision(6);
+  const predKf = Math.abs(gA) * dwellT * G / (2 * Math.PI);
+  return {
+    kp,
+    phEff,
+    autoCal,
+    dl,
+    gA,
+    predKf,
+    dwellT,
+    nS: nSSafe,
+    nD: nDSafe,
+    kScanMin: Math.max(2.5, Math.min(3.5, predKf > 0 ? predKf * 0.5 : 3.5)),
+    kScanMax: Math.max(12, Math.floor(G / 3)),
+  };
+}
+
+/**
+ * Read spatial fringe peak wavenumber k_f, contrast V, and recovered gravity g from
+ * 1D column-summed port density nx[0..G-1], using parabolic sub-bin refinement.
+ */
+export function gravimeterReadFringes(nx, G, dwellT = 1, kScanMin = 2.5, kScanMax = G / 3) {
+  let tot = 0;
+  for (let x = 0; x < G; x++) tot += nx[x];
+  if (!(tot > 1e-18)) return { kf: 0, V: 0, gMeas: 0, tot: 0 };
+  const step = 0.25;
+  const magAt = (k) => {
+    let re = 0, im = 0;
+    const f = (2 * Math.PI * k) / G;
+    for (let x = 0; x < G; x++) {
+      re += nx[x] * Math.cos(f * x);
+      im += nx[x] * Math.sin(f * x);
+    }
+    return Math.hypot(re, im);
+  };
+  let best = 0, kb = 0;
+  for (let k = kScanMin; k < kScanMax; k += step) {
+    const m = magAt(k);
+    if (m > best) { best = m; kb = k; }
+  }
+  // Parabolic sub-bin peak refinement around kb
+  let kRef = kb, mRef = best;
+  if (kb > kScanMin + step && kb < kScanMax - step) {
+    const mL = magAt(kb - step), mR = magAt(kb + step);
+    const den = mL - 2 * best + mR;
+    if (den < -1e-15) {
+      const delta = Math.max(-0.5, Math.min(0.5, 0.5 * (mL - mR) / den));
+      kRef = kb + delta * step;
+      mRef = magAt(kRef);
+    }
+  }
+  const V = Math.min(1, (2 * mRef) / tot);
+  const gMeas = dwellT > 0 ? (kRef * 2 * Math.PI) / (G * dwellT) : 0;
+  return { kf: kRef, V, gMeas, tot };
+}
+
+/**
+ * Exact sub-tile placement helper for Krestianstvo's T×T item grid (default T = 16).
+ * Because T is even, integer tile centers tx*B + B/2 sit at half-tile offsets and
+ * can never land on grid center G/2 (e.g. (128, 127) at G=256 fell into x=8, y=7 -> (136, 120)).
+ * Decomposes any target pixel (px, py) into { t, tx, ty, ox, oy, cx, cy } with 0.5-px
+ * sub-tile offsets ox, oy in [-B/2, +B/2] so cx = tx*B + B/2 + ox matches px cleanly.
+ */
+export function tilePlaceSubpixel(px, py, G, T = 16) {
+  const B = G / T;
+  const wx = ((+px % G) + G) % G;
+  const wy = ((+py % G) + G) % G;
+  const tx = Math.min(T - 1, Math.max(0, Math.floor(wx / B)));
+  const ty = Math.min(T - 1, Math.max(0, Math.floor(wy / B)));
+  const tcx = tx * B + B / 2;
+  const tcy = ty * B + B / 2;
+  const halfB = B / 2;
+  const snap = (v) => Math.max(-halfB, Math.min(halfB, Math.round(v * 2) / 2));
+  const ox = snap(wx - tcx);
+  const oy = snap(wy - tcy);
+  return { t: ty * T + tx, tx, ty, ox, oy, cx: tcx + ox, cy: tcy + oy };
+}
+
+/**
+ * Smooth cosine-ramped braiding angle φ(beat) in P(H⁰(E, O_E(+2))) ≅ CP¹:
+ * sweeps 0 → nTurns·π smoothly across [atBeat, atBeat + TB] (zero start/stop velocity).
+ * nTurns = 1 exchanges z₁ ↔ z₂ (B₁₂ / S gate); 2 = Z gate; 3 = S†; 4 = 4π identity.
+ */
+export function sheafBraidAngle(beat, atBeat, TB, nTurns = 1) {
+  const nt = Math.max(0, Math.min(4, Math.round(+nTurns || 0)));
+  if (nt === 0) return 0;
+  const dur = Math.max(1, +TB || 1);
+  const u = Math.max(0, Math.min(1, ((+beat || 0) - (+atBeat || 0)) / dur));
+  const s = 0.5 - 0.5 * Math.cos(Math.PI * u);
+  return nt * Math.PI * s;
+}
+
+/**
+ * Evaluate unnormalized Landau-gauge degree-2 Jacobi theta basis θ_j(u, v) (j ∈ {0, 1})
+ * at normalized torus coordinates (u, v) = (x / G, y / G). Exact pointwise match to buildJacobiTheta(G, 2, j).
+ */
+export function sheafBraidThetaEval(u, v, j = 0) {
+  const jj = ((j | 0) & 1);
+  let sr = 0, si = 0;
+  for (let n = -5; n <= 5; n++) {
+    const w = u - n - jj * 0.5;
+    const env = Math.exp(-2 * Math.PI * w * w);
+    if (env < 1e-16) continue;
+    const ph = 2 * Math.PI * (2 * n + jj) * v;
+    sr += env * Math.cos(ph);
+    si += env * Math.sin(ph);
+  }
+  return [sr, si];
+}
+
+/**
+ * Compute exact CP¹ moduli coordinates (c₀, c₁) for the holomorphic section
+ * s_φ(z) = c₀·θ₀(z) + c₁·θ₁(z) ∈ H⁰(E, O_E(+2)) whose two +1 zeros sit at the
+ * antipodal braiding pair z₁(φ) = (G/2 + r₀ cos φ, G/2 + r₀ sin φ), z₂(φ) = (G/2 − r₀ cos φ, G/2 − r₀ sin φ).
+ */
+export function sheafBraidCoefs(G, phi = 0, r0 = 14) {
+  const cMid = G / 2;
+  const x1 = cMid + r0 * Math.cos(phi);
+  const y1 = cMid + r0 * Math.sin(phi);
+  const x2 = cMid - r0 * Math.cos(phi);
+  const y2 = cMid - r0 * Math.sin(phi);
+  const u1 = (((x1 % G) + G) % G) / G;
+  const v1 = (((y1 % G) + G) % G) / G;
+  const [t0r, t0i] = sheafBraidThetaEval(u1, v1, 0);
+  const [t1r, t1i] = sheafBraidThetaEval(u1, v1, 1);
+  // a0 = θ₁(z₁), a1 = −θ₀(z₁) ⇒ a0·θ₀(z₁) + a1·θ₁(z₁) = 0 identically (and by symmetry vanishes at z₂)
+  const nrm = Math.hypot(t1r, t1i, -t0r, -t0i) || 1;
+  return {
+    c0: [t1r / nrm, t1i / nrm],
+    c1: [-t0r / nrm, -t0i / nrm],
+    z1: [x1, y1],
+    z2: [x2, y2],
+    phi,
+  };
+}
+
+/**
+ * Evaluate the full G×G unit-L² holomorphic section s_φ ∈ H⁰(E, O_E(+2)) at angle φ
+ * for unit testing against analyzeMagneticBundle (verifying h0Err ≈ 0, nLL = 0, Abel-Jacobi = 0).
+ */
+export function sheafBraidSection(G, phi = 0, r0 = 14) {
+  const th0 = buildJacobiTheta(G, 2, 0);
+  const th1 = buildJacobiTheta(G, 2, 1);
+  const cf = sheafBraidCoefs(G, phi, r0);
+  const [c0r, c0i] = cf.c0, [c1r, c1i] = cf.c1;
+  const N = G * G;
+  const re = new Float64Array(N), im = new Float64Array(N);
+  let n2 = 0;
+  for (let q = 0; q < N; q++) {
+    const r = c0r * th0.re[q] - c0i * th0.im[q] + c1r * th1.re[q] - c1i * th1.im[q];
+    const m = c0r * th0.im[q] + c0i * th0.re[q] + c1r * th1.im[q] + c1i * th1.re[q];
+    re[q] = r; im[q] = m;
+    n2 += r * r + m * m;
+  }
+  const inv = n2 > 1e-30 ? 1 / Math.sqrt(n2) : 1;
+  for (let q = 0; q < N; q++) { re[q] *= inv; im[q] *= inv; }
+  return { re, im, ...cf };
+}
+
+/**
+ * Self-contained analytic calibration of GLSL_COH_COKER sharpness `sharpI` so that
+ * the skyscraper cokernel intensity I(r) = exp(-2 · sharpI · |s(r)|² / meanE) has
+ * Gaussian pinning waist wPin (I(wPin) = exp(-0.5) ≈ 0.6065) around each zero z₁, z₂.
+ * Written self-contained so `.toString()` can be embedded directly in Renkon world nodes.
+ */
+export function sheafBraidCalibrate(G, r0 = 14, wPin = 2.0) {
+  const thEval = (u, v, j) => {
+    let sr = 0, si = 0;
+    for (let n = -5; n <= 5; n++) {
+      const w = u - n - j * 0.5;
+      const env = Math.exp(-2 * Math.PI * w * w);
+      if (env < 1e-16) continue;
+      const ph = 2 * Math.PI * (2 * n + j) * v;
+      sr += env * Math.cos(ph);
+      si += env * Math.sin(ph);
+    }
+    return [sr, si];
+  };
+  const x1 = G / 2 + r0, y1 = G / 2;
+  const u1 = (((x1 % G) + G) % G) / G, v1 = (((y1 % G) + G) % G) / G;
+  const [t0r, t0i] = thEval(u1, v1, 0), [t1r, t1i] = thEval(u1, v1, 1);
+  const nrm = Math.hypot(t1r, t1i, -t0r, -t0i) || 1;
+  const c0r = t1r / nrm, c0i = t1i / nrm, c1r = -t0r / nrm, c1i = -t0i / nrm;
+  const sMag2 = (px, py) => {
+    const u = (((px % G) + G) % G) / G, v = (((py % G) + G) % G) / G;
+    const [a0, b0] = thEval(u, v, 0), [a1, b1] = thEval(u, v, 1);
+    const rr = c0r * a0 - c0i * b0 + c1r * a1 - c1i * b1;
+    const ii = c0r * b0 + c0i * a0 + c1r * b1 + c1i * a1;
+    return rr * rr + ii * ii;
+  };
+  // Unnormalized θ₀, θ₁ have exact mean |θ_j|² = 1/√(2d) = 0.5 on T²
+  const meanE = 0.5;
+  const eW = 0.25 * (sMag2(x1 + wPin, y1) + sMag2(x1 - wPin, y1) + sMag2(x1, y1 + wPin) + sMag2(x1, y1 - wPin));
+  const eMid = sMag2(G / 2, G / 2);
+  // I(r) = exp(-2 * sharpI * |s(r)|² / meanE) = exp(-0.5) at r = wPin ⇒ sharpI = meanE / (4 * eW)
+  const sharpI = Math.max(8, Math.min(9500, Math.round((meanE / Math.max(1e-12, 4 * eW)) * 10) / 10));
+  const midI = Math.exp(-2 * sharpI * eMid / meanE);
+  const waistI = Math.exp(-2 * sharpI * eW / meanE);
+  return { sharpI, wPin, r0, midI, waistI };
+}
 

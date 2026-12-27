@@ -441,4 +441,25 @@ test("Phase 5: cgInteractionGraph (Tarjan SCCs, Schur complement Ex(U,σ) vs Neu
   assert.ok(Math.abs(cone1.savings - 0.8) < 1e-6);
 });
 
+test("Directional cross-Kerr (op.xk / op.xb) pairing classification & dilated-sheaf support", () => {
+  const eMutual = { a: 2, b: 3, k: 0.75, ph: 0, op: { xk: 1, xb: 1 } };
+  const eProbeAB = { a: 3, b: 4, k: 8.0, ph: 0, op: { xk: 0, xb: 16 } };
+  const eProbeBA = { a: 3, b: 4, k: 8.0, ph: 0, op: { xk: 16, xb: 0 } };
+  const eZero = { a: 2, b: 3, k: 0.5, ph: 0, op: { xk: 0, xb: 0 } };
+  const eLin = { a: 0, b: 1, k: 0.25, ph: 0 };
+
+  for (const e of [eMutual, eProbeAB, eProbeBA]) {
+    assert.equal(cgIsPairingEdge(e), true, `Expected pairing edge for ${JSON.stringify(e.op)}`);
+    assert.equal(cgPairingKind(e), "cross-kerr", `Expected cross-kerr kind for ${JSON.stringify(e.op)}`);
+    assert.equal(cgSupportsDilatedSheaf([], [e], [], []), true, `Expected dilated sheaf support for ${JSON.stringify(e.op)}`);
+  }
+  assert.equal(cgIsPairingEdge(eZero), false, "{xk:0, xb:0} must not be classified as a pairing edge");
+  assert.equal(cgPairingKind(eZero), null);
+
+  const part = cgPartitionEdges([eLin, eMutual, eProbeAB, eProbeBA]);
+  assert.equal(part.cp.length, 1);
+  assert.equal(part.pc.length, 3);
+});
+
+
 

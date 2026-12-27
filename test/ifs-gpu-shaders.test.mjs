@@ -937,11 +937,11 @@ test("Acts 30 & 31 stability & physics invariants: p_x-ip_y chirality, μ²-scal
   // 4. Strict gate certification (kept>=0.70, unit>=0.75, det>=0.75), outer-annulus phase tracking, closed-loop refD snap, hRms0/minCore/projGate telemetry
   const gateIdx = ahcSrc.indexOf("const _certOf =");
   assert.ok(gateIdx > 0, "_certOf certification guard missing");
-  const gateSlice = ahcSrc.slice(gateIdx - 10500, gateIdx + 1600);
+  const gateSlice = ahcSrc.slice(gateIdx - 12500, gateIdx + 1600);
   assert.ok(gateSlice.includes("r2AnnIn = (0.58 * R) ** 2"), "_pipGateTick must restrict condensate phase tracking to the vortex-free outer annulus (0.58 R .. 0.85 R)");
   assert.ok(gateSlice.includes("const snapPhi = _annPhase(_pipGate.refD, dBuf);"), "_pipGateTick must snap phiUse mod 2π to direct ⟨refD | dBuf⟩_annulus on closed-loop completion");
   assert.ok(gateSlice.includes("for (const v of vorts) if (v.q > 0) best = Math.min(best, Math.hypot(v.x - pp[p][0], v.y - pp[p][1]));"), "_pipGateTick must track all steered foci with +1 vorticity");
-  assert.ok(gateSlice.includes("const settleB = steer && (steer[0] | 0) > 0 ? 8 : 0;") && gateSlice.includes("B >= steer[4] + steer[5] + settleB"), "_pipGateTick must allow 8 beats of 100% unitary vortex settle before measuring finalGate on moving braids");
+  assert.ok(gateSlice.includes("const settleB = (steer && (steer[0] | 0) > 0) || (shMod && (shMod[1] | 0) > 0) ? 8 : 0;") && gateSlice.includes("B >= braidEndB + settleB"), "_pipGateTick must allow 8 beats of 100% unitary vortex settle before measuring finalGate on moving braids");
   assert.ok(gateSlice.includes("if (needRef) _pipGate.hRms0 = hr;") && gateSlice.includes("_pipGate.minCore0 = minCore;"), "_pipGateTick must record initial hRms0 and minCore0 at pcu");
   assert.ok(gateSlice.includes("else if (needProjNow)") && gateSlice.includes("_pipGate.projGate ="), "_pipGateTick must record post-braid projGate after raw unitary finalGate");
   for (const cond of [
@@ -3324,7 +3324,7 @@ test("Act 67 Preset 14 (Live GPU Optical WHILE Gate) & Medium-Wide Audit Fixes: 
   const shSlice = src.slice(shIdx, shIdx + 1600);
   assert.ok(shSlice.includes("if (q.x == h || q.y == h)"), "GLSL_BDG_WHILE_SHIFT_K must zero Nyquist lines for exact fractional Z3 shift");
   assert.ok(shSlice.includes("o = vec4(mix(cur, sh + sd, g), 0.0, 1.0);"), "GLSL_BDG_WHILE_ACC must perform zero-CPU gate-modulated accumulation");
-  assert.ok(shSlice.includes("float mask = 1.0 - exp(-min(r8, 60.0));"), "GLSL_BDG_WHILE_ABLATE must use smooth super-Gaussian origin ablation");
+  assert.ok(shSlice.includes("float rr = abs(d.y) / max(1.0, u_rad);") && shSlice.includes("float mask = 1.0 - exp(-min(r8, 60.0));"), "GLSL_BDG_WHILE_ABLATE must use smooth super-Gaussian horizontal row-slit ablation so 3 ticks sweep 100% of P2 to clean vacuum");
 
   for (const fn of ["_bdgWhileInit()", "_bdgWhileShiftY(", "applyEyeBdgWhileSeed(", "applyEyeBdgWhileTick("]) {
     assert.ok(src.includes(fn), `public/ifs-gpu.js missing Optical WHILE method ${fn}`);
@@ -3341,7 +3341,7 @@ test("Act 67 Preset 14 (Live GPU Optical WHILE Gate) & Medium-Wide Audit Fixes: 
   const whSlice = src.slice(whIdx, whIdx + 3600);
   assert.ok(whIdx > 0, "applyEyeBdgWhileTick method definition not found");
   assert.ok(
-    whSlice.includes("this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.8 * (G / 128), epsFrac: 0.25, absFloor: 0.06, unitPeak, nFloor })") &&
+    whSlice.includes("this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.6 * (G / 128), epsFrac: 0.14, absFloor: 0.03, unitPeak, nFloor })") &&
     whSlice.includes("gl.useProgram(H.pIs)") &&
     whSlice.includes("gl.uniform1i(H.uIs.cx, G >> 1); gl.uniform1i(H.uIs.cy, G >> 1);") &&
     whSlice.includes("this._bdgWhileShiftY(aCur, W.S.fA, 1 / 3)") &&
@@ -3363,9 +3363,9 @@ test("Act 67 Preset 14 (Live GPU Optical WHILE Gate) & Medium-Wide Audit Fixes: 
     "(q.bcAg | 0) === 14",
     "_gpu.applyEyeBdgWhileSeed(",
     "_gpu.applyEyeBdgWhileTick(",
-    "3.8 * Math.pow(sgWh / 8, 1.5)",
+    "4.5 * (G / 128)",
     "!(Array.isArray(st.pot?.alg) && (st.pot.alg[5] | 0) === 14)",
-    '_tb2Tab("while_lat|" + G,',
+    '_tb2Tab("while_lat_ring|" + G,',
     "const _whPeriod = 160 * WDT * SUB_REF;",
     "agB < 0 ? 2600 : 3900",
     "Math.max(1, pop) / 4",
@@ -3381,11 +3381,101 @@ test("Act 67 Preset 14 (Live GPU Optical WHILE Gate) & Medium-Wide Audit Fixes: 
   assert.ok(
     whInitSlice.includes('at(1, sl, "lensobj", { obj: "void" })') &&
     !whInitSlice.includes('obj: "blob"') &&
-    whInitSlice.includes("uWh = 0.15") &&
+    whInitSlice.includes("uWh = 0.15, uNlWh = 0.20") &&
     whInitSlice.includes("gamma: -uWh") &&
     whInitSlice.includes("alg: [-1, -1, 0, 0, 0, 14, 0, 0, p2, 0, 0]"),
-    "Preset 14 must initialize P2/P3 with lensobj:'void', bound-state gamma=-0.15, and passive P3 Preset-14 lattice marker"
+    "Preset 14 must initialize P2/P3 with lensobj:'void', bound-state gamma=-0.15, uNlWh=0.20, and passive P3 Preset-14 toroidal lattice marker"
   );
+});
+
+test("Lab -> Medium Optical Unification: GLSL_OPT_BEAM, applyEyeOptBeam, fixed op.xk one-way/mutual Kerr, modernized Act 28 gravimeter, Acts 69/70 & [data-optbar]", () => {
+  // 1) GPU shader & method in public/ifs-gpu.js
+  assert.ok(src.includes("const GLSL_OPT_BEAM ="), "public/ifs-gpu.js missing GLSL_OPT_BEAM");
+  const obShIdx = src.indexOf("const GLSL_OPT_BEAM =");
+  const obShSlice = src.slice(obShIdx, obShIdx + 1500);
+  for (const u of ["uniform sampler2D u_psi;", "uniform int u_G;", "uniform vec2 u_c;", "uniform vec2 u_k;", "uniform vec4 u_p;", "uniform int u_mode;", "atan(d.y, d.x)", "u_mode != 0"]) {
+    assert.ok(obShSlice.includes(u), `GLSL_OPT_BEAM missing ${u}`);
+  }
+  const obFnIdx = src.indexOf("applyEyeOptBeam(");
+  assert.ok(obFnIdx > 0, "public/ifs-gpu.js missing applyEyeOptBeam()");
+  const obFnSlice = src.slice(obFnIdx, obFnIdx + 1600);
+  assert.ok(obFnSlice.includes("_compileStep(GLSL_OPT_BEAM)"), "applyEyeOptBeam must compile GLSL_OPT_BEAM");
+  assert.ok(obFnSlice.includes("this._nlPass(this._progOptBeam, fbo, [src]"), "applyEyeOptBeam must run GPU ping-pong pass");
+  assert.ok(obFnSlice.includes("this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';"), "applyEyeOptBeam must flip active eye ping-pong buffer");
+
+  // 2) App wiring in public/apps/ahc-mixed-radix.js
+  const ahcSrc = fs.readFileSync(path.resolve("public/apps/ahc-mixed-radix.js"), "utf8");
+  for (const tok of [
+    "optBeamSuperpose as _topoOptBeam",
+    "gravimeterPlan as _topoGravPlan",
+    "gravimeterReadFringes as _topoGravRead",
+    'if (p.mode === "optbeam")',
+    "_xk = +e.op.xk || 0, _xb = e.op.xb !== undefined ? +e.op.xb : _xk;",
+    "if (_xb) _gpu.applyGroupSpm([e.b], [e.a], e.k * _xb, 1e30, _dtB);",
+    "_optBeamDone",
+    "_gpu.applyEyeOptBeam(",
+    "optBeam:",
+    "optBench:",
+    "else if (n === 69)",
+    "else if (n === 70)",
+    "op: { xk: 1, xb: 1 }",
+    "op: { xk: Math.max(2, Math.round(G / 16)), xb: 0 }",
+    "✦ OPTICAL BENCH: LIGHT ON LIGHT",
+    "✦ OPTICAL BENCH: SHEAF HOLOGRAM",
+    "⚛ ㉘ PROPER-TIME GRAVIMETER",
+    "data-optbar",
+    'data-optact="beamKx"',
+    'data-optact="beamOamP"',
+    'data-optact="beamOamM"',
+    'data-optact="cycleKerr"',
+    'data-optact="conj"',
+    'data-optact="cycleEye"',
+    'data-optact="gravimeter"',
+    "_topoGravPlan(",
+    "_topoGravRead(",
+  ]) {
+    assert.ok(ahcSrc.includes(tok), `ahc-mixed-radix.js missing Optical Unification token: ${tok}`);
+  }
+  assert.ok(
+    !ahcSrc.includes("(+e.op.xb || +e.op.xk)"),
+    "legacy buggy (+e.op.xb || +e.op.xk) fallback that broke one-way xb:0 probing must not exist"
+  );
+});
+
+test("Sub-Tile Item Placement Fix & Sheaf x Majorana Braiding Bridge (Act 39): GLSL_COH_MODULI_MIX, applyEyeCohModuliMix, pot.coh roles 9/10 & toMajBraid", () => {
+  // 1) GPU shader & methods in public/ifs-gpu.js
+  assert.ok(src.includes("const GLSL_COH_MODULI_MIX ="), "public/ifs-gpu.js missing GLSL_COH_MODULI_MIX");
+  const mmShIdx = src.indexOf("const GLSL_COH_MODULI_MIX =");
+  const mmShSlice = src.slice(mmShIdx, mmShIdx + 700);
+  for (const u of ["uniform sampler2D u_t0, u_t1;", "uniform vec2 u_c0, u_c1;", "uniform float u_sc;", "o = vec4((r0 + r1) * u_sc, 0.0, 1.0);"]) {
+    assert.ok(mmShSlice.includes(u), `GLSL_COH_MODULI_MIX missing ${u}`);
+  }
+  for (const tok of ["_cohEnsureTheta2()", "applyEyeCohModuliMix(", "this._compileStep(GLSL_COH_MODULI_MIX)", "th2Tex: null"]) {
+    assert.ok(src.includes(tok), `public/ifs-gpu.js missing Sheaf Braid token: ${tok}`);
+  }
+
+  // 2) App wiring in public/apps/ahc-mixed-radix.js
+  const ahcSrc = fs.readFileSync(path.resolve("public/apps/ahc-mixed-radix.js"), "utf8");
+  for (const tok of [
+    "tilePlaceSubpixel as _topoTilePlace",
+    "sheafBraidAngle as _topoSheafBraidAngle",
+    "sheafBraidCoefs as _topoSheafBraidCoefs",
+    "sheafBraidCalibrate as _topoSheafBraidCal",
+    "const _sheafBraidCalW = ${_topoSheafBraidCal.toString()};",
+    "const _tilePlace =",
+    "ox = +it.ox || 0, oy = +it.oy || 0,",
+    "else if (n === 39)",
+    "coh: [9, nTurns, r0, atBeat, TB, 0]",
+    "coh: [10, 2, shSlot, sharpI, 1.0]",
+    "op: { xk: 1, xb: 0 }",
+    "_gpu.applyEyeCohModuliMix(",
+    'if (act === "toMajBraid")',
+    'data-shact="toMajBraid"',
+    '<option value="39">',
+    "⚛F ㊴ COHERENT SHEAF × MAJORANA BRAID",
+  ]) {
+    assert.ok(ahcSrc.includes(tok), `ahc-mixed-radix.js missing Sub-Tile / Act 39 token: ${tok}`);
+  }
 });
 
 

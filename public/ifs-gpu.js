@@ -2623,7 +2623,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
       if (vGateSlot != null && vGateSlot >= 0) {
         const unitPeak = Number.isFinite(+opts.unitPeak) && +opts.unitPeak > 0 ? +opts.unitPeak : (((G - 1) * (G - 1)) / (G * G));
         const nFloor = Number.isFinite(+opts.nFloor) ? +opts.nFloor : 0.15;
-        this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.8 * (G / 128), epsFrac: 0.25, absFloor: 0.06, unitPeak, nFloor });
+        this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.6 * (G / 128), epsFrac: 0.14, absFloor: 0.03, unitPeak, nFloor });
       }
     } finally { this._stkAxes = keep; }
     return true;
@@ -2642,7 +2642,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
     const keep = this._stkAxes; this._stkAxes = null;
     try {
       // 1) Pure wave Quote of Counter P2 -> optical guard V = Q₊(P2) (unshifted, aligned 1:1 with P2 so chiral beacons sit centered at (G/2, G/2 ± G/3))
-      this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.8 * (G / 128), epsFrac: 0.25, absFloor: 0.06, unitPeak, nFloor });
+      this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.6 * (G / 128), epsFrac: 0.14, absFloor: 0.03, unitPeak, nFloor });
       const sv = this._slotEye[vGateSlot];
       if (!sv || !sv.primed) return false;
       const gTex = sv.src === 'A' ? sv.A : sv.B;
@@ -2678,7 +2678,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
       this.markEyeSlotPrimed(p2CounterSlot);
       this.dropFilm(p2CounterSlot);
       // 5) Refresh V = Q₊(P2_next) so the live guard immediately reflects RUN vs HALTED
-      this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.8 * (G / 128), epsFrac: 0.25, absFloor: 0.06, unitPeak, nFloor });
+      this.applyEyeBdgQuote(p2CounterSlot, vGateSlot, null, { originX: 0, originY: 0, sigmaLP: 2.6 * (G / 128), epsFrac: 0.14, absFloor: 0.03, unitPeak, nFloor });
     } finally { this._stkAxes = keep; }
     return true;
   }
@@ -2987,6 +2987,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
     const pgs = this._compileStep(GLSL_COH_GAUGE_SHIFT);
     const pdr = this._compileStep(GLSL_COH_CDOT_ROWS);
     const pdf = this._compileStep(GLSL_COH_CDOT_FIN);
+    const pmm = this._compileStep(GLSL_COH_MODULI_MIX);
     const mkPP = () => { const [A, fA] = this._makePsiTex(), [B, fB] = this._makePsiTex(); return { A, fA, B, fB, src: 'A' }; };
     const mk1 = () => {
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -3015,6 +3016,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
       pgs, ugs: ul(pgs, ['x', 'G', 'r', 'dtx', 'dty', 'ph0']),
       pdr, udr: ul(pdr, ['a', 'b', 'G']),
       pdf, udf: ul(pdf, ['rows', 'G']),
+      pmm, umm: ul(pmm, ['t0', 't1', 'c0', 'c1', 'sc']),
       uf: gl.getUniformLocation(this._progFilmCopy, 'u_src'),
       S: mkPP(),
       scl: [mk1(), mk1(), mk1()],
@@ -3022,6 +3024,7 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
       berryRef: null,
       berryGuess: null,
       th1Tex: null,
+      th2Tex: null,
       stepsCache: new Map(),
     };
     return this._cohS;
@@ -3082,6 +3085,58 @@ uniform sampler2D u_v; out vec4 o; void main() { o = vec4(texelFetch(u_v, ivec2(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     C.th1Tex = t;
     return t;
+  }
+  _cohEnsureTheta2() {
+    const C = this._cohInit();
+    if (C.th2Tex) return C.th2Tex;
+    const gl = this._gl, G = this._G, N = G * G;
+    const mk = (jj) => {
+      const data = new Float32Array(2 * N);
+      let n2 = 0;
+      for (let y = 0; y < G; y++) {
+        const v = y / G, row = y * G;
+        for (let x = 0; x < G; x++) {
+          const u = x / G;
+          let sr = 0, si = 0;
+          for (let n = -5; n <= 5; n++) {
+            const w = u - n - jj * 0.5, env = Math.exp(-2 * Math.PI * w * w);
+            if (env < 1e-16) continue;
+            const ph = 2 * Math.PI * (2 * n + jj) * v;
+            sr += env * Math.cos(ph); si += env * Math.sin(ph);
+          }
+          const q = row + x;
+          data[2 * q] = sr; data[2 * q + 1] = si;
+          n2 += sr * sr + si * si;
+        }
+      }
+      const inv = n2 > 1e-30 ? 1 / Math.sqrt(n2) : 1;
+      for (let q = 0; q < 2 * N; q++) data[q] *= inv;
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, G, G);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RG, gl.FLOAT, data);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+    C.th2Tex = [mk(0), mk(1)];
+    return C.th2Tex;
+  }
+  applyEyeCohModuliMix(c0r, c0i, c1r, c1i, targetNorm = 1.0) {
+    const gl = this._gl, C = this._cohInit();
+    const [t0, t1] = this._cohEnsureTheta2();
+    const sc = Number.isFinite(+targetNorm) && +targetNorm > 0 ? +targetNorm : 1.0;
+    this._scB();
+    const dstFbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
+    this._nlPass(C.pmm, dstFbo, [t0, t1], () => {
+      gl.uniform1i(C.umm.t0, 0); gl.uniform1i(C.umm.t1, 1);
+      gl.uniform2f(C.umm.c0, +c0r || 0, +c0i || 0);
+      gl.uniform2f(C.umm.c1, +c1r || 0, +c1i || 0);
+      gl.uniform1f(C.umm.sc, sc);
+    });
+    this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';
+    this._scE();
   }
   _cohChebSteps(stages = 16, damp = 0.75) {
     const s = Math.max(2, Math.min(32, stages | 0));
@@ -6439,6 +6494,37 @@ void main() { vec4 S = texelFetch(u_s, ivec2(0, 0), 0); vec2 pv = texelFetch(u_s
   applyEyeConj() { const gl = this._gl; if (!this._progConj) { this._progConj = this._compileStep(GLSL_CONJ); this._uConj = gl.getUniformLocation(this._progConj, 'u_psi'); }
     const src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB, fbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
     this._scB(); this._nlPass(this._progConj, fbo, [src], () => gl.uniform1i(this._uConj, 0)); this._scE(); this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A'; }
+  //   applyEyeOptBeam(cx, cy, w, ell, kx, ky, amp, phase, mode) — Physical Multimedia live optical beam-as-message injector (100% GPU, zero CPU readback):
+  //   mode 0 = additive superposition ψ ← ψ + ψ_beam (injects coherent Gaussian / Laguerre-Gaussian OAM ℓ wavepacket without wiping existing field);
+  //   mode 1 = seed/replace ψ ← ψ_beam. Peak amplitude of the radial envelope is normalized to amp for any |ℓ|.
+  applyEyeOptBeam(cx, cy, w, ell = 0, kx = 0, ky = 0, amp = 1.0, phase = 0.0, mode = 0) {
+    const gl = this._gl, G = this._G;
+    if (!this._progOptBeam) {
+      const p = this._compileStep(GLSL_OPT_BEAM);
+      this._progOptBeam = p;
+      this._uOptBeam = {
+        psi: gl.getUniformLocation(p, 'u_psi'),
+        G: gl.getUniformLocation(p, 'u_G'),
+        c: gl.getUniformLocation(p, 'u_c'),
+        k: gl.getUniformLocation(p, 'u_k'),
+        p: gl.getUniformLocation(p, 'u_p'),
+        mode: gl.getUniformLocation(p, 'u_mode'),
+      };
+    }
+    const u = this._uOptBeam;
+    const src = this._eyeSrc === 'A' ? this._eyeA : this._eyeB, fbo = this._eyeSrc === 'A' ? this._fboEyeB : this._fboEyeA;
+    this._scB();
+    this._nlPass(this._progOptBeam, fbo, [src], () => {
+      gl.uniform1i(u.psi, 0);
+      gl.uniform1i(u.G, G);
+      gl.uniform2f(u.c, cx, cy);
+      gl.uniform2f(u.k, kx, ky);
+      gl.uniform4f(u.p, Math.max(0.5, w), ell, amp, phase);
+      gl.uniform1i(u.mode, mode ? 1 : 0);
+    });
+    this._scE();
+    this._eyeSrc = this._eyeSrc === 'A' ? 'B' : 'A';
+  }
   applyEyeGuide(id, w) { const t = this._gdTex && this._gdTex.get(id); if (!t || !w) return; const keep = this._potTex; this._potTex = t;
     try { this.applyEyePhaseTilt(0, 0, 0, { kernW: w }); } finally { this._potTex = keep; } }
   //   THE SELF-WRITTEN WELL (optional, 2026-10-23): a slot's written structure as STATE in the symbol's own BODY FRAME, rewritten by the light it holds.
@@ -10284,6 +10370,41 @@ precision highp float;
 uniform sampler2D u_psi;
 out vec4 fragColor;
 void main() { vec2 v = texelFetch(u_psi, ivec2(gl_FragCoord.xy), 0).xy; fragColor = vec4(v.x, -v.y, 0.0, 1.0); }`;
+//  ✦ Physical Multimedia optical beam-as-message injector (Gaussian / Laguerre-Gaussian OAM ℓ with torus-periodic envelope + carrier k)
+const GLSL_OPT_BEAM = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_psi;
+uniform int u_G;
+uniform vec2 u_c;
+uniform vec2 u_k;
+uniform vec4 u_p;   // (w, ell, amp, phase)
+uniform int u_mode; // 0 = add superposition, 1 = replace/seed
+out vec4 fragColor;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float g = float(u_G);
+  vec2 pos = vec2(q);
+  vec2 d = pos - u_c;
+  d -= g * floor(d / g + 0.5);
+  float w = max(0.5, u_p.x);
+  float ell = u_p.y;
+  float amp = u_p.z;
+  float ph0 = u_p.w;
+  float r2 = dot(d, d);
+  float w2 = w * w;
+  float env;
+  float al = abs(ell);
+  if (al < 0.5) {
+    env = exp(-0.5 * r2 / w2);
+  } else {
+    float u = r2 / w2;
+    env = pow(max(u, 1e-12), 0.5 * al) * exp(0.5 * (al - u));
+  }
+  float th = (al >= 0.5 ? ell * atan(d.y, d.x) : 0.0) + 6.283185307179586 * (u_k.x * pos.x + u_k.y * pos.y) / g + ph0;
+  vec2 beam = (amp * env) * vec2(cos(th), sin(th));
+  vec2 cur = u_mode != 0 ? vec2(0.0) : texelFetch(u_psi, q, 0).xy;
+  fragColor = vec4(cur + beam, 0.0, 1.0);
+}`;
 const GLSL_LIVE_COPY = /* glsl */`#version 300 es
 precision highp float;
 uniform sampler2D u_psi;
@@ -12054,7 +12175,7 @@ void main() {
   float Gf = float(u_G);
   vec2 d = vec2(q) - vec2(0.5 * Gf);
   d -= Gf * floor(d / Gf + 0.5);
-  float rr = length(d) / max(1.0, u_rad);
+  float rr = abs(d.y) / max(1.0, u_rad);
   float r2 = rr * rr;
   float r4 = r2 * r2;
   float r8 = r4 * r4;
@@ -12314,6 +12435,20 @@ void main() {
     ? clamp(dot(s, s) / max(1e-12, u_sharp * meanE), 0.0, 1.0)
     : exp(-u_sharp * dot(s, s) / meanE);
   o = vec4(z + u_rate * (vec2(w, 0.0) - z), 0.0, 1.0);
+}`;
+const GLSL_COH_MODULI_MIX = /* glsl */`#version 300 es
+precision highp float;
+uniform sampler2D u_t0, u_t1;
+uniform vec2 u_c0, u_c1;
+uniform float u_sc;
+in vec2 v_uv; out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec2 z0 = texelFetch(u_t0, q, 0).xy;
+  vec2 z1 = texelFetch(u_t1, q, 0).xy;
+  vec2 r0 = vec2(u_c0.x * z0.x - u_c0.y * z0.y, u_c0.x * z0.y + u_c0.y * z0.x);
+  vec2 r1 = vec2(u_c1.x * z1.x - u_c1.y * z1.y, u_c1.x * z1.y + u_c1.y * z1.x);
+  o = vec4((r0 + r1) * u_sc, 0.0, 1.0);
 }`;
 const GLSL_COH_RANK_DOLB = /* glsl */`#version 300 es
 precision highp float;
